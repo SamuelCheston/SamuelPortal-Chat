@@ -30,7 +30,7 @@ export function MarkdownMessage({
   const t = useTranslations("Markdown");
   const components: Components = {
     img: ({ alt }) => alt ? (
-      <Box component="span" sx={{ display: "block", px: 1.5, py: 1.5, border: 1, borderStyle: "dashed", borderColor: "divider", borderRadius: 3, color: "text.secondary" }}>
+      <Box component="span" sx={{ display: "block", px: 1.5, py: 1.5, border: 1, borderStyle: "dashed", borderColor: "divider", borderRadius: "10px", color: "text.secondary" }}>
         {t("image", { alt })}
       </Box>
     ) : null,
@@ -43,12 +43,12 @@ export function MarkdownMessage({
           <Button
             type="button"
             className="citation"
-            variant="contained"
-            color="secondary"
+            variant="outlined"
+            color="primary"
             size="small"
             disableElevation
             onClick={() => onOpenSource(source)}
-            sx={{ minWidth: 0, minHeight: 28, mx: 0.25, px: 1, py: 0.125, borderRadius: 2, fontSize: "0.76em", fontWeight: 600, lineHeight: 1.6, verticalAlign: "baseline" }}
+            sx={{ minWidth: 0, minHeight: 28, mx: 0, px: 0.5, py: 0.125, borderRadius: "6px", bgcolor: "secondary.main", borderColor: "divider", fontSize: "0.76em", fontWeight: 700, lineHeight: 1.6, verticalAlign: "baseline", "&:hover": { borderColor: "primary.main", bgcolor: "secondary.main" } }}
           >
             {children}
           </Button>
@@ -71,8 +71,8 @@ export function MarkdownMessage({
       className="markdown"
       sx={{
         color: "text.primary",
-        fontSize: { xs: 14, sm: 15 },
-        lineHeight: 1.8,
+        fontSize: { xs: 15, sm: 16 },
+        lineHeight: 1.75,
         overflowWrap: "anywhere",
         "& > :first-of-type": { mt: 0 },
         "& > :last-of-type": { mb: 0 },
@@ -84,9 +84,9 @@ export function MarkdownMessage({
         "& ul, & ol": { m: 0, mb: "1em", pl: "1.5em" },
         "& li": { my: "0.28em" },
         "& strong": { fontWeight: 700 },
-        "& blockquote": { m: "1em 0", px: 2, py: 0.75, borderInlineStart: 4, borderColor: "primary.main", borderRadius: "0 12px 12px 0", bgcolor: "action.hover", color: "text.secondary" },
-        "& code": { px: 0.5, py: 0.15, borderRadius: 1.25, bgcolor: "action.hover", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "0.88em" },
-        "& pre": { maxWidth: "100%", m: "1em 0", p: 2, overflowX: "auto", borderRadius: 4, bgcolor: "action.hover" },
+        "& blockquote": { m: "1em 0", px: 1.75, py: 0.125, borderInlineStart: 3, borderColor: "divider", color: "text.secondary" },
+        "& code": { px: 0.5, py: 0.15, borderRadius: "5px", bgcolor: "secondary.main", fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "0.88em" },
+        "& pre": { maxWidth: "100%", m: "1em 0", p: 2, overflowX: "auto", border: 1, borderColor: "divider", borderRadius: "12px", bgcolor: "background.paper" },
         "& pre code": { p: 0, bgcolor: "transparent", fontSize: 13 },
         "& table": { display: "block", maxWidth: "100%", m: "1em 0", overflowX: "auto", borderCollapse: "collapse" },
         "& th, & td": { minWidth: 120, px: 1.5, py: 1, border: 1, borderColor: "divider", textAlign: "start" },

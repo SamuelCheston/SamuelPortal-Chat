@@ -354,8 +354,10 @@ export function ChatPortal() {
         sx={{
           display: "flex",
           justifyContent: "flex-end",
-          minHeight: 32,
+          minHeight: 36,
           px: { xs: 1.25, sm: 2.5, md: 5 },
+          borderBottom: 1,
+          borderColor: "divider",
           bgcolor: "action.hover",
         }}
       >
@@ -369,11 +371,11 @@ export function ChatPortal() {
         position="static"
         elevation={0}
         color="inherit"
-        sx={{ minHeight: { xs: 64, sm: 72 }, justifyContent: "center", px: { xs: 1.5, sm: 2.5, md: 5 }, bgcolor: "background.default" }}
+        sx={{ minHeight: { xs: 66, sm: 76 }, justifyContent: "center", px: { xs: 1.5, sm: 2.5, md: 5 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.default" }}
       >
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 2.5 }}>
           <MuiLink component={Link} href="/" underline="none" color="inherit" aria-label={t("Header.home")} sx={{ display: "inline-flex", alignItems: "center", gap: { xs: 1.25, sm: 1.5 }, minWidth: 0, borderRadius: 2 }}>
-            <Box className="brand-mark" sx={{ width: { xs: 36, sm: 40 }, height: { xs: 36, sm: 40 }, p: 0.375, borderRadius: { xs: 3, sm: 4 }, bgcolor: "secondary.main", color: "primary.main", flex: "none" }}>
+            <Box className="brand-mark" sx={{ width: { xs: 36, sm: 40 }, height: { xs: 36, sm: 40 }, color: "primary.main", flex: "none" }}>
               <PortalMark width="100%" height="100%" />
             </Box>
             <Box sx={{ minWidth: 0 }}>
@@ -423,7 +425,7 @@ export function ChatPortal() {
                 aria-haspopup="menu"
                 aria-expanded={Boolean(exportAnchorEl)}
                 aria-controls={exportAnchorEl ? "chat-export-menu" : undefined}
-                sx={{ display: { xs: confirmClear ? "none" : "inline-flex", sm: "inline-flex" }, minWidth: { xs: 36, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.5 }, borderRadius: 999 }}
+                sx={{ display: { xs: confirmClear ? "none" : "inline-flex", sm: "inline-flex" }, minWidth: { xs: 36, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.5 } }}
               >
                 <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
                   {t("Chat.export")}
@@ -440,7 +442,7 @@ export function ChatPortal() {
                 onClick={clearChat}
                 disabled={busy}
                 aria-label={confirmClear ? t("Chat.confirmClearAria") : t("Chat.newAria")}
-                sx={{ minWidth: { xs: 40, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.75 }, borderRadius: 999 }}
+                sx={{ minWidth: { xs: 40, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.75 } }}
               >
                 <Box component="span" sx={{ display: { xs: confirmClear ? "inline" : "none", sm: "inline" } }}>
                   {confirmClear ? t("Chat.confirmClear") : t("Chat.new")}
@@ -471,7 +473,7 @@ export function ChatPortal() {
             minHeight: "100%",
             mx: "auto",
             px: { xs: 2, sm: 3, md: 5 },
-            py: { xs: 2.75, sm: 4.25 },
+            py: { xs: 2.5, sm: 3.5 },
             pb: 3.5,
             ...(messages.length === 0
               ? { display: "grid", justifyItems: "center", alignItems: "safe center" }
@@ -485,18 +487,18 @@ export function ChatPortal() {
             </Stack>
           ) : messages.length === 0 ? (
             <Box sx={{ width: "min(720px, 100%)", textAlign: "center" }}>
-              <Avatar sx={{ width: { xs: 52, sm: 58 }, height: { xs: 52, sm: 58 }, mx: "auto", mb: { xs: 1.5, sm: 1.75 }, borderRadius: { xs: 4, sm: 5 }, bgcolor: "secondary.main", color: "primary.main" }}>
-                <Box sx={{ width: { xs: 37, sm: 42 }, height: { xs: 37, sm: 42 } }}>
+              <Avatar sx={{ width: { xs: 44, sm: 48 }, height: { xs: 44, sm: 48 }, mx: "auto", mb: { xs: 1.5, sm: 1.75 }, borderRadius: "12px", bgcolor: "secondary.main", color: "primary.main" }}>
+                <Box sx={{ width: { xs: 32, sm: 35 }, height: { xs: 32, sm: 35 } }}>
                   <PortalMark width="100%" height="100%" />
                 </Box>
               </Avatar>
-              <Typography color="primary.dark" sx={{ mb: 1, fontSize: 12, fontWeight: 600, letterSpacing: "0.05em" }}>
+              <Typography color="primary.dark" sx={{ mb: 1, fontSize: 10, fontWeight: 700, letterSpacing: "0.17em" }}>
                 {t("Welcome.eyebrow")}
               </Typography>
-              <Typography component="h1" sx={{ fontSize: { xs: "clamp(30px, 8vw, 38px)", sm: "clamp(34px, 4.8vw, 48px)" }, fontWeight: 500, lineHeight: 1.2, letterSpacing: "-0.025em" }}>
+              <Typography component="h1" sx={{ fontFamily: '"Iowan Old Style", "Palatino Linotype", "Noto Serif SC", "Songti SC", Georgia, serif', fontSize: { xs: "clamp(34px, 9vw, 44px)", sm: "clamp(40px, 5vw, 58px)" }, fontWeight: 500, lineHeight: 1.16, letterSpacing: "-0.035em" }}>
                 {t("Welcome.title")}
               </Typography>
-              <Typography color="text.secondary" sx={{ maxWidth: 540, mx: "auto", mt: { xs: 1.5, sm: 1.75 }, fontSize: { xs: 13, sm: 15 }, lineHeight: 1.7 }}>
+              <Typography color="text.secondary" sx={{ maxWidth: 560, mx: "auto", mt: { xs: 1.75, sm: 2.25 }, fontSize: { xs: 15, sm: 16 }, lineHeight: 1.75 }}>
                 {t("Welcome.description")}
               </Typography>
 
@@ -504,16 +506,16 @@ export function ChatPortal() {
                 {SUGGESTION_IDS.map((id, index) => {
                   const PromptIcon = PROMPT_ICONS[index];
                   return (
-                    <Card key={id} className="prompt-card" variant="outlined" sx={{ minWidth: 0, borderColor: "divider", bgcolor: "background.paper" }}>
-                      <CardActionArea onClick={() => askSuggestion(t(`Suggestions.${id}.prompt`))} sx={{ display: "flex", alignItems: { xs: "center", sm: "flex-start" }, gap: 1.625, p: { xs: 1.625, sm: 2.25 }, height: "100%", "&:hover": { bgcolor: "action.hover" } }}>
-                        <Avatar sx={{ width: { xs: 40, sm: 42 }, height: { xs: 40, sm: 42 }, borderRadius: { xs: 3, sm: 4 }, bgcolor: "secondary.main", color: "secondary.contrastText", flex: "none" }}>
-                          <PromptIcon sx={{ fontSize: 23 }} />
+                    <Card key={id} className="prompt-card" variant="outlined" sx={{ minWidth: 0, borderColor: "divider", bgcolor: "background.paper", transition: "border-color 160ms ease, background 160ms ease", "&:hover": { borderColor: "primary.main" } }}>
+                      <CardActionArea onClick={() => askSuggestion(t(`Suggestions.${id}.prompt`))} sx={{ display: "flex", alignItems: { xs: "center", sm: "flex-start" }, gap: 1.5, p: { xs: 1.75, sm: 2 }, height: "100%", "&:hover": { bgcolor: "action.hover" } }}>
+                        <Avatar sx={{ width: { xs: 38, sm: 40 }, height: { xs: 38, sm: 40 }, borderRadius: "10px", bgcolor: "secondary.main", color: "secondary.contrastText", flex: "none" }}>
+                          <PromptIcon sx={{ fontSize: 22 }} />
                         </Avatar>
                         <Box sx={{ minWidth: 0, flex: 1 }}>
                           <Typography component="strong" sx={{ display: "block", pr: 2, fontSize: { xs: 14, sm: 15 }, fontWeight: 600 }}>
                             {t(`Suggestions.${id}.title`)}
                           </Typography>
-                          <Typography color="text.secondary" sx={{ display: "block", mt: 0.5, fontSize: { xs: 11, sm: 12 }, lineHeight: 1.55 }}>
+                          <Typography color="text.secondary" sx={{ display: "block", mt: 0.75, fontSize: { xs: 12, sm: 13 }, lineHeight: 1.6 }}>
                             {t(`Suggestions.${id}.description`)}
                           </Typography>
                         </Box>
@@ -531,7 +533,7 @@ export function ChatPortal() {
                 <Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.625 }}>
                   <ShieldRounded sx={{ fontSize: 15, color: "primary.main" }} />{t("Service.browserHistory")}
                 </Typography>
-                <Chip size="small" label={health ? t("Service.referenceCount", { count: health.referenceCount }) : t("Service.publicLibrary")} sx={{ bgcolor: "action.hover", borderRadius: 2 }} />
+                <Chip size="small" label={health ? t("Service.referenceCount", { count: health.referenceCount }) : t("Service.publicLibrary")} sx={{ bgcolor: "action.hover" }} />
               </Stack>
             </Box>
           ) : (
@@ -555,7 +557,7 @@ export function ChatPortal() {
                 return (
                   <Box component="article" key={message.id} aria-label={message.role === "user" ? t("Messages.userQuestion") : t("Messages.assistantAnswer")} sx={{ minWidth: 0 }}>
                     <Stack direction={message.role === "user" ? "row-reverse" : "row"} sx={{ mb: 1.25, color: "text.secondary", fontSize: 12, fontWeight: 600, alignItems: "center", gap: 1.25 }}>
-                      <Avatar sx={{ width: 30, height: 30, borderRadius: 3, bgcolor: "secondary.main", color: "primary.main", fontSize: 11 }}>
+                      <Avatar sx={{ width: 30, height: 30, borderRadius: "8px", border: 1, borderColor: "divider", bgcolor: "background.paper", color: "primary.main", fontSize: 11 }}>
                         {message.role === "user" ? t("Messages.you") : <PortalMark width={23} height={23} />}
                       </Avatar>
                       <Typography color="text.secondary" sx={{ fontSize: 12, fontWeight: 600 }}>
@@ -576,7 +578,7 @@ export function ChatPortal() {
                           <Chip size="small" color="warning" variant="outlined" label={t("Messages.incomplete")} sx={{ mt: 1.5 }} />
                         )}
                         {(sources.length > 0 || text) && (
-                          <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5 }} aria-label={t("Messages.actions")}>
+                          <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5, "& .MuiButton-root": { minHeight: 36 } }} aria-label={t("Messages.actions")}>
                             {sources.length > 0 && (
                               <Button size="small" variant="outlined" startIcon={<LinkRounded />} onClick={() => openSources(sources)}>
                                 {t("Messages.sourceCount", { count: sources.length })}
@@ -596,7 +598,7 @@ export function ChatPortal() {
                         )}
                       </Box>
                     ) : (
-                      <Paper elevation={0} sx={{ maxWidth: { xs: "90%", sm: "min(82%, 650px)" }, ml: "auto", px: { xs: 1.875, sm: 2.25 }, py: 1.625, borderRadius: "22px 22px 6px 22px", bgcolor: "secondary.main", color: "secondary.contrastText" }}>
+                      <Paper elevation={0} sx={{ maxWidth: { xs: "90%", sm: "min(82%, 650px)" }, ml: "auto", px: { xs: 1.75, sm: 2 }, py: 1.5, borderRadius: "18px 18px 5px 18px", bgcolor: "secondary.main", color: "secondary.contrastText" }}>
                         <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</Typography>
                       </Paper>
                     )}
@@ -622,7 +624,7 @@ export function ChatPortal() {
             size="small"
             color="primary"
             onClick={jumpToBottom}
-            sx={{ position: "sticky", bottom: 14, zIndex: 1, mx: "auto", mt: -7, borderRadius: 3 }}
+            sx={{ position: "sticky", bottom: 14, zIndex: 1, mx: "auto", mt: -7, borderRadius: 2 }}
           >
             <ArrowDownwardRounded sx={{ mr: 1 }} />
             {t("Messages.jump")}
@@ -631,7 +633,7 @@ export function ChatPortal() {
       </Box>
 
       <Box component="section" aria-label={t("Composer.label")} sx={{ flex: "0 0 auto", px: { xs: 1.25, sm: 2.5, md: 5 }, pb: "max(12px, env(safe-area-inset-bottom))", bgcolor: "background.default" }}>
-        <Box sx={{ width: "min(760px, 100%)", mx: "auto" }}>
+        <Box sx={{ width: "min(800px, 100%)", mx: "auto" }}>
           {!online && (
             <Alert severity="warning" sx={{ mb: 1.125 }}>
               {t("Composer.offline")}
@@ -662,16 +664,17 @@ export function ChatPortal() {
             ref={formRef}
             onSubmit={submit}
             className="composer"
-            elevation={1}
+            elevation={0}
             sx={{
-              px: { xs: 1.875, sm: 2.25 },
-              pt: { xs: 1.375, sm: 1.625 },
+              px: { xs: 1.5, sm: 2 },
+              pt: { xs: 1.25, sm: 1.5 },
               pb: { xs: 1, sm: 1.125 },
-              borderRadius: { xs: 3, sm: 4 },
+              borderRadius: { xs: "17px", sm: "20px" },
               border: 1,
               borderColor: "divider",
               bgcolor: "background.paper",
-              "&:focus-within": { borderColor: "primary.main", boxShadow: (theme) => `0 0 0 2px ${theme.palette.secondary.main}, ${theme.shadows[1]}` },
+              boxShadow: (theme) => theme.palette.mode === "dark" ? "0 12px 34px rgba(0, 0, 0, 0.22)" : "0 12px 34px rgba(33, 48, 39, 0.07)",
+              "&:focus-within": { borderColor: "primary.main", boxShadow: (theme) => `0 0 0 3px ${theme.palette.secondary.main}, ${theme.palette.mode === "dark" ? "0 12px 34px rgba(0, 0, 0, 0.22)" : "0 12px 34px rgba(33, 48, 39, 0.07)"}` },
             }}
           >
             <TextField
@@ -701,14 +704,10 @@ export function ChatPortal() {
             />
 
             <Stack direction="row" sx={{ mt: 0.875, alignItems: "center", justifyContent: "space-between", gap: 2 }}>
-              <Chip
-                size="small"
-                variant="outlined"
-                label={t("Composer.publicReferences")}
-                color="default"
-                icon={<Box className="source-badge-dot" sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "primary.main" }} />}
-                sx={{ color: "text.secondary" }}
-              />
+              <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, color: "text.secondary", fontSize: 11 }}>
+                <Box className="source-badge-dot" sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "primary.main" }} />
+                {t("Composer.publicReferences")}
+              </Box>
               <Stack direction="row" sx={{ alignItems: "center", gap: 1.25 }}>
                 {input.length > 3_500 && <Typography color="error" sx={{ fontSize: 10 }}>{input.length}/4000</Typography>}
                 {busy ? (
@@ -731,7 +730,7 @@ export function ChatPortal() {
                     color="primary"
                     disabled={!input.trim() || !hydrated || !online}
                     aria-label={t("Composer.send")}
-                    sx={{ width: 44, height: 44, minWidth: 44, p: 0, borderRadius: "16px" }}
+                    sx={{ width: 44, height: 44, minWidth: 44, p: 0, borderRadius: "12px" }}
                   >
                     <ArrowUpwardRounded />
                   </Button>

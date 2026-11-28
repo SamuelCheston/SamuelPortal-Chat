@@ -12,40 +12,45 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
         palette: {
           mode: dark ? "dark" : "light",
           primary: dark
-            ? { main: "#9bd5b2", dark: "#7fb998", light: "#234b34", contrastText: "#003820" }
-            : { main: "#246c4c", dark: "#185338", light: "#b7efca", contrastText: "#ffffff" },
+            ? { main: "#83c7a4", dark: "#a5ddc0", light: "#22392c", contrastText: "#111713" }
+            : { main: "#1f6b4f", dark: "#15533d", light: "#e4efe8", contrastText: "#ffffff" },
           secondary: dark
-            ? { main: "#234b34", dark: "#193824", light: "#4d7a60", contrastText: "#b7efca" }
-            : { main: "#b7efca", dark: "#91d9aa", light: "#d9f8e4", contrastText: "#06351e" },
+            ? { main: "#253229", dark: "#1c2820", light: "#33463a", contrastText: "#eef3ed" }
+            : { main: "#e8eee7", dark: "#cfddd2", light: "#f2f6f0", contrastText: "#17211d" },
           error: dark
-            ? { main: "#ffb4ab", dark: "#ff8d80", light: "#5c1f1b", contrastText: "#690005" }
-            : { main: "#ba1a1a", dark: "#8f1212", light: "#ffdad6", contrastText: "#ffffff" },
+            ? { main: "#f0a398", dark: "#f7c1b9", light: "#3c2522", contrastText: "#111713" }
+            : { main: "#a33a32", dark: "#7f2c26", light: "#f9e9e5", contrastText: "#ffffff" },
           warning: dark
-            ? { main: "#f2bd52", dark: "#c99a32", light: "#4a3814", contrastText: "#201600" }
+            ? { main: "#f2bd52", dark: "#f7d58d", light: "#3a2e18", contrastText: "#111713" }
             : { main: "#9a6700", dark: "#704d00", light: "#fff1cc", contrastText: "#ffffff" },
           background: dark
-            ? { default: "#101511", paper: "#1a201b" }
-            : { default: "#f7faf4", paper: "#ffffff" },
+            ? { default: "#111713", paper: "#18211b" }
+            : { default: "#f4f1ea", paper: "#fffdf8" },
           text: dark
-            ? { primary: "#e0e8de", secondary: "#b6c3b4", disabled: "#8e9b8d" }
-            : { primary: "#191d19", secondary: "#414942", disabled: "#717971" },
-          divider: dark ? "#4c584b" : "#c1c9bf",
+            ? { primary: "#eef3ed", secondary: "#a7b3aa", disabled: "#87958b" }
+            : { primary: "#17211d", secondary: "#65716a", disabled: "#8a938d" },
+          divider: dark ? "#334038" : "#dcded5",
         },
-        shape: { borderRadius: 16 },
+        shape: { borderRadius: 12 },
         typography: {
-          fontFamily: 'Roboto, "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+          fontFamily: 'Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
           button: { fontWeight: 600 },
         },
         components: {
+          MuiAvatar: {
+            styleOverrides: {
+              root: { borderRadius: 10 },
+            },
+          },
           MuiButton: {
             defaultProps: { disableElevation: true },
             styleOverrides: {
-              root: { borderRadius: 999, textTransform: "none" },
+              root: { borderRadius: 10, textTransform: "none" },
             },
           },
           MuiIconButton: {
             styleOverrides: {
-              root: { borderRadius: 999 },
+              root: { borderRadius: 10 },
             },
           },
           MuiPaper: {
@@ -55,27 +60,32 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
           },
           MuiCard: {
             styleOverrides: {
-              root: { borderRadius: 20 },
+              root: { borderRadius: 12 },
             },
           },
           MuiDialog: {
             styleOverrides: {
-              paper: { borderRadius: 28 },
+              paper: { borderRadius: 20 },
             },
           },
           MuiAlert: {
             styleOverrides: {
-              root: { borderRadius: 14 },
+              root: { borderRadius: 10 },
             },
           },
           MuiChip: {
             styleOverrides: {
-              root: { borderRadius: 999 },
+              root: { borderRadius: 8 },
             },
           },
           MuiLink: {
             styleOverrides: {
               root: { textUnderlineOffset: "3px" },
+            },
+          },
+          MuiMenu: {
+            styleOverrides: {
+              paper: { borderRadius: 12 },
             },
           },
         },

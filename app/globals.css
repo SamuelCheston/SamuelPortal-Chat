@@ -1,3 +1,7 @@
+:root {
+  --mark-ink: #fffdf8;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -11,14 +15,18 @@
 }
 
 ::selection {
-  background: #b7efca;
-  color: #06351e;
+  background: #e4efe8;
+  color: #17211d;
 }
 
 @media (prefers-color-scheme: dark) {
+  :root {
+    --mark-ink: #111713;
+  }
+
   ::selection {
-    background: #234b34;
-    color: #b7efca;
+    background: #22392c;
+    color: #eef3ed;
   }
 }
 
