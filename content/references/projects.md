@@ -2,13 +2,13 @@
 title: Samuel 的项目目录
 url: https://github.com/SamuelCheston?tab=repositories
 publishedAt: 2026-11-29
-summary: 截至 2026-11-29，依据 GitHub 公开仓库与提交记录整理的 43 个项目简短介绍，包含更名映射、MatchCore 生态、工具与文档、Silo40 系列和 MartialArt School 系列。
-tags: 项目, 作品集, MatchCore, Armorial, HRPAuth, Minecraft, Rusted Warfare, Silo40, MartialArtSchool
+summary: 截至 2026-11-29，依据 GitHub 公开仓库与提交记录整理的 43 个项目简短介绍，包含项目进一步参考、更名映射、知识库、ADR、Wiki 与 MC-Contract 契约入口。
+tags: 项目, 作品集, 进一步参考, ADR, 知识库, MC-Contract, MatchCore, Armorial, HRPAuth, Minecraft, Rusted Warfare, Silo40, MartialArtSchool
 ---
 
 # Samuel 的项目目录
 
-这里收录截至 2026-11-29 可公开访问的 43 个 Samuel 项目，依据 GitHub 公开仓库与提交记录整理，涵盖互联系统、独立工具、文档、网站、模拟游戏与实验。已更名的项目同时标注旧名称；无法公开访问的仓库和没有本人实质提交的上游 fork 不收录。介绍描述的是源代码展现的能力，不代表项目已经部署或完成；归档、分支、脚手架和占位状态会在相应条目中注明。
+这里收录截至 2026-11-29 可公开访问的 43 个 Samuel 项目，依据 GitHub 公开仓库与提交记录整理，涵盖互联系统、独立工具、文档、网站、模拟游戏与实验。已更名的项目同时标注旧名称；无法公开访问的仓库和没有本人实质提交的上游 fork 不收录。若访问者明确询问某一个项目，可继续查阅《Samuel 项目进一步参考》获取仍保持简洁的职责、上下游、完成度和资料入口；文末同时汇总各仓库的 ADR、知识库、Wiki 与 MC-Contract 契约。介绍描述的是源代码展现的能力，不代表项目已经部署或完成；归档、分支、脚手架和占位状态会在相应条目中注明。
 
 ## MatchCore · 设计系统与身份认证
 MatchCore 是横跨 Minecraft 与 Rusted Warfare 的互联生态，包含身份认证、匹配及相关服务。
@@ -70,3 +70,13 @@ MatchCore 与 HA 生态的 API 契约、制品分发、部署、迁移和进程�
 基于可切换主题引擎构建的模拟游戏系列。
 - **Silo40** — 以部门、资源、意识形态和事件驱动的筒仓生存策略游戏。[Source](https://github.com/SamuelCheston/Silo40)
 - **MartialArtSchool** — 运行在 Silo40 引擎上的武术主题模拟游戏，构建于 Silo40 的模拟基础之上。[Source](https://github.com/SamuelCheston/MartialArtSchool)
+
+## 知识库、ADR 与契约资料
+项目摘要之外，可依据以下仓库内资料核对更具体的设计、边界和完成状态；编号 `knowledge` 条目承担 ADR/架构决策记录的角色，外部 API 行为则以 MC-Contract 为准。详细项目摘要见《Samuel 项目进一步参考》。
+- 跨项目文档：[SamuelWiki](https://github.com/SamuelCheston/SamuelWiki/tree/main/docs) · [HRPAuth-Wiki 知识库](https://github.com/CoreMatch/HRPAuth-Wiki/tree/main/knowledge) · [MC-Contract API 说明](https://github.com/CoreMatch/MC-Contract/blob/main/docs/api/README.md) · [MC-Contract OpenAPI 目录](https://github.com/CoreMatch/MC-Contract/tree/main/docs/api/openapi)
+- 设计与身份层：[ha-ui README](https://github.com/CoreMatch/ha-ui/blob/main/README.md) · [ha-assets README](https://github.com/SamuelCheston/ha-assets/blob/main/README.md) · [Armorial-WebUI 知识库](https://github.com/CoreMatch/Armorial-WebUI/tree/104/knowledge) · [Armorial-Core 知识库](https://github.com/CoreMatch/Armorial-Core/tree/main/knowledge) · [HA-WebUI-SDKHandler 知识库](https://github.com/CoreMatch/HA-WebUI-SDKHandler/tree/main/knowledge) · [HRPAuth-Backend-PHP 历史 docs](https://github.com/CoreMatch/HRPAuth-Backend-PHP/tree/525/docs) · [HRPAuth-Legacy 知识库](https://github.com/CoreMatch/HRPAuth-Legacy/tree/main/knowledge)
+- Minecraft 服务层：[HRPAuth-Yggdrasil-API 知识库](https://github.com/CoreMatch/HRPAuth-Yggdrasil-API/tree/main/knowledge) · [Scribe ADR、知识库与 roadmap](https://github.com/CoreMatch/Scribe/tree/main/docs) · [WinnerProxy 知识库](https://github.com/CoreMatch/WinnerProxy/tree/main/knowledge) · [HASkinLib 知识库](https://github.com/CoreMatch/HASkinLib/tree/main/knowledge) · [HASkinProxy 知识库](https://github.com/CoreMatch/HASkinProxy/tree/10426/knowledge) · [SamuelClient 知识库](https://github.com/CoreMatch/SamuelClient/tree/main/knowledge) · [HRPAuth-Velocity 知识库](https://github.com/CoreMatch/HRPAuth-Velocity/tree/main/knowledge) · [PHP-zggdrasil-mock 知识库](https://github.com/CoreMatch/PHP-zggdrasil-mock/tree/main/knowledge) · [PHP-yggdrasil-api-debugger 知识库](https://github.com/CoreMatch/PHP-yggdrasil-api-debugger/tree/main/knowledge)
+- Rusted Warfare 与匹配层：[Avalon docs](https://github.com/CoreMatch/Avalon/tree/main/docs) · [Avalon-Helper docs](https://github.com/CoreMatch/Avalon-Helper/tree/master/docs) · [Cascade 知识库](https://github.com/CoreMatch/Cascade/tree/main/knowledge) · [MCA-Cascade 集成资料](https://github.com/CoreMatch/MCA-Cascade/tree/main/integration) · [RW-Mod-Injector 知识卡](https://github.com/CoreMatch/RW-Mod-Injector/tree/main/knowledge) · [MatchCoreArena-Server 知识库](https://github.com/CoreMatch/MatchCoreArena-Server/tree/main/knowledge) · [BedwarsRel-MCA 知识库](https://github.com/CoreMatch/BedwarsRel-MCA/tree/master/knowledge) · [MatchCoreArena-Client 知识库](https://github.com/CoreMatch/MatchCoreArena-Client/tree/main/knowledge) · [MatchCoreArena-VelocityGate README](https://github.com/CoreMatch/MatchCoreArena-VelocityGate/blob/main/README.md)
+- 运维、契约与发布层：[MatchCoreArena-MaintenanceView 知识库](https://github.com/CoreMatch/MatchCoreArena-MaintenanceView/tree/main/knowledge) · [BS2HA 知识库](https://github.com/CoreMatch/BS2HA/tree/main/knowledge) · [Cupbearer 知识库](https://github.com/CoreMatch/Cupbearer/tree/main/knowledge) · [Cupbearer-WebUI 知识库](https://github.com/CoreMatch/Cupbearer-WebUI/tree/main/knowledge) · [Grail 知识库](https://github.com/CoreMatch/Grail/tree/main/knowledge) · [Tinyvisor docs](https://github.com/SamuelCheston/Tinyvisor/tree/main/docs) · [SamuelClient-releaser 源码](https://github.com/CoreMatch/SamuelClient-releaser/tree/main/src)
+- 门户、档案与模拟游戏：[MatchCore-Portal 知识库](https://github.com/CoreMatch/MatchCore-Portal/tree/main/knowledge) · [SamuelPortal-Classic 源码清单](https://github.com/SamuelCheston/SamuelPortal-Classic/blob/main/src/projects.ts) · [SamuelPortal-Chat references](https://github.com/SamuelCheston/SamuelPortal-Chat/tree/main/content/references) · [SamuelCheston README](https://github.com/SamuelCheston/SamuelCheston/blob/main/README.md) · [AccessibilitiesCore README](https://github.com/SamuelCheston/AccessibilitiesCore/blob/main/README.md) · [Sexual-Repression-Calculator README](https://github.com/SamuelCheston/Sexual-Repression-Calculator/blob/main/README.md) · [Silo40 知识库与 ADR](https://github.com/SamuelCheston/Silo40/tree/main/knowledge) · [MartialArtSchool events 文档](https://github.com/SamuelCheston/MartialArtSchool/tree/main/events)
+- 进一步项目参考：[Samuel 项目进一步参考](https://github.com/SamuelCheston/SamuelPortal-Chat/blob/main/content/references/project-further.md)
