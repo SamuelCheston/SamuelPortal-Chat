@@ -22,7 +22,24 @@
     "new": "新对话",
     "confirmClear": "确认清空",
     "newAria": "开始新对话",
-    "confirmClearAria": "确认清空并开始新对话"
+    "confirmClearAria": "确认清空并开始新对话",
+    "export": "导出",
+    "exportAria": "导出对话记录"
+  },
+  "Export": {
+    "title": "对话记录导出",
+    "exportedAt": "导出时间",
+    "sources": "回答来源",
+    "sourceLocation": "定位",
+    "sourcePublishedAt": "发布日期",
+    "sourceExcerpt": "资料片段",
+    "sourceUrl": "原始资料",
+    "formats": {
+      "markdown": "Markdown（.md）",
+      "json": "JSON（.json）"
+    },
+    "markdownDescription": "便于阅读的对话与来源",
+    "jsonDescription": "完整消息、来源与元数据"
   },
   "Privacy": {
     "open": "查看隐私说明",
@@ -115,6 +132,8 @@
     "retryFailed": "重试发送失败，请稍后再试。",
     "copied": "回答已复制到剪贴板。",
     "copyFailed": "复制失败，请手动选择回答内容。",
+    "exported": "对话记录已导出为 {format}。",
+    "exportFailed": "导出失败，请稍后重试。",
     "cleared": "此浏览器中的对话已清空。"
   },
   "Markdown": {
@@ -132,7 +151,7 @@
     "eyebrow": "PRIVACY",
     "title": "隐私与使用边界",
     "close": "关闭隐私说明",
-    "history": "对话历史只保存在当前浏览器，可从页面一键清空。",
+    "history": "对话历史只保存在当前浏览器，可在页面中导出或一键清空。",
     "model": "新的提问和必要的上下文会发送到服务器，并交给配置的模型服务。",
     "sensitive": "请勿输入密码、证件号码、联系方式等敏感信息。",
     "references": "回答仅依据公开资料；资料不足时助手会明确说明，而不是猜测。",

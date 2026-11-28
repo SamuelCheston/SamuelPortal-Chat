@@ -6,10 +6,14 @@ import { useChat } from "@ai-sdk/react";
 import { useTranslations } from "next-intl";
 import AddCommentRounded from "@mui/icons-material/AddCommentRounded";
 import ArrowDownwardRounded from "@mui/icons-material/ArrowDownwardRounded";
+import ArrowDropDownRounded from "@mui/icons-material/ArrowDropDownRounded";
 import ArrowUpwardRounded from "@mui/icons-material/ArrowUpwardRounded";
 import CheckRounded from "@mui/icons-material/CheckRounded";
 import CloseRounded from "@mui/icons-material/CloseRounded";
 import ContentCopyRounded from "@mui/icons-material/ContentCopyRounded";
+import DataObjectRounded from "@mui/icons-material/DataObjectRounded";
+import DescriptionRounded from "@mui/icons-material/DescriptionRounded";
+import DownloadRounded from "@mui/icons-material/DownloadRounded";
 import ExploreRounded from "@mui/icons-material/ExploreRounded";
 import ForumRounded from "@mui/icons-material/ForumRounded";
 import LinkRounded from "@mui/icons-material/LinkRounded";
@@ -33,6 +37,10 @@ import {
   Fab,
   IconButton,
   Link as MuiLink,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
   Paper,
   Stack,
   TextField,
@@ -42,6 +50,7 @@ import {
 import { PortalMark } from "@/components/icons";
 import { PrivacyDialog, SourceDialog } from "@/components/dialogs";
 import { MarkdownMessage } from "@/components/markdown-message";
+import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import {
   clearBrowserChat,
   loadBrowserChat,
@@ -67,6 +76,7 @@ export function ChatPortal() {
   const [selectedSources, setSelectedSources] = useState<Source[] | null>(null);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [exportAnchorEl, setExportAnchorEl] = useState<HTMLElement | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLElement>(null);
@@ -283,6 +293,29 @@ export function ChatPortal() {
     }
   };
 
+  const exportChat = (format: ChatExportFormat) => {
+    setExportAnchorEl(null);
+    if (messages.length === 0) return;
+    try {
+      downloadChatExport(messages, format, {
+        title: t("Export.title"),
+        exportedAt: t("Export.exportedAt"),
+        you: t("Messages.you"),
+        assistant: t("Messages.assistant"),
+        retryDivider: t("Messages.retryDivider"),
+        incomplete: t("Messages.incomplete"),
+        sources: t("Export.sources"),
+        sourceLocation: t("Export.sourceLocation"),
+        sourcePublishedAt: t("Export.sourcePublishedAt"),
+        sourceExcerpt: t("Export.sourceExcerpt"),
+        sourceUrl: t("Export.sourceUrl"),
+      });
+      setAnnouncement(t("Announcement.exported", { format: t(`Export.formats.${format}`) }));
+    } catch {
+      setAnnouncement(t("Announcement.exportFailed"));
+    }
+  };
+
   const clearChat = () => {
     if (!confirmClear) {
       setConfirmClear(true);
@@ -377,6 +410,26 @@ export function ChatPortal() {
                 sx={{ minHeight: { xs: 30, sm: 32 }, color: "text.secondary" }}
               />
             </Tooltip>
+
+            {hydrated && messages.length > 0 && (
+              <Button
+                type="button"
+                variant="text"
+                color="primary"
+                startIcon={<DownloadRounded />}
+                endIcon={<ArrowDropDownRounded sx={{ display: { xs: "none", sm: "inline" } }} />}
+                onClick={(event) => setExportAnchorEl(event.currentTarget)}
+                aria-label={t("Chat.exportAria")}
+                aria-haspopup="menu"
+                aria-expanded={Boolean(exportAnchorEl)}
+                aria-controls={exportAnchorEl ? "chat-export-menu" : undefined}
+                sx={{ display: { xs: confirmClear ? "none" : "inline-flex", sm: "inline-flex" }, minWidth: { xs: 36, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.5 }, borderRadius: 999 }}
+              >
+                <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+                  {t("Chat.export")}
+                </Box>
+              </Button>
+            )}
 
             {messages.length > 0 && (
               <Button
@@ -697,6 +750,30 @@ export function ChatPortal() {
       <Box component="p" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</Box>
       <SourceDialog sources={selectedSources} onClose={closeSources} />
       <PrivacyDialog open={privacyOpen} onClose={closePrivacy} />
+      <Menu
+        id="chat-export-menu"
+        anchorEl={exportAnchorEl}
+        open={Boolean(exportAnchorEl)}
+        onClose={() => setExportAnchorEl(null)}
+        slotProps={{ list: { "aria-label": t("Chat.exportAria") } }}
+      >
+        <MenuItem onClick={() => exportChat("markdown")} sx={{ gap: 1.5, py: 1.25 }}>
+          <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><DescriptionRounded fontSize="small" /></ListItemIcon>
+          <ListItemText
+            primary={t("Export.formats.markdown")}
+            secondary={t("Export.markdownDescription")}
+            slotProps={{ secondary: { sx: { mt: 0.25, fontSize: 11 } } }}
+          />
+        </MenuItem>
+        <MenuItem onClick={() => exportChat("json")} sx={{ gap: 1.5, py: 1.25 }}>
+          <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><DataObjectRounded fontSize="small" /></ListItemIcon>
+          <ListItemText
+            primary={t("Export.formats.json")}
+            secondary={t("Export.jsonDescription")}
+            slotProps={{ secondary: { sx: { mt: 0.25, fontSize: 11 } } }}
+          />
+        </MenuItem>
+      </Menu>
     </Box>
   );
 }

@@ -22,7 +22,24 @@
     "new": "New chat",
     "confirmClear": "Confirm clear",
     "newAria": "Start a new chat",
-    "confirmClearAria": "Confirm clearing and start a new chat"
+    "confirmClearAria": "Confirm clearing and start a new chat",
+    "export": "Export",
+    "exportAria": "Export conversation"
+  },
+  "Export": {
+    "title": "Conversation export",
+    "exportedAt": "Exported at",
+    "sources": "Answer sources",
+    "sourceLocation": "Location",
+    "sourcePublishedAt": "Published",
+    "sourceExcerpt": "Excerpt",
+    "sourceUrl": "Original source",
+    "formats": {
+      "markdown": "Markdown (.md)",
+      "json": "JSON (.json)"
+    },
+    "markdownDescription": "Readable conversation with sources",
+    "jsonDescription": "Complete messages, sources, and metadata"
   },
   "Privacy": {
     "open": "View privacy details",
@@ -115,6 +132,8 @@
     "retryFailed": "Could not send the retry. Please try again later.",
     "copied": "Answer copied to the clipboard.",
     "copyFailed": "Could not copy. Select the answer text manually.",
+    "exported": "Conversation exported as {format}.",
+    "exportFailed": "Could not export the conversation. Please try again.",
     "cleared": "The conversation in this browser has been cleared."
   },
   "Markdown": {
@@ -132,7 +151,7 @@
     "eyebrow": "PRIVACY",
     "title": "Privacy and usage boundaries",
     "close": "Close privacy details",
-    "history": "Conversation history is stored only in this browser and can be cleared from the page.",
+    "history": "Conversation history is stored only in this browser. You can export or clear it from the page.",
     "model": "New questions and necessary context are sent to the server and then to the configured model service.",
     "sensitive": "Do not enter sensitive information such as passwords, ID numbers, or contact details.",
     "references": "Answers are grounded in public material. If there is not enough evidence, the assistant says so instead of guessing.",
