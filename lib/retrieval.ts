@@ -1,8 +1,9 @@
 import type { ReferenceChunk, Source } from "@/lib/types";
 import { tokenize } from "@/lib/text";
 
-const MIN_SCORE = 1.2;
+const MIN_SCORE = 0.2;
 const MAX_RESULTS = 5;
+const RELATIVE_SCORE_RATIO = 0.2;
 
 export type RetrievalResult = {
   sources: Source[];
@@ -36,8 +37,10 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
     return { chunk, score };
   });
 
+  const bestScore = Math.max(0, ...scored.map(({ score }) => score));
+  const scoreThreshold = Math.max(MIN_SCORE, bestScore * RELATIVE_SCORE_RATIO);
   const chunks = scored
-    .filter(({ score }) => score >= MIN_SCORE)
+    .filter(({ score }) => score >= scoreThreshold)
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_RESULTS)
     .map(({ chunk }) => chunk);

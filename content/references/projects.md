@@ -8,7 +8,11 @@ tags: 项目, 作品集, 进一步参考, ADR, 知识库, MC-Contract, MatchCore
 
 # Samuel 的项目目录
 
-这里收录截至 2026-11-29 可公开访问的 43 个 Samuel 项目，依据 GitHub 公开仓库与提交记录整理，涵盖互联系统、独立工具、文档、网站、模拟游戏与实验。已更名的项目同时标注旧名称；无法公开访问的仓库和没有本人实质提交的上游 fork 不收录。若访问者明确询问某一个项目，可继续查阅《Samuel 项目进一步参考》获取仍保持简洁的职责、上下游、完成度和资料入口；文末同时汇总各仓库的 ADR、知识库、Wiki 与 MC-Contract 契约。介绍描述的是源代码展现的能力，不代表项目已经部署或完成；归档、分支、脚手架和占位状态会在相应条目中注明。
+这里收录截至 2026-11-29 可公开访问的 43 个 Samuel 项目与作品集，依据 GitHub 公开仓库与提交记录整理，涵盖互联系统、独立工具、文档、网站、模拟游戏与实验。已更名的项目同时标注旧名称；无法公开访问的仓库和没有本人实质提交的上游 fork 不收录。若访问者明确询问某一个项目，可继续查阅《Samuel 项目进一步参考》获取仍保持简洁的职责、上下游、完成度和资料入口；文末同时汇总各仓库的 ADR、知识库、Wiki 与 MC-Contract 契约。介绍描述的是源代码展现的能力，不代表项目已经部署或完成；归档、分支、脚手架和占位状态会在相应条目中注明。
+
+## 作品总览
+
+Samuel 的作品包括以下 43 个公开项目：ha-ui、ha-assets、Armorial-WebUI、Armorial-Core、HA-WebUI-SDKHandler、HRPAuth-Backend-PHP、HRPAuth-Legacy、HRPAuth-Yggdrasil-API、Scribe、WinnerProxy、HASkinLib、HASkinProxy、SamuelClient、HRPAuth-Velocity、PHP-zggdrasil-mock、PHP-yggdrasil-api-debugger、Avalon、Avalon-Helper、Cascade、MCA-Cascade、RW-Mod-Injector、MatchCoreArena-Server、BedwarsRel-MCA、MatchCoreArena-Client、MatchCoreArena-VelocityGate、MC-Contract、Tinyvisor、MatchCoreArena-MaintenanceView、BS2HA、Cupbearer、Cupbearer-WebUI、Grail、SamuelClient-releaser、SamuelWiki、SamuelPortal-Classic、SamuelPortal-Chat、MatchCore-Portal、SamuelCheston、HRPAuth-Wiki、AccessibilitiesCore、Sexual-Repression-Calculator、Silo40、MartialArtSchool。
 
 ## MatchCore · 设计系统与身份认证
 MatchCore 是横跨 Minecraft 与 Rusted Warfare 的互联生态，包含身份认证、匹配及相关服务。

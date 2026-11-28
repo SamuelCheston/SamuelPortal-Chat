@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { loadReferenceCorpus } from "@/lib/references";
 import { retrieveReferences } from "@/lib/retrieval";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
+
+vi.mock("server-only", () => ({}));
 
 function chunk(id: string, title: string, content: string): ReferenceChunk {
   return {
@@ -41,5 +44,22 @@ describe("reference retrieval", () => {
     const result = retrieveReferences("资料 回答 来源 对话 历史 引用 核查", corpus);
     expect(result.sources.length).toBeLessThanOrEqual(5);
     expect(result.sources.map((source) => source.id)).toEqual(result.sources.map((_, index) => `S${index + 1}`));
+  });
+});
+
+describe("published portal references", () => {
+  it("retrieves the project catalog for broad portfolio questions", async () => {
+    const corpus = await loadReferenceCorpus();
+    expect(retrieveReferences("Samuel有哪些作品", corpus).sources[0]?.locator).toBe("作品总览");
+  });
+
+  it("prioritizes a named project's further reference", async () => {
+    const corpus = await loadReferenceCorpus();
+    expect(retrieveReferences("Silo40 的 ADR 和知识库资料入口在哪里？", corpus).sources[0]?.locator).toBe("Silo40");
+  });
+
+  it("still rejects unrelated questions", async () => {
+    const corpus = await loadReferenceCorpus();
+    expect(retrieveReferences("火星基地的供电功率是多少？", corpus).sources).toHaveLength(0);
   });
 });
