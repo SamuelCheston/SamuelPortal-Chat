@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createTranslator } from "next-intl";
 import { routing } from "@/i18n/routing";
 import { negotiateBrowserLocale } from "@/i18n/negotiate";
+import { resolveLocale } from "@/i18n/resolve";
 import en from "@/messages/en.json";
 import zh from "@/messages/zh-CN.json";
 
@@ -23,6 +24,24 @@ describe("browser language negotiation", () => {
     expect(negotiateBrowserLocale("zh-TW")).toBe("en");
     expect(negotiateBrowserLocale()).toBe("en");
     expect(negotiateBrowserLocale("not a locale")).toBe("en");
+  });
+});
+
+describe("manual locale persistence", () => {
+  it("prefers an explicitly requested locale", () => {
+    expect(resolveLocale("en", "zh-CN", "zh-CN")).toBe("en");
+  });
+
+  it("prefers a saved browser locale over browser preferences", () => {
+    expect(resolveLocale(undefined, "zh-CN", "en-US")).toBe("zh-CN");
+  });
+
+  it("ignores invalid saved locales and negotiates the browser preference", () => {
+    expect(resolveLocale(undefined, "fr-FR", "zh-CN")).toBe("zh-CN");
+  });
+
+  it("negotiates the browser preference when no locale was saved", () => {
+    expect(resolveLocale(undefined, undefined, "en-US")).toBe("en");
   });
 });
 

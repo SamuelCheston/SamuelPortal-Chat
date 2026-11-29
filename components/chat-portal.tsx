@@ -48,6 +48,7 @@ import {
 } from "@mui/material";
 import { PortalMark } from "@/components/icons";
 import { PrivacyDialog } from "@/components/dialogs";
+import { LanguageSwitcher } from "@/components/language-switcher";
 import { MarkdownMessage } from "@/components/markdown-message";
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import {
@@ -379,6 +380,7 @@ export function ChatPortal() {
           </MuiLink>
 
           <Stack direction="row" sx={{ alignItems: "center", gap: { xs: 0.25, sm: 1 } }}>
+            <LanguageSwitcher />
             <Tooltip title={healthLabel}>
               <Box
                 component="span"

@@ -1,13 +1,15 @@
-import { hasLocale } from "next-intl";
+import { cookies, headers } from "next/headers";
 import { getRequestConfig } from "next-intl/server";
-import { headers } from "next/headers";
-import { negotiateBrowserLocale } from "@/i18n/negotiate";
-import { routing } from "@/i18n/routing";
+import { LOCALE_COOKIE } from "@/lib/locale";
+import { resolveLocale } from "@/i18n/resolve";
 
 export default getRequestConfig(async ({ locale: explicitLocale }) => {
-  const locale = hasLocale(routing.locales, explicitLocale)
-    ? explicitLocale
-    : negotiateBrowserLocale((await headers()).get("accept-language") ?? undefined);
+  const [requestHeaders, requestCookies] = await Promise.all([headers(), cookies()]);
+  const locale = resolveLocale(
+    explicitLocale,
+    requestCookies.get(LOCALE_COOKIE)?.value,
+    requestHeaders.get("accept-language") ?? undefined,
+  );
 
   return {
     locale,

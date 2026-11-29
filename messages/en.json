@@ -12,6 +12,9 @@
     "brand": "Samuel's Personal Portal",
     "brandCaption": "PERSONAL PORTAL · AI CHAT"
   },
+  "Language": {
+    "label": "Change language"
+  },
   "Health": {
     "checking": "Checking service",
     "mock": "Mock mode",

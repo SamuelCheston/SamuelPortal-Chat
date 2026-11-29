@@ -12,6 +12,9 @@
     "brand": "Samuel 的个人门户",
     "brandCaption": "PERSONAL PORTAL · AI CHAT"
   },
+  "Language": {
+    "label": "切换语言"
+  },
   "Health": {
     "checking": "检查服务",
     "mock": "Mock 模式",
