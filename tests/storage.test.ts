@@ -17,19 +17,37 @@ const messages: ChatUIMessage[] = [
   {
     id: "a1",
     role: "assistant",
-    parts: [
-      { type: "text", text: "只保存在浏览器。[S1]" },
-      { type: "data-sources", id: "sources", data: [{ id: "S1", title: "隐私", locator: "存储", excerpt: "浏览器" }] },
-    ],
+    parts: [{ type: "text", text: "只保存在浏览器。" }],
     metadata: { interrupted: true },
   },
 ];
 
 describe("browser chat storage", () => {
-  it("round-trips messages and sources", () => {
+  it("round-trips text messages and status metadata", () => {
     const storage = new MemoryStorage();
     expect(saveBrowserChat(storage, messages)).toBe(true);
     expect(loadBrowserChat(storage)).toEqual(messages);
+  });
+
+  it("drops obsolete source parts and citation markers from older browser history", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(CHAT_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      messages: [{
+        id: "a1",
+        role: "assistant",
+        parts: [
+          { type: "text", text: "只保存在浏览器。[S1]" },
+          { type: "data-sources", id: "sources", data: [{ id: "S1", title: "隐私" }] },
+        ],
+      }],
+    }));
+    expect(loadBrowserChat(storage)).toEqual([{
+      id: "a1",
+      role: "assistant",
+      parts: [{ type: "text", text: "只保存在浏览器。" }],
+      metadata: undefined,
+    }]);
   });
 
   it("ignores malformed or unsupported data", () => {

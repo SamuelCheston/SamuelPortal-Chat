@@ -1,4 +1,4 @@
-import { messageSources, messageText } from "@/lib/chat-storage";
+import { messageText } from "@/lib/chat-storage";
 import type { ChatUIMessage } from "@/lib/types";
 
 export type ChatExportFormat = "markdown" | "json";
@@ -10,11 +10,6 @@ export type ChatExportLabels = {
   assistant: string;
   retryDivider: string;
   incomplete: string;
-  sources: string;
-  sourceLocation: string;
-  sourcePublishedAt: string;
-  sourceExcerpt: string;
-  sourceUrl: string;
 };
 
 export function createChatExport(
@@ -44,27 +39,6 @@ export function createChatExport(
 
     if (message.metadata?.interrupted) {
       sections.push(`> ${labels.incomplete}`);
-    }
-
-    const sources = messageSources(message);
-    if (sources.length > 0) {
-      sections.push([
-        `### ${labels.sources}`,
-        ...sources.map((source) => {
-          const details = [
-            `#### [${source.id}] ${source.title}`,
-            `**${labels.sourceLocation}:** ${source.locator}`,
-          ];
-          if (source.publishedAt) {
-            details.push(`**${labels.sourcePublishedAt}:** ${source.publishedAt}`);
-          }
-          if (source.url) {
-            details.push(`**${labels.sourceUrl}:** ${source.url}`);
-          }
-          details.push(`**${labels.sourceExcerpt}:**\n\n${source.excerpt}`);
-          return details.join("\n\n");
-        }),
-      ].join("\n\n"));
     }
   }
 

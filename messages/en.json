@@ -1,7 +1,7 @@
 {
   "Metadata": {
     "title": "Samuel's Personal Portal · AI Chat",
-    "description": "Explore Samuel's personal portal through AI conversation, discover publicly shared content, and check the sources behind each answer."
+    "description": "Step into Samuel's projects, ecosystems, and games through conversation. See what he is building."
   },
   "Nav": {
     "otherPortals": "Portal versions",
@@ -29,17 +29,12 @@
   "Export": {
     "title": "Conversation export",
     "exportedAt": "Exported at",
-    "sources": "Answer sources",
-    "sourceLocation": "Location",
-    "sourcePublishedAt": "Published",
-    "sourceExcerpt": "Excerpt",
-    "sourceUrl": "Original source",
     "formats": {
       "markdown": "Markdown (.md)",
       "json": "JSON (.json)"
     },
-    "markdownDescription": "Readable conversation with sources",
-    "jsonDescription": "Complete messages, sources, and metadata"
+    "markdownDescription": "Readable conversation",
+    "jsonDescription": "Complete messages and metadata"
   },
   "Privacy": {
     "open": "View privacy details",
@@ -55,7 +50,7 @@
   "Welcome": {
     "eyebrow": "SAMUEL'S PERSONAL PORTAL",
     "title": "No page-hopping. Just ask.",
-    "description": "This is Samuel's personal portal, presented through conversation. Ask about the content shared here; I'll organize the answer and show its sources."
+    "description": "These are my projects and the ecosystems I am building. Tell me what you want to see, and I'll start there."
   },
   "Suggestions": {
     "label": "Start here",
@@ -67,25 +62,25 @@
     "topics": {
       "title": "Explore public content",
       "description": "Start with a topic that interests you",
-      "prompt": "What topics and content in this personal portal are worth exploring? Introduce them based on the public material and cite sources."
+      "prompt": "What topics and projects in this portal are worth exploring?"
     },
     "guide": {
       "title": "Find answers faster",
       "description": "Ask directly instead of browsing page by page",
       "prompt": "I'm new to this personal portal. How can I quickly find the information that interests me? Please give practical suggestions."
     },
-    "sources": {
-      "title": "Check the sources",
-      "description": "See how citations lead back to the original material",
-      "prompt": "How are sources cited in answers, and how can I verify an answer and its evidence?"
+    "ecosystem": {
+      "title": "My Minecraft skin site",
+      "description": "See how identity and skin services fit together",
+      "prompt": "Which projects make up your Minecraft skin site, and what does each one do?"
     }
   },
   "Service": {
     "label": "How it works",
-    "sources": "Answers with verifiable sources",
+    "voice": "Projects in my own voice",
     "browserHistory": "History stays in this browser",
-    "publicLibrary": "Public material",
-    "referenceCount": "{count, plural, one {# public source} other {# public sources}}"
+    "publicLibrary": "Projects and ecosystems",
+    "referenceCount": "{count, plural, one {# group of content} other {# groups of content}}"
   },
   "Messages": {
     "content": "Conversation",
@@ -93,18 +88,17 @@
     "questionCount": "{count, plural, one {# question} other {# questions}}",
     "retryDivider": "Answering the previous question again; the old answer is preserved",
     "userQuestion": "Your question",
-    "assistantAnswer": "Assistant answer",
+    "assistantAnswer": "Samuel's answer",
     "you": "You",
-    "assistant": "Portal assistant",
+    "assistant": "Samuel",
     "thinking": "Thinking",
     "incomplete": "Content may be incomplete",
     "actions": "Answer actions",
-    "sourceCount": "{count, plural, one {# source} other {# sources}}",
     "copied": "Copied",
     "copy": "Copy",
     "retry": "Regenerate",
-    "retrieving": "Searching public material…",
-    "generating": "Generating answer…",
+    "retrieving": "Finding the relevant projects…",
+    "generating": "Shaping the answer…",
     "jump": "Jump to latest"
   },
   "Composer": {
@@ -114,19 +108,18 @@
     "dismissError": "Dismiss error",
     "generationFailed": "The answer could not be generated. Please try again later.",
     "storageWarning": "Browser storage is unavailable or full. This conversation still works, but it may be lost after a refresh.",
-    "placeholder": "Ask me anything about this portal…",
-    "inputLabel": "Ask Samuel's personal portal",
-    "publicReferences": "Public material",
+    "placeholder": "Ask me which of my projects you’d like to explore…",
+    "inputLabel": "Ask Samuel",
+    "publicReferences": "Ask me directly",
     "stop": "Stop generating",
     "stopAnnouncement": "Generation stopped. The content shown may be incomplete.",
     "send": "Send question",
-    "disclaimer": "AI can make mistakes. Verify important information and sources.",
     "keyboardHint": "Enter to send · Shift + Enter for a new line"
   },
   "Announcement": {
-    "retrieving": "Searching the portal’s public material and generating an answer.",
+    "retrieving": "Finding the relevant projects and shaping the answer.",
     "sendFailed": "Could not send. Check your connection and try again.",
-    "completed": "Answer complete. You can view its sources or ask another question.",
+    "completed": "Answer complete. Ask me anything else.",
     "failed": "The answer failed. Your current content is preserved; you can retry.",
     "retrying": "Regenerating the answer; the previous content is preserved.",
     "retryFailed": "Could not send the retry. Please try again later.",
@@ -139,22 +132,13 @@
   "Markdown": {
     "image": "Image: {alt}"
   },
-  "Sources": {
-    "eyebrow": "SOURCE CHECK",
-    "title": "Answer evidence",
-    "close": "Close sources",
-    "description": "These are excerpts from the public material retrieved for this answer. Check the original text; a citation does not guarantee that a conclusion is correct.",
-    "locator": "Location: {locator}",
-    "open": "Open original source"
-  },
   "PrivacyDialog": {
     "eyebrow": "PRIVACY",
     "title": "Privacy and usage boundaries",
     "close": "Close privacy details",
     "history": "Conversation history is stored only in this browser. You can export or clear it from the page.",
     "model": "New questions and necessary context are sent to the server and then to the configured model service.",
-    "sensitive": "Do not enter sensitive information such as passwords, ID numbers, or contact details.",
-    "references": "Answers are grounded in public material. If there is not enough evidence, the assistant says so instead of guessing.",
+    "sensitive": "Do not enter passwords, ID numbers, contact details, or other sensitive information.",
     "classicPortal": "Return to Classic Portal"
   },
   "Server": {
@@ -172,7 +156,7 @@
     "generationFailed": "Generation failed. Please try again later."
   },
   "Mock": {
-    "noEvidence": "The available public material contains no support for this conclusion. Try rephrasing the question or adding relevant public sources first.",
-    "answer": "This is a local mock answer; no external model was called.\n\nI found a public source related to “{question}”: {title}. The relevant excerpt is at “{locator}”. [{source}]\n\nAfter OPENAI_API_KEY is configured, answers will be generated from public material by the real model."
+    "noEvidence": "I haven't published an introduction to that here yet.",
+    "answer": "This is a local mock answer; no external model was called.\n\nYou asked: “{question}”. Once the model service is configured, this will answer directly from my project material."
   }
 }

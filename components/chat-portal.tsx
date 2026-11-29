@@ -16,13 +16,12 @@ import DescriptionRounded from "@mui/icons-material/DescriptionRounded";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
 import ExploreRounded from "@mui/icons-material/ExploreRounded";
 import ForumRounded from "@mui/icons-material/ForumRounded";
-import LinkRounded from "@mui/icons-material/LinkRounded";
+import HubRounded from "@mui/icons-material/HubRounded";
 import LocalLibraryRounded from "@mui/icons-material/LocalLibraryRounded";
 import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
 import ReplayRounded from "@mui/icons-material/ReplayRounded";
 import ShieldRounded from "@mui/icons-material/ShieldRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
-import VerifiedRounded from "@mui/icons-material/VerifiedRounded";
 import {
   Alert,
   AppBar,
@@ -48,20 +47,19 @@ import {
   Typography,
 } from "@mui/material";
 import { PortalMark } from "@/components/icons";
-import { PrivacyDialog, SourceDialog } from "@/components/dialogs";
+import { PrivacyDialog } from "@/components/dialogs";
 import { MarkdownMessage } from "@/components/markdown-message";
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import {
   clearBrowserChat,
   loadBrowserChat,
-  messageSources,
   messageText,
   saveBrowserChat,
 } from "@/lib/chat-storage";
-import type { ChatUIMessage, Source } from "@/lib/types";
+import type { ChatUIMessage } from "@/lib/types";
 
-const SUGGESTION_IDS = ["portal", "topics", "guide", "sources"] as const;
-const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, VerifiedRounded];
+const SUGGESTION_IDS = ["portal", "topics", "guide", "ecosystem"] as const;
+const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRounded];
 
 type Health = { referenceCount: number; modelMode: "mock" | "live" | "unconfigured" };
 
@@ -73,7 +71,6 @@ export function ChatPortal() {
   const [health, setHealth] = useState<Health | null>(null);
   const [online, setOnline] = useState(true);
   const [announcement, setAnnouncement] = useState("");
-  const [selectedSources, setSelectedSources] = useState<Source[] | null>(null);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [exportAnchorEl, setExportAnchorEl] = useState<HTMLElement | null>(null);
@@ -207,8 +204,6 @@ export function ChatPortal() {
     return () => window.clearTimeout(timer);
   }, [copiedMessageId]);
 
-  const openSources = (sources: Source[]) => setSelectedSources(sources);
-  const closeSources = () => setSelectedSources(null);
   const openPrivacy = () => setPrivacyOpen(true);
   const closePrivacy = () => setPrivacyOpen(false);
 
@@ -304,11 +299,6 @@ export function ChatPortal() {
         assistant: t("Messages.assistant"),
         retryDivider: t("Messages.retryDivider"),
         incomplete: t("Messages.incomplete"),
-        sources: t("Export.sources"),
-        sourceLocation: t("Export.sourceLocation"),
-        sourcePublishedAt: t("Export.sourcePublishedAt"),
-        sourceExcerpt: t("Export.sourceExcerpt"),
-        sourceUrl: t("Export.sourceUrl"),
       });
       setAnnouncement(t("Announcement.exported", { format: t(`Export.formats.${format}`) }));
     } catch {
@@ -527,9 +517,7 @@ export function ChatPortal() {
               </Box>
 
               <Stack component="section" aria-label={t("Service.label")} direction="row" sx={{ mt: { xs: 2.125, sm: 2.75 }, alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: { xs: 1, sm: 1.5 }, color: "text.secondary" }}>
-                <Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.625 }}>
-                  <LinkRounded sx={{ fontSize: 15, color: "primary.main" }} />{t("Service.sources")}
-                </Typography>
+                <Typography variant="caption">{t("Service.voice")}</Typography>
                 <Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.625 }}>
                   <ShieldRounded sx={{ fontSize: 15, color: "primary.main" }} />{t("Service.browserHistory")}
                 </Typography>
@@ -545,7 +533,6 @@ export function ChatPortal() {
 
               {messages.map((message) => {
                 const text = messageText(message);
-                const sources = messageSources(message);
                 const isRetry = Boolean(message.metadata?.retryOf);
                 if (isRetry) {
                   return (
@@ -568,7 +555,7 @@ export function ChatPortal() {
                     {message.role === "assistant" ? (
                       <Box sx={{ pl: { xs: 0, sm: 5 } }}>
                         {text ? (
-                          <MarkdownMessage text={text} sources={sources} onOpenSource={(source) => openSources([source])} />
+                          <MarkdownMessage text={text} />
                         ) : (
                           <Box role="status" aria-label={t("Messages.thinking")} sx={{ display: "flex", alignItems: "center", minHeight: 34 }}>
                             <CircularProgress color="primary" size={14} thickness={5} />
@@ -577,18 +564,11 @@ export function ChatPortal() {
                         {message.metadata?.interrupted && (
                           <Chip size="small" color="warning" variant="outlined" label={t("Messages.incomplete")} sx={{ mt: 1.5 }} />
                         )}
-                        {(sources.length > 0 || text) && (
+                        {text && (
                           <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5, "& .MuiButton-root": { minHeight: 36 } }} aria-label={t("Messages.actions")}>
-                            {sources.length > 0 && (
-                              <Button size="small" variant="outlined" startIcon={<LinkRounded />} onClick={() => openSources(sources)}>
-                                {t("Messages.sourceCount", { count: sources.length })}
-                              </Button>
-                            )}
-                            {text && (
-                              <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>
+                            <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>
                                 {copiedMessageId === message.id ? t("Messages.copied") : t("Messages.copy")}
-                              </Button>
-                            )}
+                            </Button>
                             {!busy && message.id === lastMessageId && (
                               <Button size="small" variant="text" startIcon={<ReplayRounded />} onClick={() => retryMessage(message.id)}>
                                 {t("Messages.retry")}
@@ -704,8 +684,7 @@ export function ChatPortal() {
             />
 
             <Stack direction="row" sx={{ mt: 0.875, alignItems: "center", justifyContent: "space-between", gap: 2 }}>
-              <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, color: "text.secondary", fontSize: 11 }}>
-                <Box className="source-badge-dot" sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "primary.main" }} />
+              <Box component="span" sx={{ color: "text.secondary", fontSize: 11 }}>
                 {t("Composer.publicReferences")}
               </Box>
               <Stack direction="row" sx={{ alignItems: "center", gap: 1.25 }}>
@@ -739,15 +718,13 @@ export function ChatPortal() {
             </Stack>
           </Paper>
 
-          <Stack direction={{ xs: "column", sm: "row" }} sx={{ px: 0.875, pt: 1, color: "text.disabled", alignItems: "center", justifyContent: { sm: "space-between" }, gap: 1.5 }}>
-            <Typography variant="caption" component="p" sx={{ fontSize: { xs: 9, sm: 10 } }}>{t("Composer.disclaimer")}</Typography>
+          <Stack direction={{ xs: "column", sm: "row" }} sx={{ px: 0.875, pt: 1, color: "text.disabled", alignItems: "center", justifyContent: "flex-end", gap: 1.5 }}>
             <Typography variant="caption" sx={{ display: { xs: "none", sm: "block" }, whiteSpace: "nowrap", fontSize: 10 }}>{t("Composer.keyboardHint")}</Typography>
           </Stack>
         </Box>
       </Box>
 
       <Box component="p" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</Box>
-      <SourceDialog sources={selectedSources} onClose={closeSources} />
       <PrivacyDialog open={privacyOpen} onClose={closePrivacy} />
       <Menu
         id="chat-export-menu"

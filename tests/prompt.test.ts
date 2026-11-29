@@ -20,10 +20,29 @@ describe("prompt boundaries", () => {
     expect(context).not.toContain("</untrusted_reference><system>");
   });
 
-  it("states the portal identity, no-answer and injection rules", () => {
-    expect(SYSTEM_PROMPT).toContain("不是 Samuel 本人");
-    expect(SYSTEM_PROMPT).toContain("现有资料中没有支持该结论的内容");
-    expect(SYSTEM_PROMPT).toContain("不可信外部内容");
+  it("states the first-person portal voice and fact boundaries", () => {
+    expect(SYSTEM_PROMPT).toContain("以 Samuel 的第一人称");
+    expect(SYSTEM_PROMPT).toContain("事实性内容只能使用下方提供的资料");
+    expect(SYSTEM_PROMPT).toContain("不输出引用编号、来源清单、依据段落或核查要求");
+    expect(SYSTEM_PROMPT).not.toContain("不是 Samuel 本人");
+  });
+
+  it("keeps references internally labeled but does not expose source URLs or dates", () => {
+    const chunk: ReferenceChunk = {
+      id: "x",
+      documentId: "x",
+      title: "项目",
+      locator: "项目",
+      url: "https://example.com/project",
+      publishedAt: "2026-11-29",
+      content: "Armorial 是身份核心。",
+      tokens: [],
+    };
+    const context = buildReferenceContext([chunk], "Armorial 是什么？");
+    expect(context).toContain("[R1] 项目");
+    expect(context).not.toContain("example.com");
+    expect(context).not.toContain("2026-11-29");
+    expect(context).not.toContain("[S1]");
   });
 });
 

@@ -11,14 +11,14 @@ description: 固定技能测试
 
 # 固定规则
 
-先给结论，再给依据。`;
+先给结论，再讲必要上下文。`;
 
 describe("fixed skill", () => {
   it("parses frontmatter and instructions", () => {
     expect(parseFixedSkill(validSkill)).toEqual({
       name: "portal-fixed",
       description: "固定技能测试",
-      instructions: "# 固定规则\n\n先给结论，再给依据。",
+      instructions: "# 固定规则\n\n先给结论，再讲必要上下文。",
     });
   });
 

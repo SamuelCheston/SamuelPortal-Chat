@@ -3,19 +3,11 @@ import { createTranslator, type Locale } from "next-intl";
 import { getModel, isMockModelEnabled } from "@/lib/model";
 import { buildReferenceContext, buildSystemPrompt } from "@/lib/prompt";
 import type { FixedSkill } from "@/lib/skill";
-import type { ChatUIMessage, ReferenceChunk, Source } from "@/lib/types";
+import type { ChatUIMessage, ReferenceChunk } from "@/lib/types";
 
-function mockAnswer(question: string, sources: Source[], t: ReturnType<typeof createTranslator>): string {
-  if (sources.length === 0) {
-    return t("noEvidence");
-  }
-  const first = sources[0];
-  return t("answer", {
-    question: question.slice(0, 80),
-    title: first.title,
-    locator: first.locator,
-    source: first.id,
-  });
+function mockAnswer(question: string, hasReferences: boolean, t: ReturnType<typeof createTranslator>): string {
+  if (!hasReferences) return t("noEvidence");
+  return t("answer", { question: question.slice(0, 80) });
 }
 
 function waitForMockChunk(signal: AbortSignal): Promise<boolean> {
@@ -40,7 +32,6 @@ export async function createChatResponse({
   messages,
   question,
   chunks,
-  sources,
   locale,
   signal,
   skill,
@@ -48,7 +39,6 @@ export async function createChatResponse({
   messages: ChatUIMessage[];
   question: string;
   chunks: ReferenceChunk[];
-  sources: Source[];
   locale: Locale;
   signal: AbortSignal;
   skill: FixedSkill;
@@ -80,12 +70,11 @@ export async function createChatResponse({
     onError: () => generationFailed,
     execute: async ({ writer }) => {
       writer.write({ type: "start" });
-      writer.write({ type: "data-sources", id: "sources", data: sources });
       if (!result) {
-        const text = mockAnswer(question, sources, tMock);
+        const text = mockAnswer(question, chunks.length > 0, tMock);
         const id = "answer";
         writer.write({ type: "text-start", id });
-        if (mock && sources.length > 0) {
+        if (mock && chunks.length > 0) {
           for (let offset = 0; offset < text.length; offset += 18) {
             if (!await waitForMockChunk(signal)) {
               writer.write({ type: "text-end", id });

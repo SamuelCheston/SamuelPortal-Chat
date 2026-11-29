@@ -4,7 +4,7 @@ import { getModel } from "@/lib/model";
 import { checkRateLimit, pruneRateLimits } from "@/lib/rate-limit";
 import { loadReferenceCorpus } from "@/lib/references";
 import { loadFixedSkill } from "@/lib/skills";
-import { retrieveReferences } from "@/lib/retrieval";
+import { contextualizeQuery, retrieveReferences } from "@/lib/retrieval";
 import type { ChatUIMessage } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -155,7 +155,9 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return jsonError(t("referencesUnavailable"), 500);
   }
-  const { chunks, sources } = retrieveReferences(question, corpus);
+  const previousQuestion = messages.slice(0, -1).reverse().find((message) => message.role === "user")
+    ?.parts.find((part) => part.type === "text")?.text || "";
+  const { chunks } = retrieveReferences(contextualizeQuery(question, previousQuestion), corpus);
 
   if (process.env.MOCK_MODEL !== "true") {
     try {
@@ -170,7 +172,7 @@ export async function POST(request: Request): Promise<Response> {
   const signal = AbortSignal.any([request.signal, timeoutController.signal]);
   activeRequests += 1;
   try {
-    const response = await createChatResponse({ messages, question, chunks, sources, locale, signal, skill });
+    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);
       clearTimeout(timeout);

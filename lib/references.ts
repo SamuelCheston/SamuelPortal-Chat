@@ -109,6 +109,7 @@ function documentTokens(chunk: Omit<ReferenceChunk, "tokens">): string[] {
     ...tokenize(chunk.title),
     ...tokenize(chunk.title),
     ...tokenize(chunk.locator),
+    ...tokenize(chunk.keywords || ""),
     ...tokenize(chunk.content),
   ];
 }
@@ -140,6 +141,7 @@ export async function loadReferenceCorpus(): Promise<ReferenceChunk[]> {
         publishedAt: metadata.publishedAt,
         locator: content.match(/^##\s+(.+)$/m)?.[1] || title,
         content,
+        keywords: [metadata.summary, metadata.tags].filter(Boolean).join(" "),
       };
       corpus.push({ ...chunk, tokens: documentTokens(chunk) });
     });

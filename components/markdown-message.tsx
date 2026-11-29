@@ -1,11 +1,10 @@
 "use client";
 
-import { Box, Button, Link } from "@mui/material";
+import { Box, Link } from "@mui/material";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTranslations } from "next-intl";
 import type { Components } from "react-markdown";
-import type { Source } from "@/lib/types";
 
 function safeHref(href?: string): string | undefined {
   if (!href) return undefined;
@@ -18,15 +17,7 @@ function safeHref(href?: string): string | undefined {
   }
 }
 
-export function MarkdownMessage({
-  text,
-  sources,
-  onOpenSource,
-}: {
-  text: string;
-  sources: Source[];
-  onOpenSource: (source: Source) => void;
-}) {
+export function MarkdownMessage({ text }: { text: string }) {
   const t = useTranslations("Markdown");
   const components: Components = {
     img: ({ alt }) => alt ? (
@@ -35,25 +26,6 @@ export function MarkdownMessage({
       </Box>
     ) : null,
     a: ({ href, children, title }) => {
-      const citationId = href?.match(/^#source-(S\d+)$/)?.[1];
-      if (citationId) {
-        const source = sources.find((candidate) => candidate.id === citationId);
-        if (!source) return <Box component="span" className="citation citation-missing" sx={{ opacity: 0.65 }}>{children}</Box>;
-        return (
-          <Button
-            type="button"
-            className="citation"
-            variant="outlined"
-            color="primary"
-            size="small"
-            disableElevation
-            onClick={() => onOpenSource(source)}
-            sx={{ minWidth: 0, minHeight: 28, mx: 0, px: 0.5, py: 0.125, borderRadius: "6px", bgcolor: "secondary.main", borderColor: "divider", fontSize: "0.76em", fontWeight: 700, lineHeight: 1.6, verticalAlign: "baseline", "&:hover": { borderColor: "primary.main", bgcolor: "secondary.main" } }}
-          >
-            {children}
-          </Button>
-        );
-      }
       const safe = safeHref(href);
       if (!safe) return <span>{children}</span>;
       const external = safe.startsWith("http");
@@ -65,7 +37,6 @@ export function MarkdownMessage({
     },
   };
 
-  const prepared = text.replace(/\[(S\d+)\]/g, "[$1](#source-$1)");
   return (
     <Box
       className="markdown"
@@ -96,7 +67,7 @@ export function MarkdownMessage({
       }}
     >
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {prepared}
+        {text}
       </ReactMarkdown>
     </Box>
   );

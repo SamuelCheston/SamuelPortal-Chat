@@ -1,15 +1,6 @@
 import type { UIMessage } from "ai";
 
-export type Source = {
-  id: string;
-  title: string;
-  url?: string;
-  publishedAt?: string;
-  locator: string;
-  excerpt: string;
-};
-
-export type ChatUIMessage = UIMessage<{ interrupted?: boolean; retryOf?: string }, { sources: Source[] }>;
+export type ChatUIMessage = UIMessage<{ interrupted?: boolean; retryOf?: string }>;
 
 export type ReferenceChunk = {
   id: string;
@@ -19,5 +10,6 @@ export type ReferenceChunk = {
   publishedAt?: string;
   locator: string;
   content: string;
+  keywords?: string;
   tokens: string[];
 };

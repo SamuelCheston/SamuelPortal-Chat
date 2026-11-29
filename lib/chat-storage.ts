@@ -1,4 +1,4 @@
-import type { ChatUIMessage, Source } from "@/lib/types";
+import type { ChatUIMessage } from "@/lib/types";
 
 export const CHAT_STORAGE_KEY = "samuel-portal-chat-v1";
 const MAX_MESSAGES = 80;
@@ -9,25 +9,6 @@ export function messageText(message: ChatUIMessage): string {
     .filter((part) => part.type === "text")
     .map((part) => part.text)
     .join("\n");
-}
-
-export function messageSources(message: ChatUIMessage): Source[] {
-  const part = message.parts.find((part) => part.type === "data-sources");
-  if (!part || part.type !== "data-sources" || !Array.isArray(part.data)) return [];
-  return part.data.filter(isSource);
-}
-
-function isSource(value: unknown): value is Source {
-  if (!value || typeof value !== "object") return false;
-  const source = value as Partial<Source>;
-  return (
-    typeof source.id === "string" &&
-    typeof source.title === "string" &&
-    typeof source.locator === "string" &&
-    typeof source.excerpt === "string" &&
-    (source.url === undefined || typeof source.url === "string") &&
-    (source.publishedAt === undefined || typeof source.publishedAt === "string")
-  );
 }
 
 function parseMessage(value: unknown): ChatUIMessage | null {
@@ -45,9 +26,7 @@ function parseMessage(value: unknown): ChatUIMessage | null {
   const parts: ChatUIMessage["parts"] = [];
   for (const part of candidate.parts) {
     if (part.type === "text" && typeof part.text === "string") {
-      parts.push({ type: "text", text: part.text.slice(0, 50_000) });
-    } else if (part.type === "data-sources" && Array.isArray(part.data)) {
-      parts.push({ type: "data-sources", id: part.id, data: part.data.filter(isSource).slice(0, 10) });
+      parts.push({ type: "text", text: part.text.slice(0, 50_000).replace(/\[S\d+\]/g, "").trimEnd() });
     }
   }
   if (parts.length === 0) return null;

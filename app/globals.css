@@ -42,19 +42,15 @@
 }
 
 @media (forced-colors: active) {
-  .status-dot,
-  .source-badge-dot {
+  .status-dot {
     background: CanvasText;
     box-shadow: none;
   }
 
   .send-button,
   .brand-mark,
-  .citation,
-  .source-id,
   .prompt-card,
-  .composer,
-  .source-card {
+  .composer {
     border: 1px solid ButtonText;
     forced-color-adjust: none;
   }
