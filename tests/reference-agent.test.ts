@@ -1,0 +1,173 @@
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ReferenceCache } from "@/lib/reference-cache";
+import { tokenize } from "@/lib/text";
+import type { ReferenceChunk } from "@/lib/types";
+
+const { generateMock, getModelMock, agentSettings } = vi.hoisted(() => ({
+  generateMock: vi.fn(),
+  getModelMock: vi.fn(() => ({ modelId: "agent-model" })),
+  agentSettings: [] as Array<Record<string, unknown>>,
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/model", () => ({ getModel: getModelMock }));
+vi.mock("ai", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("ai")>();
+  return {
+    ...actual,
+    ToolLoopAgent: class {
+      constructor(settings: Record<string, unknown>) {
+        agentSettings.push(settings);
+      }
+      generate = generateMock;
+    },
+  };
+});
+
+import { researchRemoteReferences, selectReferenceChunks } from "@/lib/reference-agent";
+
+function chunk(id: string, content: string, title = id): ReferenceChunk {
+  return {
+    id,
+    documentId: "web-source",
+    title,
+    locator: title,
+    url: `https://github.com/example/repo/blob/main/${id}.md`,
+    content,
+    tokens: tokenize(`${title} ${content}`),
+  };
+}
+
+function selection(...ids: string[]) {
+  return { staticToolCalls: [{ toolName: "selectReferences", input: { references: ids.map((chunkId) => ({ chunkId })) } }] };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  agentSettings.length = 0;
+  vi.stubEnv("OPENAI_MODEL", "agent-model");
+  generateMock.mockResolvedValue(selection("remote-2"));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("reference selection validation", () => {
+  it("accepts only known IDs, removes duplicates, and preserves agent order", () => {
+    const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
+    expect(selectReferenceChunks(candidates, {
+      references: [
+        { chunkId: "remote-2" },
+        { chunkId: "missing" },
+        { chunkId: "remote-2" },
+        { chunkId: "remote-1" },
+      ],
+    }).map(({ id }) => id)).toEqual(["remote-2", "remote-1"]);
+  });
+
+  it("rejects malformed selections and enforces chunk and total character budgets", () => {
+    const candidates = Array.from({ length: 4 }, (_, index) => chunk(`remote-${index}`, `${index}`.repeat(7_000)));
+    expect(selectReferenceChunks(candidates, { references: "invalid" })).toEqual([]);
+    const selected = selectReferenceChunks(candidates, {
+      references: candidates.map(({ id }) => ({ chunkId: id })),
+    });
+    expect(selected.map(({ id }) => id)).toEqual(["remote-0", "remote-1", "remote-2"]);
+    expect(selected.every(({ content }) => content.length === 4_000)).toBe(true);
+    expect(selected.reduce((total, { content }) => total + content.length, 0)).toBe(12_000);
+  });
+});
+
+describe("reference research agent", () => {
+  it("uses a bounded tool loop with read-only search and selection tools", async () => {
+    const candidates = [chunk("remote-1", "OAuth clients use PKCE."), chunk("remote-2", "Database schema details.")];
+    const result = await researchRemoteReferences("How does OAuth work?", [], candidates, new AbortController().signal, { cache: null });
+
+    expect(result.map(({ id }) => id)).toEqual(["remote-2"]);
+    expect(getModelMock).toHaveBeenCalledOnce();
+    expect(agentSettings[0]?.tools).toEqual(expect.objectContaining({
+      searchReferences: expect.any(Object),
+      readReference: expect.any(Object),
+      selectReferences: expect.any(Object),
+    }));
+    expect(agentSettings[0]?.tools).not.toHaveProperty("runPython");
+    expect(agentSettings[0]?.maxOutputTokens).toBe(800);
+    expect(agentSettings[0]?.toolCallConcurrency).toBe(1);
+  });
+
+  it("limits tool calls and never reads unknown reference IDs", async () => {
+    const candidates = [chunk("remote-1", "OAuth clients use PKCE."), chunk("remote-2", "Database schema details.")];
+    generateMock.mockResolvedValue(selection("remote-1"));
+    await researchRemoteReferences("OAuth", [], candidates, new AbortController().signal, { cache: null });
+
+    const tools = agentSettings[0]?.tools as {
+      searchReferences: { execute: (input: { query: string; limit?: number }) => Promise<unknown> };
+      readReference: { execute: (input: { chunkId: string; offset?: number; length?: number }) => Promise<unknown> };
+    };
+    await expect(tools.readReference.execute({ chunkId: "missing" })).resolves.toEqual({ error: "UNKNOWN_REFERENCE" });
+    for (let index = 0; index < 7; index += 1) {
+      await tools.searchReferences.execute({ query: "OAuth" });
+    }
+    await expect(tools.searchReferences.execute({ query: "OAuth" })).resolves.toEqual({ error: "TOOL_CALL_LIMIT" });
+  });
+
+  it("returns bounded deterministic evidence when the agent fails", async () => {
+    const candidates = Array.from({ length: 10 }, (_, index) => chunk(`remote-${index}`, `Evidence ${index}`));
+    generateMock.mockRejectedValue(new Error("provider unavailable"));
+
+    const result = await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, { cache: null });
+
+    expect(result).toHaveLength(8);
+    expect(result[0]?.id).toBe("remote-0");
+  });
+
+  it("falls back when the agent selects no valid evidence", async () => {
+    const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
+    generateMock.mockResolvedValue(selection("missing"));
+
+    const result = await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, { cache: null });
+
+    expect(result.map(({ id }) => id)).toEqual(["remote-1", "remote-2"]);
+  });
+
+  it("skips the model when research is disabled", async () => {
+    const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
+    const result = await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, {
+      cache: null,
+      enabled: false,
+    });
+
+    expect(result.map(({ id }) => id)).toEqual(["remote-1", "remote-2"]);
+    expect(getModelMock).not.toHaveBeenCalled();
+  });
+
+  it("caches selected IDs without storing the raw question", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "portal-reference-agent-"));
+    const cache = new ReferenceCache(directory);
+    const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
+    try {
+      const first = await researchRemoteReferences("Secret raw question", [], candidates, new AbortController().signal, { cache });
+      const second = await researchRemoteReferences("Secret raw question", [], candidates, new AbortController().signal, { cache });
+
+      expect(second).toEqual(first);
+      expect(generateMock).toHaveBeenCalledOnce();
+      const files = await readdir(directory);
+      const cachedText = (await Promise.all(files.map((file) => readFile(path.join(directory, file), "utf8")))).join("\n");
+      expect(cachedText).toContain("remote-2");
+      expect(cachedText).not.toContain("Secret raw question");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("propagates request cancellation", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(researchRemoteReferences("Evidence", [], [chunk("remote-1", "First")], controller.signal, { cache: null }))
+      .rejects.toThrow("Aborted");
+    expect(getModelMock).not.toHaveBeenCalled();
+  });
+});

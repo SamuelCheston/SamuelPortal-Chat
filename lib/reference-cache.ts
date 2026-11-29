@@ -76,3 +76,4 @@ export class ReferenceCache {
 }
 
 export const githubReferenceCache = new ReferenceCache(path.join(process.cwd(), ".cache", "github-references"));
+export const referenceAgentCache = new ReferenceCache(path.join(process.cwd(), ".cache", "reference-agent"));

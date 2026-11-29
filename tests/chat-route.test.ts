@@ -1,9 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createChatResponseMock, assertPublicModelTargetMock, getModelMock } = vi.hoisted(() => ({
+const {
+  createChatResponseMock,
+  assertPublicModelTargetMock,
+  getModelMock,
+  retrieveReferencesMock,
+  retrieveRemoteReferencesMock,
+  researchRemoteReferencesMock,
+} = vi.hoisted(() => ({
   createChatResponseMock: vi.fn(),
   assertPublicModelTargetMock: vi.fn(async () => undefined),
   getModelMock: vi.fn(() => ({})),
+  retrieveReferencesMock: vi.fn(),
+  retrieveRemoteReferencesMock: vi.fn(),
+  researchRemoteReferencesMock: vi.fn(),
 }));
 
 vi.mock("next-intl/server", () => ({
@@ -17,12 +27,14 @@ vi.mock("@/lib/skills", () => ({ loadFixedSkill: async () => ({}) }));
 vi.mock("@/lib/references", () => ({ loadReferenceCorpus: async () => [] }));
 vi.mock("@/lib/retrieval", () => ({
   contextualizeQuery: (question: string) => question,
-  retrieveReferences: () => ({ chunks: [] }),
+  retrieveReferences: retrieveReferencesMock,
 }));
-vi.mock("@/lib/remote-references", () => ({ retrieveRemoteReferences: async () => [] }));
+vi.mock("@/lib/remote-references", () => ({ retrieveRemoteReferences: retrieveRemoteReferencesMock }));
+vi.mock("@/lib/reference-agent", () => ({ researchRemoteReferences: researchRemoteReferencesMock }));
 
 import { POST } from "@/app/api/chat/route";
 import { InvalidModelConfigError } from "@/lib/model-config";
+import type { ReferenceChunk } from "@/lib/types";
 
 function request(body: unknown): Request {
   return new Request("https://portal.example.com/api/chat", {
@@ -38,6 +50,9 @@ describe("chat API custom model relay", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     createChatResponseMock.mockResolvedValue(new Response("ok", { headers: { "Cache-Control": "no-store" } }));
+    retrieveReferencesMock.mockReturnValue({ chunks: [] });
+    retrieveRemoteReferencesMock.mockResolvedValue([]);
+    researchRemoteReferencesMock.mockResolvedValue([]);
   });
 
   it("sanitizes browser settings and passes them only to the response builder", async () => {
@@ -81,5 +96,40 @@ describe("chat API custom model relay", () => {
     expect(response.status).toBe(400);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({ error: "invalidModelConfig" });
+  });
+
+  it("merges local evidence with the research agent's selected remote evidence", async () => {
+    const local: ReferenceChunk = {
+      id: "local-1",
+      documentId: "projects",
+      title: "Projects",
+      locator: "Overview",
+      content: "Local project overview.",
+      tokens: ["local", "project"],
+    };
+    const remote: ReferenceChunk = {
+      id: "remote-1",
+      documentId: "web-source",
+      title: "Remote documentation",
+      locator: "Details",
+      content: "Remote implementation details.",
+      tokens: ["remote", "implementation"],
+    };
+    const selected: ReferenceChunk = { ...remote, id: "remote-2", content: "Selected remote evidence." };
+    retrieveReferencesMock.mockReturnValue({ chunks: [local] });
+    retrieveRemoteReferencesMock.mockResolvedValue([remote]);
+    researchRemoteReferencesMock.mockResolvedValue([selected]);
+
+    const response = await POST(request({ messages }));
+
+    expect(response.status).toBe(200);
+    expect(researchRemoteReferencesMock).toHaveBeenCalledWith(
+      "Hello",
+      [local],
+      [remote],
+      expect.any(AbortSignal),
+      { enabled: true },
+    );
+    expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({ chunks: [local, selected] }));
   });
 });

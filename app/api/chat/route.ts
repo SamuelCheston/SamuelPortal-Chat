@@ -5,6 +5,7 @@ import { hasCustomModelConfig, sanitizeModelApiConfig } from "@/lib/model-config
 import { assertPublicModelTarget } from "@/lib/model-target";
 import { checkRateLimit, pruneRateLimits } from "@/lib/rate-limit";
 import { loadReferenceCorpus } from "@/lib/references";
+import { researchRemoteReferences } from "@/lib/reference-agent";
 import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { loadFixedSkill } from "@/lib/skills";
 import { contextualizeQuery, retrieveReferences } from "@/lib/retrieval";
@@ -174,7 +175,8 @@ export async function POST(request: Request): Promise<Response> {
   const query = contextualizeQuery(question, previousQuestion);
   const { chunks: localChunks } = retrieveReferences(query, corpus);
 
-  if (process.env.MOCK_MODEL !== "true" || hasCustomModelConfig(modelConfig)) {
+  const modelEnabled = process.env.MOCK_MODEL !== "true" || hasCustomModelConfig(modelConfig);
+  if (modelEnabled) {
     try {
       getModel(modelConfig);
     } catch {
@@ -188,7 +190,8 @@ export async function POST(request: Request): Promise<Response> {
   activeRequests += 1;
   try {
     const remoteChunks = await retrieveRemoteReferences(query, localChunks, signal);
-    const chunks = [...localChunks, ...remoteChunks];
+    const researchedChunks = await researchRemoteReferences(query, localChunks, remoteChunks, signal, { enabled: modelEnabled });
+    const chunks = [...localChunks, ...researchedChunks];
     const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);
