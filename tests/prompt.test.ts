@@ -27,6 +27,13 @@ describe("prompt boundaries", () => {
     expect(SYSTEM_PROMPT).not.toContain("不是 Samuel 本人");
   });
 
+  it("requires using available evidence instead of stopping at a public-information disclaimer", () => {
+    expect(SYSTEM_PROMPT).toContain("资料缺口不是结束回答的理由");
+    expect(SYSTEM_PROMPT).toContain("先利用已检索资料回答能确认的内容");
+    expect(SYSTEM_PROMPT).toContain("不要把资料缺失推断成外部项目没有公开资料");
+    expect(buildReferenceContext([], "BlessingSkin 是什么？")).toContain("检索流程已完成，但没有可用片段");
+  });
+
   it("keeps references internally labeled but does not expose source URLs or dates", () => {
     const chunk: ReferenceChunk = {
       id: "x",

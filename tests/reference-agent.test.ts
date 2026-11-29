@@ -124,6 +124,36 @@ describe("reference research agent", () => {
     expect(result[0]?.id).toBe("remote-0");
   });
 
+  it("adds the missing side when a comparison selection is one-sided", async () => {
+    const candidates = [
+      chunk("armorial-1", "Armorial identity core.", "Armorial", "https://github.com/CoreMatch/Armorial-Core/blob/main/README.md"),
+      chunk("blessing-1", "BlessingSkin is an independent texture server with player profiles.", "BlessingSkin", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
+    ];
+    generateMock.mockResolvedValue(selection("armorial-1"));
+
+    const result = await researchRemoteReferences("Compare Armorial and BlessingSkin", [], candidates, new AbortController().signal, { cache: null });
+
+    expect(result.map(({ id }) => id)).toEqual(["blessing-1", "armorial-1"]);
+    expect(generateMock.mock.calls[0]?.[0].prompt).toContain("select evidence for every named project");
+  });
+
+  it("prefers informative first-party chunks over migration mentions and navigation links", async () => {
+    const candidates = [
+      chunk("armorial-1", "Armorial identity core.", "Armorial", "https://github.com/CoreMatch/Armorial-Core/blob/main/README.md"),
+      chunk("bs2ha-1", "Migrate BlessingSkin databases to Armorial.", "BS2HA", "https://github.com/CoreMatch/BS2HA/blob/main/README.md"),
+      chunk("blessing-nav", "- English - Simplified Chinese", "BlessingSkin README", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
+      chunk("blessing-overview", "Blessing Skin is a web application where you can upload, manage and share custom skins and capes.", "BlessingSkin README", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
+      chunk("blessing-features", "## Features\n\nA fully functional skin hosting service with a visual page for user, player and texture management.", "BlessingSkin README", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
+    ];
+    generateMock.mockResolvedValue(selection("bs2ha-1", "armorial-1"));
+
+    const result = await researchRemoteReferences("Compare Armorial and BlessingSkin", [], candidates, new AbortController().signal, { cache: null });
+
+    expect(result.slice(0, 2).map(({ id }) => id)).toEqual(expect.arrayContaining(["blessing-overview", "blessing-features"]));
+    expect(result.map(({ id }) => id)).not.toContain("blessing-nav");
+    expect(result.map(({ content }) => content).join("\n")).toContain("upload, manage and share");
+  });
+
   it("keeps fallback evidence diverse across repositories", async () => {
     const candidates = [
       ...Array.from({ length: 6 }, (_, index) => chunk(`armorial-${index}`, `Armorial ${index}`, "Armorial", "https://github.com/CoreMatch/Armorial-Core/blob/main/README.md")),

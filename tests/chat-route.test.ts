@@ -98,6 +98,28 @@ describe("chat API custom model relay", () => {
     expect(await response.json()).toEqual({ error: "invalidModelConfig" });
   });
 
+  it("retrieves external evidence before answering a project comparison", async () => {
+    const question = "armorial和 blessingskin的区别是什么？";
+    const external: ReferenceChunk = {
+      id: "blessingskin-readme",
+      documentId: "web-blessingskin",
+      title: "BlessingSkin README",
+      locator: "Overview",
+      content: "BlessingSkin is an independent Minecraft skin and texture server.",
+      tokens: ["blessingskin", "minecraft", "skin", "texture", "server"],
+    };
+    retrieveRemoteReferencesMock.mockResolvedValue([external]);
+    researchRemoteReferencesMock.mockResolvedValue([external]);
+
+    const response = await POST(request({
+      messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: question }] }],
+    }));
+
+    expect(response.status).toBe(200);
+    expect(retrieveRemoteReferencesMock).toHaveBeenCalledWith(question, [], expect.any(AbortSignal));
+    expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({ chunks: [external] }));
+  });
+
   it("merges local evidence with the research agent's selected remote evidence", async () => {
     const local: ReferenceChunk = {
       id: "local-1",

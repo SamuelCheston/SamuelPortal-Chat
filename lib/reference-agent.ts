@@ -5,10 +5,12 @@ import { ToolLoopAgent, isStepCount, tool } from "ai";
 import { z } from "zod";
 import { getModel } from "@/lib/model";
 import { referenceAgentCache, type ReferenceCache } from "@/lib/reference-cache";
+import { referenceContentQuality } from "@/lib/references";
+import { comparisonSubjects } from "@/lib/remote-references";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 
-const AGENT_VERSION = "v1";
+const AGENT_VERSION = "v2";
 const MAX_AGENT_STEPS = 5;
 const MAX_TOOL_CALLS = 8;
 const MAX_SEARCH_RESULTS = 8;
@@ -111,12 +113,35 @@ function searchCandidates(query: string, candidates: ReferenceChunk[], limit: nu
     .map((chunk, index) => ({
       chunk,
       index,
-      score: queryTokens.reduce((total, token) => total + Number(chunk.tokens.includes(token)), 0),
+      matches: queryTokens.filter((token) => chunk.tokens.includes(token)).length,
+      quality: referenceContentQuality(chunk),
     }))
-    .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .filter(({ matches }) => matches > 0)
+    .sort((a, b) => b.matches - a.matches || b.quality - a.quality || a.index - b.index)
     .slice(0, limit)
     .map(({ chunk }) => chunk);
+}
+
+function withComparisonCoverage(query: string, selected: ReferenceChunk[], candidates: ReferenceChunk[]): ReferenceChunk[] {
+  const missing = comparisonSubjects(query).filter((subject) => {
+    const normalized = subject.replace(/[^a-z0-9]/g, "");
+    return !selected.some((chunk) => {
+      const repository = fallbackRepositoryKey(chunk).replace(/[^a-z0-9]/g, "");
+      return repository.includes(normalized) && referenceContentQuality(chunk) > 0;
+    });
+  });
+  if (missing.length === 0) return selected;
+  const additions = missing.flatMap((subject) =>
+    searchCandidates(subject, candidates, 4)
+      .filter((chunk) => {
+        const normalized = subject.replace(/[^a-z0-9]/g, "");
+        return fallbackRepositoryKey(chunk).replace(/[^a-z0-9]/g, "").includes(normalized) && referenceContentQuality(chunk) > 0;
+      })
+      .slice(0, 2),
+  );
+  return selectReferenceChunks(candidates, {
+    references: [...additions, ...selected].map(({ id }) => ({ chunkId: id })),
+  });
 }
 
 function createResearchTools(candidates: ReferenceChunk[]) {
@@ -186,6 +211,9 @@ function buildResearchPrompt(query: string, localChunks: ReferenceChunk[], candi
     "Use searchReferences to discover candidates and readReference to inspect exact evidence before selecting.",
     "Select only IDs returned by the tools. Prefer primary, specific, and non-redundant evidence.",
     "Do not answer the question and do not invent references. If evidence is insufficient, select fewer IDs or none.",
+    comparisonSubjects(query).length > 1
+      ? "This is a comparison: select evidence for every named project. One project's documentation is not evidence for the other."
+      : "Select the most specific available evidence for the question.",
     "Finish by calling selectReferences with at most 8 references.",
     "",
     `<user_question>${JSON.stringify(query)}</user_question>`,
@@ -259,7 +287,7 @@ async function runAgent(query: string, localChunks: ReferenceChunk[], candidates
     abortSignal: AbortSignal.any([signal, timeout]),
   });
   const selected = selectReferenceChunks(candidates, selectionFromResult(result));
-  return selected.length > 0 ? selected : fallbackChunks(candidates);
+  return withComparisonCoverage(query, selected.length > 0 ? selected : fallbackChunks(candidates), candidates);
 }
 
 export async function researchRemoteReferences(
@@ -270,7 +298,7 @@ export async function researchRemoteReferences(
   options: { cache?: ReferenceCache | null; enabled?: boolean } = {},
 ): Promise<ReferenceChunk[]> {
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-  const fallback = fallbackChunks(remoteChunks);
+  const fallback = withComparisonCoverage(query, fallbackChunks(remoteChunks), remoteChunks);
   if (options.enabled === false || remoteChunks.length <= 1) return fallback;
 
   const cache = options.cache === undefined ? referenceAgentCache : options.cache;
@@ -279,7 +307,7 @@ export async function researchRemoteReferences(
   if (Array.isArray(cached) && cached.every((id): id is string => typeof id === "string")) {
     const selection: ResearchSelection = { references: cached.map((chunkId) => ({ chunkId })) };
     const selected = selectReferenceChunks(remoteChunks, selection);
-    return selected.length > 0 ? selected : fallback;
+    return withComparisonCoverage(query, selected.length > 0 ? selected : fallback, remoteChunks);
   }
 
   const existing = pendingSelections.get(key);
@@ -287,7 +315,7 @@ export async function researchRemoteReferences(
     try {
       const ids = await waitForSignal(existing, signal);
       const selected = selectReferenceChunks(remoteChunks, { references: ids.map((chunkId) => ({ chunkId })) });
-      return selected.length > 0 ? selected : fallback;
+      return withComparisonCoverage(query, selected.length > 0 ? selected : fallback, remoteChunks);
     } catch (error) {
       if (signal.aborted) throw error;
       return fallback;
@@ -311,7 +339,7 @@ export async function researchRemoteReferences(
   try {
     const ids = await waitForSignal(pending, signal);
     const selected = selectReferenceChunks(remoteChunks, { references: ids.map((chunkId) => ({ chunkId })) });
-    return selected.length > 0 ? selected : fallback;
+    return withComparisonCoverage(query, selected.length > 0 ? selected : fallback, remoteChunks);
   } finally {
     pendingSelections.delete(key);
   }

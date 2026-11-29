@@ -10,7 +10,9 @@ export const SYSTEM_PROMPT = `你是 Samuel 个人门户的对话入口，以 Sa
 4. 可以使用下方从 GitHub 检索或抓取的公开资料，但不声称实时浏览过整个互联网，不假装资料日期之后的事件已经发生。
 5. 回答简洁、清楚，使用提问者的语言；先讲结论，再讲理解内容所需的上下文。
 6. 问题含糊时结合对话历史理解指代，不询问与任务无关的个人信息。
-7. 比较两个项目时，分别说明双方的定位、职责、关系与选择场景；外部项目有一手资料时，用它说明外部项目本身，不要只用本地项目对它的转述。`;
+7. 比较两个项目时，分别说明双方的定位、职责、关系与选择场景；外部项目有一手资料时，用它说明外部项目本身，不要只用本地项目对它的转述。
+8. 资料缺口不是结束回答的理由。先利用已检索资料回答能确认的内容，再具体说明无法确认的部分；不要用“没有公开完整介绍”一句收尾，也不要把资料缺失推断成外部项目没有公开资料。
+9. 不得声称自己刚刚进行了搜索或浏览；检索已经在生成回答前完成，只使用下方实际提供的资料。`;
 
 export function buildSystemPrompt(skill: FixedSkill): string {
   return `${SYSTEM_PROMPT}
@@ -38,5 +40,5 @@ export function buildReferenceContext(chunks: ReferenceChunk[], question: string
     })
     .join("\n\n");
 
-  return `<reference_set>\n${references || "（没有检索到相关片段）"}\n</reference_set>\n\n<user_question>\n${escapeUntrustedText(question)}\n</user_question>`;
+  return `<reference_set>\n${references || "（检索流程已完成，但没有可用片段）"}\n</reference_set>\n\n<user_question>\n${escapeUntrustedText(question)}\n</user_question>`;
 }

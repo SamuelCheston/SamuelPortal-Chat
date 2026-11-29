@@ -34,7 +34,10 @@ describe("fixed skill", () => {
 
   it("loads the project skill file through the same parser", async () => {
     const raw = await readFile(path.join(process.cwd(), "content", "skills", "portal-fixed", "SKILL.md"), "utf8");
-    expect(parseFixedSkill(raw).name).toBe("portal-fixed");
+    const skill = parseFixedSkill(raw);
+    expect(skill.name).toBe("portal-fixed");
+    expect(skill.instructions).toContain("先用已检索到的公开资料回答能够确认的部分");
+    expect(skill.instructions).not.toContain("只说一句“我这里还没有公开这方面的介绍”");
   });
 
   it("injects the fixed skill into the trusted system prompt", () => {

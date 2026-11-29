@@ -119,6 +119,12 @@ describe("remote retrieval decisions", () => {
     expect(selectReferenceSources("BlessingSkin", [mirror, external])).toEqual([external]);
   });
 
+  it("does not treat GitHub profile pages as project evidence", () => {
+    const profile = source("https://github.com/SamuelCheston?tab=repositories", "Samuel 的项目目录", "Armorial repositories");
+    const external = source("https://github.com/bs-community/blessing-skin-server", "BlessingSkin", "BlessingSkin server");
+    expect(selectReferenceSources("Compare Armorial and BlessingSkin", [profile, external])).toEqual([external]);
+  });
+
   it("uses local project context to broaden relevant source selection", () => {
     const sources = [
       source("https://github.com/example/armorial/blob/main/docs/api.md"),
@@ -162,6 +168,58 @@ describe("GitHub repository discovery", () => {
     expect(chunks.map(({ content }) => content).join("\n")).toContain("player profiles");
     expect(chunks[0]?.title).toContain("example/blessing-skin");
     expect(chunks[0]?.url).toBe("https://github.com/example/blessing-skin");
+  });
+
+  it("reserves whitelist slots for both sides when one project dominates the catalog", async () => {
+    const armorialSources = Array.from({ length: 6 }, (_, index) =>
+      source(`https://github.com/example/armorial/blob/main/docs/${index}.md`));
+    const blessingSkin = source(
+      "https://github.com/bs-community/blessing-skin-server",
+      "BlessingSkin",
+      "BlessingSkin server",
+    );
+    vi.mocked(loadReferenceSources).mockResolvedValue([...armorialSources, blessingSkin]);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse();
+      if (String(input).endsWith("/repos/bs-community/blessing-skin-server/readme")) {
+        return response(JSON.stringify({
+          content: Buffer.from("# Blessing Skin\n\nAn independent Minecraft skin and texture server.").toString("base64"),
+        }), "application/json");
+      }
+      return response("# Armorial\n\nIdentity and authentication core.");
+    });
+
+    const chunks = await retrieveRemoteReferences("Armorial 和 BlessingSkin 的区别", [], new AbortController().signal, fetcher, null);
+
+    expect(chunks.some(({ content }) => content.includes("independent Minecraft skin"))).toBe(true);
+    expect(chunks.some(({ content }) => content.includes("Identity and authentication"))).toBe(true);
+  });
+
+  it("uses discovered sources only for comparison sides missing from the whitelist", async () => {
+    const armorialSources = Array.from({ length: 6 }, (_, index) =>
+      source(`https://github.com/example/armorial/blob/main/docs/${index}.md`));
+    vi.mocked(loadReferenceSources).mockResolvedValue(armorialSources);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) {
+        const query = new URL(String(input)).searchParams.get("q") || "";
+        return searchResponse([repository({
+          full_name: query.includes("blessingskin") ? "bs-community/blessing-skin-server" : "CoreMatch/Armorial-Core",
+        })]);
+      }
+      if (String(input).endsWith("/readme")) {
+        return response(JSON.stringify({
+          content: Buffer.from(`# ${String(input)}\n\nPrimary project documentation.`).toString("base64"),
+        }), "application/json");
+      }
+      return response("# Armorial\n\nWhitelisted identity documentation.");
+    });
+
+    await retrieveRemoteReferences("Compare Armorial and BlessingSkin", [], new AbortController().signal, fetcher, null);
+
+    const readmeCalls = fetcher.mock.calls.filter(([input]) => String(input).endsWith("/readme"));
+    expect(readmeCalls.some(([input]) => String(input).includes("/bs-community/blessing-skin-server/"))).toBe(true);
+    expect(readmeCalls.some(([input]) => String(input).includes("/CoreMatch/Armorial-Core/"))).toBe(false);
+    expect(fetcher.mock.calls.some(([input]) => String(input).startsWith("https://raw.githubusercontent.com/example/armorial/"))).toBe(true);
   });
 
   it("caps discovered repositories and prefers original repositories over forks", async () => {
@@ -419,6 +477,43 @@ describe("whitelist document fetching", () => {
 
     const chunks = await retrieveRemoteReferences("Armorial 和 BlessingSkin 的区别", [], new AbortController().signal, fetcher, null);
     expect(chunks.map(({ content }) => content).join("\n")).toContain("Minecraft skin and texture server");
+  });
+
+  it("ranks informative README sections before applying the per-document cap", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([
+      source("https://github.com/bs-community/blessing-skin-server", "BlessingSkin", "BlessingSkin server"),
+    ]);
+    const readme = [
+      "# Blessing Skin",
+      "",
+      `![Build badge](data:image/png;base64,${"A".repeat(300)})`,
+      "",
+      "- English - Simplified Chinese",
+      "",
+      "## Overview",
+      "",
+      "Blessing Skin is a web application where you can upload, manage and share custom skins and capes.",
+      "",
+      "## Features",
+      "",
+      "A fully functional skin hosting service with visual user, player and texture management.",
+      "",
+      "## Requirements",
+      "",
+      "PHP 8.1 with OpenSSL, PDO and GD extensions.",
+    ].join("\n");
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse();
+      return response(JSON.stringify({ content: Buffer.from(readme).toString("base64") }), "application/json");
+    });
+
+    const chunks = await retrieveRemoteReferences("Compare Armorial and BlessingSkin", [], new AbortController().signal, fetcher, null);
+    const content = chunks.map(({ content }) => content).join("\n");
+
+    expect(content).toContain("upload, manage and share");
+    expect(content).toContain("visual user, player and texture management");
+    expect(content).not.toContain("A".repeat(80));
+    expect(content).not.toContain("- English - Simplified Chinese");
   });
 
   it("reads a whitelisted repository through its README", async () => {

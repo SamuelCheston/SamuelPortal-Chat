@@ -104,6 +104,25 @@ function chunkMarkdown(body: string): string[] {
   return chunks;
 }
 
+export function referenceContentQuality(chunk: ReferenceChunk): number {
+  const readable = chunk.content
+    .replace(/data:image\/[^;\s]+;base64,[A-Za-z0-9+/=\s]+/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\b[A-Za-z0-9+/=]{80,}\b/g, " ");
+  const length = readable.replace(/^#{1,6}\s+[^\n]*$/gm, "").replace(/\s/g, "").length;
+  if (length < 40) return 0;
+  let score = Math.min(length, 800) / 800;
+  if (/(?:^|\n)\s*(?:#+\s*)?(?:overview|introduction|about|what is|features?)\b/i.test(readable) ||
+    /\b(?:is|provides?|allows?|lets?)\b.{0,80}\b(?:application|service|platform|users?|players?|skins?|textures?)\b/i.test(readable)) {
+    score += 1;
+  }
+  if (/(?:^|\n)\s*(?:#+\s*)?(?:requirements?|install(?:ation)?|quick install|build from source|license|copyright|report bugs?)\b/i.test(readable)) {
+    score -= 0.5;
+  }
+  return Math.max(0, score);
+}
+
 function documentTokens(chunk: Omit<ReferenceChunk, "tokens">): string[] {
   return [
     ...tokenize(chunk.title),

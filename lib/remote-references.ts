@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { createReferenceChunks, loadReferenceSources } from "@/lib/references";
+import { createReferenceChunks, loadReferenceSources, referenceContentQuality } from "@/lib/references";
 import { githubReferenceCache, type ReferenceCache } from "@/lib/reference-cache";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk, ReferenceSource } from "@/lib/types";
@@ -241,11 +241,22 @@ function isComparisonQuery(query: string): boolean {
   return /\b(?:vs\.?|versus|compare|comparison|difference)\b|区别|对比|相比/i.test(query);
 }
 
-export function buildGitHubSearchQueries(query: string): string[] {
+function latinSearchTerms(query: string): Array<{ value: string; named: boolean }> {
   const latinTerms = (query.match(/[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*/g) || [])
     .map((term) => ({ value: term.toLowerCase(), named: /[-_]/.test(term) || /[a-z][A-Z]/.test(term) }))
     .filter(({ value }) => value.length > 1 && !SEARCH_STOP_WORDS.has(value));
-  const uniqueTerms = latinTerms.filter((term, index) => latinTerms.findIndex(({ value }) => value === term.value) === index);
+  return latinTerms.filter((term, index) => latinTerms.findIndex(({ value }) => value === term.value) === index);
+}
+
+export function comparisonSubjects(query: string): string[] {
+  if (!isComparisonQuery(query)) return [];
+  return latinSearchTerms(query)
+    .sort((a, b) => Number(b.named) - Number(a.named))
+    .map(({ value }) => value);
+}
+
+export function buildGitHubSearchQueries(query: string): string[] {
+  const uniqueTerms = latinSearchTerms(query);
   const comparison = isComparisonQuery(query);
   const queries: string[] = [];
   const addTerm = (term: string) => {
@@ -412,20 +423,47 @@ export function needsRemoteReferences(query: string, chunks: ReferenceChunk[]): 
   return chunks.length === 0 || coverage < 0.8;
 }
 
+function sourceMatchesSubject(source: ReferenceSource, subject: string): boolean {
+  const normalized = subject.replace(/[^a-z0-9]/g, "");
+  if (!normalized) return false;
+  const identity = `${source.url} ${source.title}`.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return identity.includes(normalized);
+}
+
 export function selectReferenceSources(query: string, sources: ReferenceSource[], localChunks: ReferenceChunk[] = []): ReferenceSource[] {
   const queryTokens = new Set(tokenize(query).filter((token) => !GENERIC_QUERY_TOKENS.has(token)));
   const anchors = new Set(localChunks.flatMap((chunk) => tokenize(`${chunk.locator} ${chunk.content}`)).filter((token) => !GENERIC_QUERY_TOKENS.has(token)));
-  return sources
-    .filter((source) => !/github\.com\/SamuelCheston\/SamuelPortal-Chat\/(?:blob|tree)\/.*content\/references/i.test(source.url))
+  const subjects = comparisonSubjects(query);
+  const ranked = sources
+    .filter((source) => {
+      if (/github\.com\/SamuelCheston\/SamuelPortal-Chat\/(?:blob|tree)\/.*content\/references/i.test(source.url)) return false;
+      const url = new URL(source.url);
+      return url.hostname !== "github.com" || Boolean(parseGitHubUrl(source.url));
+    })
     .map((source) => {
       const sourceTokens = new Set(source.tokens);
       const queryMatches = [...queryTokens].filter((token) => sourceTokens.has(token)).length;
       const anchorMatches = [...anchors].filter((token) => sourceTokens.has(token)).length;
-      return { source, score: queryMatches * 4 + anchorMatches };
+      return {
+        source,
+        score: queryMatches * 4 + anchorMatches,
+        subjects: subjects.filter((subject) => sourceMatchesSubject(source, subject)),
+      };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score)
-    .map(({ source }) => source);
+    .sort((a, b) => b.score - a.score);
+
+  if (subjects.length < 2) return ranked.map(({ source }) => source);
+
+  const selected: typeof ranked = [];
+  for (const subject of subjects) {
+    const match = ranked.find((candidate) => candidate.subjects.includes(subject));
+    if (match && !selected.includes(match)) selected.push(match);
+  }
+  for (const candidate of ranked) {
+    if (!selected.includes(candidate)) selected.push(candidate);
+  }
+  return selected.map(({ source }) => source);
 }
 
 const searchRequests = new Map<string, Promise<ReferenceSource[]>>();
@@ -504,22 +542,29 @@ function rankRemoteChunks(query: string, chunks: ReferenceChunk[]): ReferenceChu
     .map((chunk, index) => ({
       chunk,
       index,
-      score: queryTokens.reduce((total, token) => total + Number(chunk.tokens.includes(token)), 0),
+      score: queryTokens.reduce((total, token) => total + Number(chunk.tokens.includes(token)), 0) * 10 + referenceContentQuality(chunk),
     }))
     .sort((a, b) => b.score - a.score || a.index - b.index);
   const selected: ReferenceChunk[] = [];
   const perDocument = new Map<string, number>();
   const perRepository = new Map<string, number>();
-  for (const { chunk } of ranked) {
+  const add = (chunk: ReferenceChunk) => {
     const repository = remoteRepositoryKey(chunk);
     const repositoryCount = perRepository.get(repository) || 0;
-    if (repositoryCount >= MAX_CHUNKS_PER_REPOSITORY) continue;
+    if (repositoryCount >= MAX_CHUNKS_PER_REPOSITORY) return;
     const documentCount = perDocument.get(chunk.documentId) || 0;
-    if (documentCount >= MAX_CHUNKS_PER_DOCUMENT) continue;
+    if (documentCount >= MAX_CHUNKS_PER_DOCUMENT) return;
     perRepository.set(repository, repositoryCount + 1);
     perDocument.set(chunk.documentId, documentCount + 1);
     selected.push(chunk);
+  };
+  for (const { chunk } of ranked) {
     if (selected.length >= MAX_REMOTE_CHUNKS) break;
+    if (referenceContentQuality(chunk) > 0) add(chunk);
+  }
+  for (const { chunk } of ranked) {
+    if (selected.length >= MAX_REMOTE_CHUNKS) break;
+    if (referenceContentQuality(chunk) === 0 && !perDocument.has(chunk.documentId)) add(chunk);
   }
   return selected;
 }
@@ -549,8 +594,18 @@ export async function retrieveRemoteReferences(
   }
 
   const combined = new Map<string, ReferenceSource>();
+  const comparison = isComparisonQuery(query);
   const prioritizeDiscovered = selected.length === 0 || fresh;
-  const orderedSources = prioritizeDiscovered ? [...discovered, ...selected] : [...selected, ...discovered];
+  const subjects = comparisonSubjects(query);
+  const missingSubjects = subjects.filter((subject) =>
+    !selected.some((source) => sourceMatchesSubject(source, subject)),
+  );
+  const gapSources = discovered.filter((source) =>
+    missingSubjects.some((subject) => sourceMatchesSubject(source, subject)),
+  );
+  const orderedSources = comparison && !prioritizeDiscovered
+    ? [...gapSources, ...selected, ...discovered]
+    : prioritizeDiscovered ? [...discovered, ...selected] : [...selected, ...discovered];
   for (const source of orderedSources) {
     if (!combined.has(source.url)) combined.set(source.url, source);
   }
