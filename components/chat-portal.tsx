@@ -606,7 +606,7 @@ export function ChatPortal() {
                         )}
                       </Box>
                     ) : (
-                      <Paper elevation={0} sx={{ maxWidth: { xs: "90%", sm: "min(82%, 650px)" }, ml: "auto", px: { xs: 1.75, sm: 2 }, py: 1.5, borderRadius: "18px 18px 5px 18px", bgcolor: "secondary.main", color: "secondary.contrastText" }}>
+                      <Paper elevation={0} sx={{ maxWidth: { xs: "90%", sm: "min(82%, 650px)" }, ml: "auto", px: { xs: 1.75, sm: 2 }, py: 1.5, borderRadius: "18px 18px 5px 18px", bgcolor: "secondary.main", color: "secondary.contrastText", "& ::selection": { bgcolor: "primary.main", color: "primary.contrastText" } }}>
                         <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</Typography>
                       </Paper>
                     )}
