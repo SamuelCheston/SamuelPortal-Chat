@@ -553,7 +553,7 @@ export function ChatPortal() {
               </Box>
             </Box>
           ) : (
-            <Box role="log" aria-label={t("Messages.content")} aria-live="off" sx={{ display: "grid", gap: { xs: 3.125, sm: 3.75 } }}>
+            <Box role="log" aria-label={t("Messages.content")} aria-live="off" onDragStart={(event) => event.preventDefault()} sx={{ display: "grid", gap: { xs: 3.125, sm: 3.75 } }}>
               <Stack direction="row" sx={{ pb: 1.75, borderBottom: 1, borderColor: "divider", color: "text.disabled", fontSize: 11, justifyContent: "space-between", alignItems: "center" }}>
                 <Typography color="text.secondary" sx={{ fontWeight: 600 }}>{t("Messages.current")}</Typography>
                 <Typography>{t("Messages.questionCount", { count: messages.filter((message) => message.role === "user").length })}</Typography>
