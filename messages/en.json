@@ -19,6 +19,7 @@
     "checking": "Checking service",
     "mock": "Mock mode",
     "live": "Model connected",
+    "custom": "Custom API",
     "unconfigured": "Model not configured"
   },
   "Chat": {
@@ -42,6 +43,31 @@
   "Privacy": {
     "open": "View privacy details",
     "tooltip": "View privacy details"
+  },
+  "ApiSettings": {
+    "open": "Configure model API",
+    "tooltip": "Use your own OpenAI-compatible API",
+    "eyebrow": "MODEL API",
+    "title": "Use your own API",
+    "close": "Close API settings",
+    "description": "Connect a public HTTPS OpenAI-compatible API. Leave a field blank to use the server default.",
+    "baseUrl": "API base URL",
+    "baseUrlHelp": "Base URL only, such as https://api.openai.com/v1. Custom targets must be public HTTPS endpoints.",
+    "apiKey": "API key",
+    "apiKeyHelp": "Leave blank to use the server key. A custom endpoint receives no server key when this is blank.",
+    "showKey": "Show API key",
+    "hideKey": "Hide API key",
+    "model": "Model",
+    "modelHelp": "Leave blank to use the server model.",
+    "temperature": "Temperature",
+    "temperatureHelp": "0–2. Server default: {value}.",
+    "maxOutputTokens": "Max output tokens",
+    "maxOutputTokensHelp": "1–{max}. Server default: {value}.",
+    "storageWarning": "Settings, including your key, are stored in this browser's localStorage. The key passes through the portal server on each request but is not persisted or logged there.",
+    "invalid": "Check the URL, key length, model name, and parameter ranges.",
+    "reset": "Use server defaults",
+    "cancel": "Cancel",
+    "save": "Save settings"
   },
   "Main": {
     "history": "Conversation history",
@@ -122,7 +148,8 @@
     "copyFailed": "Could not copy. Select the answer text manually.",
     "exported": "Conversation exported as {format}.",
     "exportFailed": "Could not export the conversation. Please try again.",
-    "cleared": "The conversation in this browser has been cleared."
+    "cleared": "The conversation in this browser has been cleared.",
+    "apiSettingsSaved": "API settings saved in this browser."
   },
   "Markdown": {
     "image": "Image: {alt}"
@@ -132,7 +159,8 @@
     "title": "Privacy and usage boundaries",
     "close": "Close privacy details",
     "history": "Conversation history is stored only in this browser. You can export or clear it from the page.",
-    "model": "New questions and necessary context are sent to the server and then to the configured model service.",
+    "model": "New questions and necessary context are sent to the server and then to the configured model service. When local evidence is insufficient, the server may also fetch public documentation links from the reference list as needed.",
+    "customModel": "Your custom OpenAI-compatible API settings stay in this browser. The server relays them for each request without persistence and does not log the API key. A custom endpoint receives no server key when its key field is blank.",
     "sensitive": "Do not enter passwords, ID numbers, contact details, or other sensitive information.",
     "classicPortal": "Return to Classic Portal"
   },
@@ -143,6 +171,7 @@
     "emptyBody": "The request body is empty.",
     "invalidJson": "The request body is not valid JSON.",
     "invalidMessages": "The message format is invalid.",
+    "invalidModelConfig": "The custom API settings are invalid. Use a public HTTPS endpoint and check the parameter ranges.",
     "invalidQuestion": "Enter a question between 1 and 4,000 characters.",
     "referencesUnavailable": "Public material is temporarily unavailable. Please try again later.",
     "skillUnavailable": "The assistant rules are temporarily unavailable. Please try again later.",

@@ -2,7 +2,7 @@ import "server-only";
 
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { ReferenceChunk } from "@/lib/types";
+import type { ReferenceChunk, ReferenceSource } from "@/lib/types";
 import { tokenize } from "@/lib/text";
 
 const REFERENCE_DIR = path.join(process.cwd(), "content", "references");
@@ -114,6 +114,76 @@ function documentTokens(chunk: Omit<ReferenceChunk, "tokens">): string[] {
   ];
 }
 
+export function createReferenceChunks(
+  documentId: string,
+  title: string,
+  body: string,
+  metadata: Pick<ReferenceChunk, "url" | "publishedAt" | "keywords"> = {},
+): ReferenceChunk[] {
+  return chunkMarkdown(body).map((content, index) => {
+    const chunk = {
+      id: `${documentId}-${index + 1}`,
+      documentId,
+      title,
+      url: metadata.url,
+      publishedAt: metadata.publishedAt,
+      locator: content.match(/^##\s+(.+)$/m)?.[1] || title,
+      content,
+      keywords: metadata.keywords,
+    };
+    return { ...chunk, tokens: documentTokens(chunk) };
+  });
+}
+
+function referenceSources(documentId: string, title: string, metadata: Frontmatter, body: string): ReferenceSource[] {
+  const sources = new Map<string, ReferenceSource>();
+  const add = (value: string, linkTitle: string, context: string) => {
+    const url = safeHttpUrl(value)?.split("#")[0];
+    if (!url || sources.has(url)) return;
+    sources.set(url, {
+      url,
+      title: linkTitle,
+      context,
+      documentId,
+      tokens: tokenize(`${title} ${linkTitle} ${context} ${url}`),
+    });
+  };
+
+  add(metadata.url || "", title, `${title}\n${metadata.summary || ""}\n${metadata.tags || ""}`);
+  let heading = title;
+  for (const line of body.split("\n")) {
+    const headingMatch = line.match(/^#{1,6}\s+(.+)$/);
+    if (headingMatch) heading = headingMatch[1].trim();
+    for (const match of line.matchAll(/\[([^\]]+)]\((https?:\/\/[^\s)]+)(?:\s+["'][^"']*["'])?\)/g)) {
+      add(match[2], match[1].trim(), `${heading}\n${line}`);
+    }
+  }
+  return [...sources.values()];
+}
+
+export async function loadReferenceSources(): Promise<ReferenceSource[]> {
+  let files: string[];
+  try {
+    files = (await readdir(REFERENCE_DIR)).filter((file) => file.endsWith(".md")).sort().slice(0, MAX_FILES);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+
+  const sources = new Map<string, ReferenceSource>();
+  for (const file of files) {
+    const raw = await readFile(path.join(REFERENCE_DIR, file), "utf8");
+    if (Buffer.byteLength(raw) > MAX_FILE_BYTES) continue;
+    const { metadata, body } = parseFrontmatter(raw);
+    const documentId = file.replace(/\.md$/, "");
+    const title = metadata.title || firstHeading(body) || documentId;
+    for (const source of referenceSources(documentId, title, metadata, body)) {
+      if (!sources.has(source.url)) sources.set(source.url, source);
+    }
+  }
+  return [...sources.values()];
+}
+
 export async function loadReferenceCorpus(): Promise<ReferenceChunk[]> {
   let files: string[];
   try {
@@ -131,20 +201,12 @@ export async function loadReferenceCorpus(): Promise<ReferenceChunk[]> {
     const { metadata, body } = parseFrontmatter(raw);
     const title = metadata.title || firstHeading(body) || file.replace(/\.md$/, "");
     const documentId = file.replace(/\.md$/, "");
-    const chunks = chunkMarkdown(body);
-    chunks.forEach((content, index) => {
-      const chunk = {
-        id: `${documentId}-${index + 1}`,
-        documentId,
-        title,
-        url: safeHttpUrl(metadata.url),
-        publishedAt: metadata.publishedAt,
-        locator: content.match(/^##\s+(.+)$/m)?.[1] || title,
-        content,
-        keywords: [metadata.summary, metadata.tags].filter(Boolean).join(" "),
-      };
-      corpus.push({ ...chunk, tokens: documentTokens(chunk) });
-    });
+    const keywords = [metadata.summary, metadata.tags].filter(Boolean).join(" ");
+    corpus.push(...createReferenceChunks(documentId, title, body, {
+      url: safeHttpUrl(metadata.url),
+      publishedAt: metadata.publishedAt,
+      keywords,
+    }));
   }
   return corpus;
 }

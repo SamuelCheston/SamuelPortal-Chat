@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadReferenceCorpus } from "@/lib/references";
+import { loadReferenceCorpus, loadReferenceSources } from "@/lib/references";
 import { contextualizeQuery, retrieveReferences } from "@/lib/retrieval";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
@@ -50,6 +50,24 @@ describe("reference retrieval", () => {
 });
 
 describe("published portal references", () => {
+  it("extracts a deduplicated URL whitelist with project context", async () => {
+    const sources = await loadReferenceSources();
+    const urls = sources.map(({ url }) => url);
+    expect(new Set(urls).size).toBe(urls.length);
+    expect(sources.length).toBeGreaterThan(100);
+    expect(sources).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        url: "https://github.com/CoreMatch/Armorial-Core/tree/main/knowledge",
+        context: expect.stringContaining("Armorial-Core"),
+      }),
+      expect.objectContaining({
+        url: "https://github.com/CoreMatch/Scribe/blob/main/docs/adr/ADR-0001-lazy-migration.md",
+        context: expect.stringContaining("Scribe"),
+      }),
+    ]));
+    expect(urls.every((url) => url.startsWith("https://github.com/"))).toBe(true);
+  });
+
   it("explains the portfolio by series without dumping the full project list", async () => {
     const corpus = await loadReferenceCorpus();
     const result = retrieveReferences("Samuel有哪些作品", corpus);

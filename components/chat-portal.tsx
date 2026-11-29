@@ -1,8 +1,9 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
 import { useTranslations } from "next-intl";
 import AddCommentRounded from "@mui/icons-material/AddCommentRounded";
 import ArrowDownwardRounded from "@mui/icons-material/ArrowDownwardRounded";
@@ -22,6 +23,7 @@ import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
 import ReplayRounded from "@mui/icons-material/ReplayRounded";
 import ShieldRounded from "@mui/icons-material/ShieldRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
+import TuneRounded from "@mui/icons-material/TuneRounded";
 import {
   Alert,
   AppBar,
@@ -47,17 +49,19 @@ import {
   Typography,
 } from "@mui/material";
 import { PortalMark } from "@/components/icons";
-import { PrivacyDialog } from "@/components/dialogs";
+import { ApiSettingsDialog, PrivacyDialog } from "@/components/dialogs";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MarkdownMessage } from "@/components/markdown-message";
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
+import { emptyModelApiConfig, hasCustomModelConfig } from "@/lib/model-config";
+import { loadBrowserModelApiConfig, saveBrowserModelApiConfig } from "@/lib/model-config-storage";
 import {
   clearBrowserChat,
   loadBrowserChat,
   messageText,
   saveBrowserChat,
 } from "@/lib/chat-storage";
-import type { ChatUIMessage } from "@/lib/types";
+import type { ChatUIMessage, ModelApiConfig } from "@/lib/types";
 
 const SUGGESTION_IDS = ["portal", "topics", "guide", "ecosystem"] as const;
 const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRounded];
@@ -73,6 +77,8 @@ export function ChatPortal() {
   const [online, setOnline] = useState(true);
   const [announcement, setAnnouncement] = useState("");
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
+  const [modelConfig, setModelConfig] = useState<ModelApiConfig>(emptyModelApiConfig);
   const [confirmClear, setConfirmClear] = useState(false);
   const [exportAnchorEl, setExportAnchorEl] = useState<HTMLElement | null>(null);
   const [showJump, setShowJump] = useState(false);
@@ -83,6 +89,9 @@ export function ChatPortal() {
   const followOutputRef = useRef(true);
   const interruptedRef = useRef(false);
   const messagesRef = useRef<ChatUIMessage[]>([]);
+  const transport = useMemo(() => new DefaultChatTransport<ChatUIMessage>({
+    body: { modelConfig },
+  }), [modelConfig]);
 
   const {
     messages,
@@ -94,6 +103,7 @@ export function ChatPortal() {
     clearError,
   } = useChat<ChatUIMessage>({
     id: "reference-portal",
+    transport,
     throttle: 80,
     onFinish: ({ isAbort, isDisconnect, isError }) => {
       if (isAbort || isDisconnect || isError) interruptedRef.current = true;
@@ -115,6 +125,11 @@ export function ChatPortal() {
       if (cancelled) return;
       try {
         setMessages(loadBrowserChat(window.localStorage));
+      } catch {
+        setStorageWarning(true);
+      }
+      try {
+        setModelConfig(loadBrowserModelApiConfig(window.localStorage));
       } catch {
         setStorageWarning(true);
       }
@@ -207,6 +222,16 @@ export function ChatPortal() {
 
   const openPrivacy = () => setPrivacyOpen(true);
   const closePrivacy = () => setPrivacyOpen(false);
+
+  const saveApiSettings = (config: ModelApiConfig) => {
+    setModelConfig(config);
+    try {
+      if (!saveBrowserModelApiConfig(window.localStorage, config)) setStorageWarning(true);
+    } catch {
+      setStorageWarning(true);
+    }
+    setAnnouncement(t("Announcement.apiSettingsSaved"));
+  };
 
   const sendQuestion = async (question: string) => {
     if (!question.trim() || busy || !hydrated || !online) return;
@@ -326,7 +351,8 @@ export function ChatPortal() {
     textareaRef.current?.focus();
   };
 
-  const healthLabel = health ? t(`Health.${health.modelMode}`) : t("Health.checking");
+  const customApi = hydrated && hasCustomModelConfig(modelConfig);
+  const healthLabel = customApi ? t("Health.custom") : health ? t(`Health.${health.modelMode}`) : t("Health.checking");
 
   return (
     <Box
@@ -395,7 +421,7 @@ export function ChatPortal() {
                     height: 7,
                     flex: "none",
                     borderRadius: "50%",
-                    bgcolor: health?.modelMode === "unconfigured" ? "error.main" : "primary.main",
+                    bgcolor: health?.modelMode === "unconfigured" && !customApi ? "error.main" : "primary.main",
                   }}
                 />
                 <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>{healthLabel}</Box>
@@ -438,6 +464,17 @@ export function ChatPortal() {
                 </Box>
               </Button>
             )}
+
+            <Tooltip title={t("ApiSettings.tooltip")}>
+              <IconButton
+                onClick={() => setApiSettingsOpen(true)}
+                disabled={!hydrated}
+                aria-label={t("ApiSettings.open")}
+                sx={{ width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: customApi ? "primary.main" : "text.secondary" }}
+              >
+                <TuneRounded />
+              </IconButton>
+            </Tooltip>
 
             <Tooltip title={t("Privacy.tooltip")}>
               <IconButton onClick={openPrivacy} aria-label={t("Privacy.open")} sx={{ width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: "primary.main" }}>
@@ -714,6 +751,9 @@ export function ChatPortal() {
 
       <Box component="p" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</Box>
       <PrivacyDialog open={privacyOpen} onClose={closePrivacy} />
+      {apiSettingsOpen && (
+        <ApiSettingsDialog open onClose={() => setApiSettingsOpen(false)} value={modelConfig} onSave={saveApiSettings} />
+      )}
       <Menu
         id="chat-export-menu"
         anchorEl={exportAnchorEl}

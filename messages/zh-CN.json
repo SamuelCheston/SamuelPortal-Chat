@@ -19,6 +19,7 @@
     "checking": "检查服务",
     "mock": "Mock 模式",
     "live": "模型已连接",
+    "custom": "自定义 API",
     "unconfigured": "模型未配置"
   },
   "Chat": {
@@ -122,17 +123,44 @@
     "copyFailed": "复制失败，请手动选择回答内容。",
     "exported": "对话记录已导出为 {format}。",
     "exportFailed": "导出失败，请稍后重试。",
-    "cleared": "此浏览器中的对话已清空。"
+    "cleared": "此浏览器中的对话已清空。",
+    "apiSettingsSaved": "模型 API 设置已保存在此浏览器中。"
   },
   "Markdown": {
     "image": "图片：{alt}"
+  },
+  "ApiSettings": {
+    "open": "配置模型 API",
+    "tooltip": "使用自己的 OpenAI 兼容 API",
+    "eyebrow": "MODEL API",
+    "title": "使用自己的 API",
+    "close": "关闭 API 设置",
+    "description": "连接公开 HTTPS 上的 OpenAI 兼容 API。留空的字段使用服务器默认值。",
+    "baseUrl": "API 基础地址",
+    "baseUrlHelp": "只填写基础地址，例如 https://api.openai.com/v1。自定义地址必须是公开 HTTPS 端点。",
+    "apiKey": "API 密钥",
+    "apiKeyHelp": "留空时使用服务器密钥；若填写了自定义地址，则不会向该地址发送服务器密钥。",
+    "showKey": "显示 API 密钥",
+    "hideKey": "隐藏 API 密钥",
+    "model": "模型",
+    "modelHelp": "留空时使用服务器模型。",
+    "temperature": "温度",
+    "temperatureHelp": "0–2。服务器默认值：{value}。",
+    "maxOutputTokens": "最大输出 token 数",
+    "maxOutputTokensHelp": "1–{max}。服务器默认值：{value}。",
+    "storageWarning": "包括密钥在内的设置会保存在此浏览器的 localStorage 中。密钥会在每次请求时经过门户服务器，但服务器不会持久化保存或记录它。",
+    "invalid": "请检查地址、密钥长度、模型名称和参数范围。",
+    "reset": "使用服务器默认值",
+    "cancel": "取消",
+    "save": "保存设置"
   },
   "PrivacyDialog": {
     "eyebrow": "PRIVACY",
     "title": "隐私与使用边界",
     "close": "关闭隐私说明",
     "history": "对话历史只保存在当前浏览器，可在页面中导出或一键清空。",
-    "model": "新的提问和必要的上下文会发送到服务器，并交给配置的模型服务。",
+    "model": "新的提问和必要的上下文会发送到服务器，并交给配置的模型服务。本地证据不足时，服务器还会按需访问资料清单中的公开文档链接。",
+    "customModel": "你也可以在浏览器中保存自己的 OpenAI 兼容 API 设置。每次提问时，门户服务器会中转这些设置，但不会持久化保存或记录 API 密钥。自定义地址留空密钥时，不会使用服务器密钥。",
     "sensitive": "请勿输入密码、证件号码或联系方式等敏感信息。",
     "classicPortal": "返回传统版门户"
   },
@@ -143,6 +171,7 @@
     "emptyBody": "请求内容为空。",
     "invalidJson": "请求格式无效。",
     "invalidMessages": "消息格式无效。",
+    "invalidModelConfig": "自定义 API 设置无效。请使用公开 HTTPS 地址，并检查参数范围。",
     "invalidQuestion": "请输入 1–4000 个字符的问题。",
     "referencesUnavailable": "资料暂时无法读取，请稍后再试。",
     "skillUnavailable": "助手规则暂时不可用，请稍后再试。",

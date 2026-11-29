@@ -70,5 +70,17 @@ describe("i18n configuration", () => {
     expect(chinese("Messages.assistant")).toBe("Samuel");
     expect(english("Server.busy")).toBe("The service is busy. Please try again later.");
     expect(chinese("Server.busy")).toBe("服务当前繁忙，请稍后再试。");
+    expect(english("ApiSettings.save")).toBe("Save settings");
+    expect(chinese("ApiSettings.save")).toBe("保存设置");
+    expect(english("Health.custom")).toBe("Custom API");
+    expect(chinese("Health.custom")).toBe("自定义 API");
+    expect(english("PrivacyDialog.customModel")).toContain("without persistence");
+    expect(chinese("PrivacyDialog.customModel")).toContain("不会持久化保存或记录");
+  });
+
+  it("keeps API settings message keys aligned across locales", () => {
+    expect(Object.keys(zh.ApiSettings).sort()).toEqual(Object.keys(en.ApiSettings).sort());
+    expect(Object.keys(zh.PrivacyDialog).sort()).toEqual(Object.keys(en.PrivacyDialog).sort());
+    expect(Object.keys(zh.Server).sort()).toEqual(Object.keys(en.Server).sort());
   });
 });

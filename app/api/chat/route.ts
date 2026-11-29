@@ -1,13 +1,16 @@
 import { createChatResponse } from "@/lib/chat-response";
 import { getLocale, getTranslations } from "next-intl/server";
 import { getModel } from "@/lib/model";
+import { hasCustomModelConfig, sanitizeModelApiConfig } from "@/lib/model-config";
+import { assertPublicModelTarget } from "@/lib/model-target";
 import { checkRateLimit, pruneRateLimits } from "@/lib/rate-limit";
 import { loadReferenceCorpus } from "@/lib/references";
+import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { loadFixedSkill } from "@/lib/skills";
 import { contextualizeQuery, retrieveReferences } from "@/lib/retrieval";
-import type { ChatUIMessage } from "@/lib/types";
+import type { ChatUIMessage, ModelApiConfig } from "@/lib/types";
 
-export const maxDuration = 60;
+export const maxDuration = 180;
 export const runtime = "nodejs";
 
 const MAX_BODY_BYTES = 32_768;
@@ -16,7 +19,7 @@ let activeRequests = 0;
 const MAX_CONCURRENT_REQUESTS = 5;
 
 function jsonError(message: string, status: number, headers?: HeadersInit): Response {
-  return Response.json({ error: message }, { status, headers });
+  return Response.json({ error: message }, { status, headers: { "Cache-Control": "no-store", ...headers } });
 }
 
 async function readJsonLimited(request: Request): Promise<unknown> {
@@ -130,11 +133,22 @@ export async function POST(request: Request): Promise<Response> {
     return jsonError(t("invalidJson"), 400);
   }
 
+  const body = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? payload as Record<string, unknown>
+    : {};
   let messages: ChatUIMessage[];
   try {
-    messages = sanitizeMessages((payload as { messages?: unknown }).messages);
+    messages = sanitizeMessages(body.messages);
   } catch {
     return jsonError(t("invalidMessages"), 400);
+  }
+
+  let modelConfig: ModelApiConfig | undefined;
+  try {
+    modelConfig = sanitizeModelApiConfig(body.modelConfig);
+    if (modelConfig?.baseUrl) await assertPublicModelTarget(modelConfig.baseUrl);
+  } catch {
+    return jsonError(t("invalidModelConfig"), 400);
   }
 
   const question = messages.at(-1)?.parts.find((part) => part.type === "text")?.text.trim() || "";
@@ -157,22 +171,25 @@ export async function POST(request: Request): Promise<Response> {
   }
   const previousQuestion = messages.slice(0, -1).reverse().find((message) => message.role === "user")
     ?.parts.find((part) => part.type === "text")?.text || "";
-  const { chunks } = retrieveReferences(contextualizeQuery(question, previousQuestion), corpus);
+  const query = contextualizeQuery(question, previousQuestion);
+  const { chunks: localChunks } = retrieveReferences(query, corpus);
 
-  if (process.env.MOCK_MODEL !== "true") {
+  if (process.env.MOCK_MODEL !== "true" || hasCustomModelConfig(modelConfig)) {
     try {
-      getModel();
+      getModel(modelConfig);
     } catch {
       return jsonError(t("modelUnconfigured"), 503);
     }
   }
 
   const timeoutController = new AbortController();
-  const timeout = setTimeout(() => timeoutController.abort(), 45_000);
+  const timeout = setTimeout(() => timeoutController.abort(), 120_000);
   const signal = AbortSignal.any([request.signal, timeoutController.signal]);
   activeRequests += 1;
   try {
-    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill });
+    const remoteChunks = await retrieveRemoteReferences(query, localChunks, signal);
+    const chunks = [...localChunks, ...remoteChunks];
+    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);
       clearTimeout(timeout);

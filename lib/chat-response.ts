@@ -1,9 +1,10 @@
 import { createUIMessageStream, createUIMessageStreamResponse, streamText, toUIMessageStream, convertToModelMessages } from "ai";
 import { createTranslator, type Locale } from "next-intl";
 import { getModel, isMockModelEnabled } from "@/lib/model";
+import { generationParameters, hasCustomModelConfig } from "@/lib/model-config";
 import { buildReferenceContext, buildSystemPrompt } from "@/lib/prompt";
 import type { FixedSkill } from "@/lib/skill";
-import type { ChatUIMessage, ReferenceChunk } from "@/lib/types";
+import type { ChatUIMessage, ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
 function mockAnswer(question: string, hasReferences: boolean, t: ReturnType<typeof createTranslator>): string {
   if (!hasReferences) return t("noEvidence");
@@ -35,6 +36,7 @@ export async function createChatResponse({
   locale,
   signal,
   skill,
+  modelConfig,
 }: {
   messages: ChatUIMessage[];
   question: string;
@@ -42,13 +44,14 @@ export async function createChatResponse({
   locale: Locale;
   signal: AbortSignal;
   skill: FixedSkill;
+  modelConfig?: ModelApiConfig;
 }): Promise<Response> {
   const catalog = (await import(`@/messages/${locale}.json`)).default;
   const tMock = createTranslator({ locale, messages: catalog, namespace: "Mock" });
   const tServer = createTranslator({ locale, messages: catalog, namespace: "Server" });
   const generationFailed = tServer("generationFailed");
-  const mock = isMockModelEnabled();
-  const model = mock ? undefined : getModel();
+  const mock = isMockModelEnabled() && !hasCustomModelConfig(modelConfig);
+  const model = mock ? undefined : getModel(modelConfig);
   const history = messages.slice(0, -1);
   const modelMessages = mock ? [] : await convertToModelMessages(history);
   const result = model
@@ -59,8 +62,7 @@ export async function createChatResponse({
           ...modelMessages,
           { role: "user", content: buildReferenceContext(chunks, question) },
         ],
-        temperature: 0.2,
-        maxOutputTokens: 1_200,
+        ...generationParameters(modelConfig),
         abortSignal: signal,
       })
     : undefined;
@@ -100,5 +102,8 @@ export async function createChatResponse({
     },
   });
 
-  return createUIMessageStreamResponse({ stream });
+  return createUIMessageStreamResponse({
+    stream,
+    headers: { "Cache-Control": "no-store" },
+  });
 }

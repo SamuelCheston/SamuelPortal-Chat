@@ -1,0 +1,85 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { createChatResponseMock, assertPublicModelTargetMock, getModelMock } = vi.hoisted(() => ({
+  createChatResponseMock: vi.fn(),
+  assertPublicModelTargetMock: vi.fn(async () => undefined),
+  getModelMock: vi.fn(() => ({})),
+}));
+
+vi.mock("next-intl/server", () => ({
+  getLocale: async () => "en",
+  getTranslations: async () => (key: string) => key,
+}));
+vi.mock("@/lib/chat-response", () => ({ createChatResponse: createChatResponseMock }));
+vi.mock("@/lib/model", () => ({ getModel: getModelMock }));
+vi.mock("@/lib/model-target", () => ({ assertPublicModelTarget: assertPublicModelTargetMock }));
+vi.mock("@/lib/skills", () => ({ loadFixedSkill: async () => ({}) }));
+vi.mock("@/lib/references", () => ({ loadReferenceCorpus: async () => [] }));
+vi.mock("@/lib/retrieval", () => ({
+  contextualizeQuery: (question: string) => question,
+  retrieveReferences: () => ({ chunks: [] }),
+}));
+vi.mock("@/lib/remote-references", () => ({ retrieveRemoteReferences: async () => [] }));
+
+import { POST } from "@/app/api/chat/route";
+import { InvalidModelConfigError } from "@/lib/model-config";
+
+function request(body: unknown): Request {
+  return new Request("https://portal.example.com/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-forwarded-for": `test-${Math.random()}` },
+    body: JSON.stringify(body),
+  });
+}
+
+const messages = [{ id: "u1", role: "user", parts: [{ type: "text", text: "Hello" }] }];
+
+describe("chat API custom model relay", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    createChatResponseMock.mockResolvedValue(new Response("ok", { headers: { "Cache-Control": "no-store" } }));
+  });
+
+  it("sanitizes browser settings and passes them only to the response builder", async () => {
+    const response = await POST(request({
+      messages: [{ ...messages[0], metadata: { modelConfig: { apiKey: "history-key" } } }],
+      modelConfig: {
+        baseUrl: "https://custom.example.com/v1/",
+        apiKey: "browser-key",
+        model: "custom-model",
+        temperature: 0.5,
+        maxOutputTokens: 1000,
+      },
+    }));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(assertPublicModelTargetMock).toHaveBeenCalledWith("https://custom.example.com/v1");
+    expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({
+      messages: [messages[0]],
+      modelConfig: {
+        baseUrl: "https://custom.example.com/v1",
+        apiKey: "browser-key",
+        model: "custom-model",
+        temperature: 0.5,
+        maxOutputTokens: 1000,
+      },
+    }));
+  });
+
+  it("rejects unsafe custom targets without exposing configuration values", async () => {
+    assertPublicModelTargetMock.mockRejectedValueOnce(new InvalidModelConfigError());
+    const response = await POST(request({ messages, modelConfig: { baseUrl: "https://private.example.com/v1", apiKey: "secret-value" } }));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).not.toContain("secret-value");
+    expect(createChatResponseMock).not.toHaveBeenCalled();
+  });
+
+  it("uses no-store errors for malformed configuration", async () => {
+    const response = await POST(request({ messages, modelConfig: { baseUrl: "http://localhost/v1" } }));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ error: "invalidModelConfig" });
+  });
+});
