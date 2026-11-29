@@ -1,7 +1,13 @@
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadReferenceSources } from "@/lib/references";
+import { ReferenceCache } from "@/lib/reference-cache";
 import {
+  buildGitHubSearchQueries,
   htmlToText,
+  isFreshQuery,
   needsRemoteReferences,
   retrieveRemoteReferences,
   selectReferenceSources,
@@ -34,6 +40,29 @@ function response(body: string, contentType = "text/plain"): Response {
   return new Response(body, { headers: { "Content-Type": contentType } });
 }
 
+function isGitHubSearch(input: RequestInfo | URL): boolean {
+  return String(input).startsWith("https://api.github.com/search/repositories");
+}
+
+function searchResponse(items: unknown[] = []): Response {
+  return response(JSON.stringify({ items }), "application/json");
+}
+
+function repository(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    full_name: "example/blessing-skin",
+    description: "A skin and texture library",
+    default_branch: "main",
+    fork: false,
+    archived: false,
+    stargazers_count: 120,
+    topics: ["minecraft", "skins"],
+    language: "PHP",
+    pushed_at: "2026-11-28T00:00:00Z",
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("GITHUB_TOKEN", "");
@@ -45,6 +74,31 @@ describe("remote retrieval decisions", () => {
     expect(needsRemoteReferences("Armorial-Core 的数据库表结构是什么？", [localChunk()])).toBe(true);
     expect(needsRemoteReferences("Silo40 的最新路线图是什么？", [localChunk("Silo40 是可换题材的模拟引擎，路线图见 docs/roadmap.md。")])).toBe(true);
     expect(needsRemoteReferences("火星基地的供电功率是多少？", [])).toBe(true);
+  });
+
+  it("expands comparisons even when local evidence mentions both names", () => {
+    expect(needsRemoteReferences("Armorial 和 BlessingSkin 的区别", [localChunk("Armorial 与 BlessingSkin 都涉及皮肤。")])).toBe(true);
+  });
+
+  it("builds bounded repository searches for comparisons and named projects", () => {
+    expect(buildGitHubSearchQueries("What is the difference between Armorial and BlessingSkin?")).toEqual([
+      '"blessingskin" in:name,description,readme',
+      '"armorial" in:name,description,readme',
+    ]);
+    expect(buildGitHubSearchQueries("Compare blessing-skin and Armorial")).toEqual([
+      '"blessing-skin" in:name,description,readme',
+      '"blessingskin" in:name,description,readme',
+    ]);
+    expect(buildGitHubSearchQueries("Rust async programming")).toEqual([
+      '"rust" "async" "programming" in:name,description,readme',
+    ]);
+    expect(buildGitHubSearchQueries("火星基地的供电功率")).toHaveLength(1);
+  });
+
+  it("detects freshness without tying it to a specific language", () => {
+    expect(isFreshQuery("最新版本")).toBe(true);
+    expect(isFreshQuery("latest release")).toBe(true);
+    expect(isFreshQuery("stable architecture")).toBe(false);
   });
 
   it("selects every matching whitelist source without a source-count cap", () => {
@@ -70,16 +124,146 @@ describe("remote retrieval decisions", () => {
   it("does not fetch anything when local evidence is sufficient", async () => {
     vi.mocked(loadReferenceSources).mockResolvedValue([source("https://github.com/example/repo/blob/main/README.md")]);
     const fetcher = vi.fn<typeof fetch>();
-    expect(await retrieveRemoteReferences("Armorial-Core 是什么项目？", [localChunk()], new AbortController().signal, fetcher)).toEqual([]);
+    expect(await retrieveRemoteReferences("Armorial-Core 是什么项目？", [localChunk()], new AbortController().signal, fetcher, null)).toEqual([]);
     expect(loadReferenceSources).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("does not fetch unrelated questions or non-whitelisted targets", async () => {
+  it("searches GitHub anonymously when no whitelist source matches", async () => {
     vi.mocked(loadReferenceSources).mockResolvedValue([source("https://github.com/example/repo/blob/main/README.md")]);
-    const fetcher = vi.fn<typeof fetch>();
-    expect(await retrieveRemoteReferences("火星基地的供电功率是多少？", [], new AbortController().signal, fetcher)).toEqual([]);
-    expect(fetcher).not.toHaveBeenCalled();
+    const fetcher = vi.fn<typeof fetch>(async () => searchResponse());
+    expect(await retrieveRemoteReferences("火星基地的供电功率是多少？", [], new AbortController().signal, fetcher, null)).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(isGitHubSearch(fetcher.mock.calls[0][0])).toBe(true);
+    expect(fetcher.mock.calls[0][1]?.headers).not.toHaveProperty("Authorization");
+  });
+});
+
+describe("GitHub repository discovery", () => {
+  it("finds an external project anonymously and uses its README as evidence", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([]);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse([repository()]);
+      if (String(input).endsWith("/repos/example/blessing-skin/readme")) {
+        return response(JSON.stringify({ content: Buffer.from("# BlessingSkin\n\nA texture library with player profiles.").toString("base64") }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+
+    const chunks = await retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, null);
+    const searchUrl = new URL(String(fetcher.mock.calls[0][0]));
+    expect(searchUrl.searchParams.get("q")).toBe('"blessingskin" in:name,description,readme');
+    expect(chunks.map(({ content }) => content).join("\n")).toContain("player profiles");
+    expect(chunks[0]?.title).toContain("example/blessing-skin");
+    expect(chunks[0]?.url).toBe("https://github.com/example/blessing-skin");
+  });
+
+  it("caps discovered repositories and prefers original repositories over forks", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([]);
+    const items = [
+      repository({ full_name: "example/fork", fork: true }),
+      repository({ full_name: "example/one" }),
+      repository({ full_name: "example/two" }),
+      repository({ full_name: "example/three" }),
+      repository({ full_name: "example/four" }),
+    ];
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse(items);
+      if (String(input).endsWith("/readme")) {
+        return response(JSON.stringify({ content: Buffer.from("# Repository documentation").toString("base64") }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+
+    await retrieveRemoteReferences("Compare Armorial and BlessingSkin", [], new AbortController().signal, fetcher, null);
+    const readmeCalls = fetcher.mock.calls.filter(([input]) => String(input).endsWith("/readme"));
+    expect(readmeCalls).toHaveLength(3);
+    expect(readmeCalls.some(([input]) => String(input).includes("/fork/"))).toBe(false);
+  });
+
+  it("keeps whitelist evidence when GitHub search is rate limited", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([
+      source("https://github.com/example/armorial/blob/main/docs/good.md"),
+    ]);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return new Response("rate limited", { status: 403 });
+      if (String(input).endsWith("/good.md")) return response("# Armorial-Core database\n\nAvailable schema.");
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+
+    const chunks = await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, fetcher, null);
+    expect(chunks.map(({ content }) => content).join("\n")).toContain("Available schema.");
+  });
+
+  it("briefly caches rate-limit failures to avoid hammering the anonymous API", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([]);
+    const directory = await mkdtemp(path.join(tmpdir(), "portal-reference-cache-"));
+    const cache = new ReferenceCache(directory);
+    const fetcher = vi.fn<typeof fetch>(async () => new Response("rate limited", { status: 403 }));
+    try {
+      await retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, cache);
+      await retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, cache);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("reuses formatted search and document caches without storing the raw question", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([]);
+    const directory = await mkdtemp(path.join(tmpdir(), "portal-reference-cache-"));
+    const cache = new ReferenceCache(directory);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse([repository()]);
+      if (String(input).endsWith("/readme")) {
+        return response(JSON.stringify({ content: Buffer.from("# BlessingSkin\n\nCached texture documentation.").toString("base64") }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+
+    try {
+      const first = await retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, cache);
+      const callsAfterFirst = fetcher.mock.calls.length;
+      const second = await retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, cache);
+      expect(second).toEqual(first);
+      expect(fetcher).toHaveBeenCalledTimes(callsAfterFirst);
+
+      const files = await readdir(directory);
+      const cachedText = (await Promise.all(files.map((file) => readFile(path.join(directory, file), "utf8")))).join("\n");
+      expect(cachedText).toContain("Cached texture documentation.");
+      expect(cachedText).not.toContain("Tell me about BlessingSkin");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("merges concurrent identical searches and document fetches", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([]);
+    let releaseSearch: ((value: Response) => void) | undefined;
+    const searchGate = new Promise<Response>((resolve) => {
+      releaseSearch = resolve;
+    });
+    let searchCalls = 0;
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) {
+        searchCalls += 1;
+        return searchGate;
+      }
+      if (String(input).endsWith("/readme")) {
+        return response(JSON.stringify({ content: Buffer.from("# BlessingSkin\n\nShared documentation.").toString("base64") }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+
+    const first = retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, null);
+    const second = retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, null);
+    await vi.waitFor(() => expect(loadReferenceSources).toHaveBeenCalledTimes(2));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(searchCalls).toBe(1);
+    releaseSearch?.(searchResponse([repository()]));
+    const [firstChunks, secondChunks] = await Promise.all([first, second]);
+    expect(secondChunks).toEqual(firstChunks);
+    expect(fetcher.mock.calls.filter(([input]) => String(input).endsWith("/readme"))).toHaveLength(1);
   });
 });
 
@@ -92,14 +276,16 @@ describe("whitelist document fetching", () => {
     vi.mocked(loadReferenceSources).mockResolvedValue(sources);
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
+      if (isGitHubSearch(input)) return searchResponse();
       if (url.endsWith("/one.md")) return response("# Armorial-Core database\n\nUsers table stores identity records.");
       if (url.endsWith("/two.md")) return response("# Armorial-Core OAuth\n\nOAuth clients use PKCE.");
       throw new Error(`Unexpected URL: ${url}`);
     });
 
-    const chunks = await retrieveRemoteReferences("Armorial-Core 数据库表结构", [], new AbortController().signal, fetcher);
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(fetcher.mock.calls.every(([input]) => String(input).startsWith("https://raw.githubusercontent.com/example/armorial/main/"))).toBe(true);
+    const chunks = await retrieveRemoteReferences("Armorial-Core 数据库表结构", [], new AbortController().signal, fetcher, null);
+    const rawCalls = fetcher.mock.calls.filter(([input]) => String(input).startsWith("https://raw.githubusercontent.com/"));
+    expect(rawCalls).toHaveLength(2);
+    expect(rawCalls.every(([input]) => String(input).startsWith("https://raw.githubusercontent.com/example/armorial/main/"))).toBe(true);
     expect(chunks.map(({ content }) => content).join("\n")).toContain("Users table stores identity records.");
     expect(chunks.map(({ content }) => content).join("\n")).toContain("OAuth clients use PKCE.");
     expect(chunks.every(({ documentId }) => documentId.startsWith("web-"))).toBe(true);
@@ -111,6 +297,7 @@ describe("whitelist document fetching", () => {
     ]);
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
+      if (isGitHubSearch(input)) return searchResponse();
       if (url.startsWith("https://api.github.com/repos/example/armorial/git/trees/main")) {
         return response(JSON.stringify({
           tree: [
@@ -127,8 +314,8 @@ describe("whitelist document fetching", () => {
       throw new Error(`Unexpected URL: ${url}`);
     });
 
-    const chunks = await retrieveRemoteReferences("Armorial-Core database schema", [], new AbortController().signal, fetcher);
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    const chunks = await retrieveRemoteReferences("Armorial-Core database schema", [], new AbortController().signal, fetcher, null);
+    expect(fetcher).toHaveBeenCalledTimes(5);
     expect(chunks.map(({ content }) => content).join("\n")).toContain("Identity records are relational.");
     expect(chunks.map(({ content }) => content).join("\n")).toContain("pkce: required");
     expect(fetcher.mock.calls.some(([input]) => String(input).includes("diagram.png") || String(input).includes("outside/secret.md"))).toBe(false);
@@ -137,20 +324,21 @@ describe("whitelist document fetching", () => {
   it("reads a whitelisted repository through its README", async () => {
     vi.mocked(loadReferenceSources).mockResolvedValue([source("https://github.com/example/armorial")]);
     const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse();
       expect(String(input)).toBe("https://api.github.com/repos/example/armorial/readme");
       return response(JSON.stringify({ content: Buffer.from("# Armorial-Core\n\nIdentity core.").toString("base64") }), "application/json");
     });
-    const chunks = await retrieveRemoteReferences("Armorial-Core 数据库", [], new AbortController().signal, fetcher);
+    const chunks = await retrieveRemoteReferences("Armorial-Core 数据库", [], new AbortController().signal, fetcher, null);
     expect(chunks[0]?.content).toContain("Identity core.");
   });
 
   it("fetches generic whitelisted HTML documents and strips active markup", async () => {
     vi.mocked(loadReferenceSources).mockResolvedValue([source("https://docs.example.com/armorial")]);
-    const fetcher = vi.fn<typeof fetch>(async () => response(
+    const fetcher = vi.fn<typeof fetch>(async (input) => isGitHubSearch(input) ? searchResponse() : response(
       "<html><head><title>Armorial database</title><script>steal()</script></head><body><h1>Schema</h1><p>Users &amp; clients</p><script>alert(1)</script></body></html>",
       "text/html",
     ));
-    const chunks = await retrieveRemoteReferences("Armorial database", [], new AbortController().signal, fetcher);
+    const chunks = await retrieveRemoteReferences("Armorial database", [], new AbortController().signal, fetcher, null);
     expect(chunks[0]?.content).toContain("Armorial database");
     expect(chunks[0]?.content).toContain("Users & clients");
     expect(chunks[0]?.content).not.toContain("steal()");
@@ -162,26 +350,30 @@ describe("whitelist document fetching", () => {
       source("https://github.com/example/armorial/blob/main/docs/good.md"),
       source("https://github.com/example/armorial/blob/main/docs/missing.md"),
     ]);
-    const fetcher = vi.fn<typeof fetch>(async (input) => String(input).endsWith("good.md")
-      ? response("# Armorial-Core database\n\nAvailable schema.")
-      : new Response("missing", { status: 404 }));
-    const chunks = await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, fetcher);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse();
+      return String(input).endsWith("good.md")
+        ? response("# Armorial-Core database\n\nAvailable schema.")
+        : new Response("missing", { status: 404 });
+    });
+    const chunks = await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, fetcher, null);
     expect(chunks[0]?.content).toContain("Available schema.");
   });
 
   it("rejects private hosts and cross-host redirects without requesting them", async () => {
     vi.mocked(loadReferenceSources).mockResolvedValue([source("http://127.0.0.1/admin")]);
-    const privateFetcher = vi.fn<typeof fetch>();
-    expect(await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, privateFetcher)).toEqual([]);
-    expect(privateFetcher).not.toHaveBeenCalled();
+    const privateFetcher = vi.fn<typeof fetch>(async () => searchResponse());
+    expect(await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, privateFetcher, null)).toEqual([]);
+    expect(privateFetcher.mock.calls.every(([input]) => isGitHubSearch(input))).toBe(true);
 
     vi.mocked(loadReferenceSources).mockResolvedValue([source("https://docs.example.com/armorial")]);
-    const redirectFetcher = vi.fn<typeof fetch>(async () => new Response(null, {
+    const redirectFetcher = vi.fn<typeof fetch>(async (input) => isGitHubSearch(input) ? searchResponse() : new Response(null, {
       status: 302,
       headers: { Location: "https://169.254.169.254/latest/meta-data" },
     }));
-    expect(await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, redirectFetcher)).toEqual([]);
-    expect(redirectFetcher).toHaveBeenCalledTimes(1);
+    expect(await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, redirectFetcher, null)).toEqual([]);
+    expect(redirectFetcher).toHaveBeenCalledTimes(3);
+    expect(redirectFetcher.mock.calls.some(([input]) => String(input).includes("169.254.169.254"))).toBe(false);
   });
 
   it("propagates request cancellation", async () => {
@@ -192,7 +384,7 @@ describe("whitelist document fetching", () => {
       if (init?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
       return response("unexpected");
     });
-    await expect(retrieveRemoteReferences("Armorial-Core database", [], controller.signal, fetcher)).rejects.toThrow("Aborted");
+    await expect(retrieveRemoteReferences("Armorial-Core database", [], controller.signal, fetcher, null)).rejects.toThrow("Aborted");
   });
 });
 

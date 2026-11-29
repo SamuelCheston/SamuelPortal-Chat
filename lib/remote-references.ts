@@ -2,12 +2,25 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { createReferenceChunks, loadReferenceSources } from "@/lib/references";
+import { githubReferenceCache, type ReferenceCache } from "@/lib/reference-cache";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk, ReferenceSource } from "@/lib/types";
 
 const MAX_RESPONSE_BYTES = 2_000_000;
 const MAX_API_RESPONSE_BYTES = 8_000_000;
+const MAX_DOCUMENT_CHARS = 40_000;
 const FETCH_TIMEOUT_MS = 20_000;
+const MAX_SEARCH_QUERIES = 2;
+const MAX_SEARCH_RESULTS_PER_QUERY = 5;
+const MAX_DISCOVERED_REPOSITORIES = 3;
+const MAX_REMOTE_SOURCES = 6;
+const MAX_REMOTE_CHUNKS = 24;
+const SEARCH_CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
+const DOCUMENT_CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
+const FRESH_CACHE_TTL_MS = 5 * 60 * 1_000;
+const EMPTY_CACHE_TTL_MS = 10 * 60 * 1_000;
+const FAILURE_CACHE_TTL_MS = 60 * 1_000;
+const GITHUB_SEARCH_URL = "https://api.github.com/search/repositories";
 const TEXT_EXTENSIONS = new Set([
   ".md", ".mdx", ".txt", ".rst", ".adoc", ".json", ".jsonc", ".yaml", ".yml", ".toml", ".xml",
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".php", ".py", ".java", ".kt",
@@ -19,12 +32,32 @@ const GENERIC_QUERY_TOKENS = new Set([
   "哪里", "哪些", "哪个", "如何", "怎样", "为什么", "是否", "可以", "需要", "支持", "实现", "原理",
   "project", "projects", "details", "detail", "documentation", "docs", "about", "explain", "tell",
 ]);
+const SEARCH_STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "between", "by", "can", "compare", "current", "difference",
+  "do", "does", "for", "from", "github", "how", "in", "is", "it", "latest", "me", "my", "now", "of", "on",
+  "official", "or", "please", "project", "repository", "that", "the", "their", "this", "to", "use", "using",
+  "versus", "vs", "what", "when", "where", "which", "who", "why", "with", "you", "your",
+]);
 
 type RemoteDocument = {
   url: string;
   title: string;
   content: string;
   keywords: string;
+};
+
+type GitHubRepository = {
+  fullName: string;
+  description: string;
+  fork: boolean;
+  stars: number;
+  topics: string[];
+  language: string;
+  pushedAt: string;
+};
+
+type GitHubSearchResponse = {
+  items?: unknown;
 };
 
 type GitHubLocation = {
@@ -148,6 +181,7 @@ function requestHeaders(url: URL, githubToken?: string): HeadersInit {
     "User-Agent": "SamuelPortal-Chat",
     Accept: url.hostname === "api.github.com" ? "application/vnd.github+json" : "*/*",
   };
+  if (url.hostname === "api.github.com") headers["X-GitHub-Api-Version"] = "2022-11-28";
   if (githubToken && url.hostname === "api.github.com") headers.Authorization = `Bearer ${githubToken}`;
   return headers;
 }
@@ -186,6 +220,108 @@ async function fetchApiJson(url: URL, allowedHosts: Set<string>, signal: AbortSi
   const response = await fetchResponse(url, allowedHosts, signal, fetcher, githubToken);
   if (!response.ok) throw new Error(`FETCH_FAILED_${response.status}`);
   return JSON.parse(await readResponseText(response, MAX_API_RESPONSE_BYTES)) as unknown;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isFreshQuery(query: string): boolean {
+  return /最新|近期|现在|目前|实时|latest|current|right now|news|release/i.test(query);
+}
+
+function isComparisonQuery(query: string): boolean {
+  return /\b(?:vs\.?|versus|compare|comparison|difference)\b|区别|对比|相比/i.test(query);
+}
+
+export function buildGitHubSearchQueries(query: string): string[] {
+  const latinTerms = (query.match(/[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*/g) || [])
+    .map((term) => ({ value: term.toLowerCase(), named: /[-_]/.test(term) || /[a-z][A-Z]/.test(term) }))
+    .filter(({ value }) => value.length > 1 && !SEARCH_STOP_WORDS.has(value));
+  const uniqueTerms = latinTerms.filter((term, index) => latinTerms.findIndex(({ value }) => value === term.value) === index);
+  const comparison = isComparisonQuery(query);
+  const queries: string[] = [];
+  const addTerm = (term: string) => {
+    const variants = /[-_]/.test(term) ? [term, term.replace(/[-_]/g, "")] : [term];
+    for (const variant of variants) {
+      if (queries.length >= MAX_SEARCH_QUERIES) return;
+      const value = `"${variant.replace(/["\\]/g, "")}" in:name,description,readme`;
+      if (!queries.includes(value)) queries.push(value);
+    }
+  };
+
+  if (uniqueTerms.length > 0) {
+    if (comparison) {
+      const ranked = [...uniqueTerms].sort((a, b) => Number(b.named) - Number(a.named));
+      for (const term of ranked) {
+        addTerm(term.value);
+        if (queries.length >= MAX_SEARCH_QUERIES) break;
+      }
+    } else {
+      const named = uniqueTerms.find((term) => term.named);
+      if (named) addTerm(named.value);
+      else queries.push(`${uniqueTerms.slice(0, 3).map(({ value }) => `"${value}"`).join(" ")} in:name,description,readme`);
+    }
+  }
+
+  if (queries.length === 0) {
+    const terms = [...new Set(tokenize(query))].filter((token) => token.length > 1 && !GENERIC_QUERY_TOKENS.has(token)).slice(0, 3);
+    if (terms.length > 0) queries.push(`${terms.map((term) => `"${term}"`).join(" ")} in:name,description,readme`);
+  }
+  return queries.slice(0, MAX_SEARCH_QUERIES);
+}
+
+function parseGitHubRepositories(value: unknown): GitHubRepository[] {
+  if (!isRecord(value) || !Array.isArray(value.items)) return [];
+  return value.items.flatMap((item) => {
+    if (!isRecord(item)) return [];
+    const fullName = typeof item.full_name === "string" ? item.full_name : "";
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fullName) || item.disabled === true) return [];
+    return [{
+      fullName,
+      description: typeof item.description === "string" ? item.description : "",
+      fork: item.fork === true,
+      stars: typeof item.stargazers_count === "number" ? item.stargazers_count : 0,
+      topics: Array.isArray(item.topics) ? item.topics.filter((topic): topic is string => typeof topic === "string") : [],
+      language: typeof item.language === "string" ? item.language : "",
+      pushedAt: typeof item.pushed_at === "string" ? item.pushed_at : "",
+    }];
+  });
+}
+
+function repositorySource(repository: GitHubRepository): ReferenceSource {
+  const title = repository.description ? `${repository.fullName}: ${repository.description}` : repository.fullName;
+  const context = [repository.description, repository.topics.join(" "), repository.language, `Stars: ${repository.stars}`, `Last pushed: ${repository.pushedAt}`]
+    .filter(Boolean)
+    .join("\n");
+  return {
+    url: `https://github.com/${repository.fullName}`,
+    title,
+    context,
+    documentId: "github-search",
+    tokens: tokenize(`${repository.fullName}\n${context}`),
+  };
+}
+
+function waitForSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      signal.removeEventListener("abort", onAbort);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function rawGitHubUrl(location: GitHubLocation, path = location.path): string {
@@ -233,7 +369,7 @@ async function fetchGitHubDocuments(
 }
 
 export function needsRemoteReferences(query: string, chunks: ReferenceChunk[]): boolean {
-  if (/最新|近期|现在|目前|实时|latest|current|right now/i.test(query)) return true;
+  if (isFreshQuery(query) || isComparisonQuery(query)) return true;
   const queryTokens = [...new Set(tokenize(query))].filter((token) => !GENERIC_QUERY_TOKENS.has(token));
   if (queryTokens.length === 0) return false;
   const evidenceTokens = new Set(chunks.flatMap((chunk) => tokenize(`${chunk.title} ${chunk.locator} ${chunk.content}`)));
@@ -256,56 +392,168 @@ export function selectReferenceSources(query: string, sources: ReferenceSource[]
     .map(({ source }) => source);
 }
 
+const searchRequests = new Map<string, Promise<ReferenceSource[]>>();
+const documentRequests = new Map<string, Promise<ReferenceChunk[]>>();
+
+async function searchGitHubRepositories(options: {
+  queries: string[];
+  fresh: boolean;
+  signal: AbortSignal;
+  fetcher: typeof fetch;
+  githubToken?: string;
+  cache: ReferenceCache | null;
+}): Promise<ReferenceSource[]> {
+  const { queries, fresh, signal, fetcher, githubToken, cache } = options;
+  const key = `github-search:v1:${fresh ? "fresh" : "stable"}:${queries.join("\n")}`;
+  const existing = searchRequests.get(key);
+  if (existing) return waitForSignal(existing, signal);
+
+  const pending = (async () => {
+    const cached = await cache?.get<unknown>(key);
+    if (Array.isArray(cached)) return cached as ReferenceSource[];
+
+    const allowedHosts = new Set(["api.github.com"]);
+    const networkSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    let successfulQueries = 0;
+    const groups = await Promise.all(queries.map(async (query) => {
+      const url = new URL(GITHUB_SEARCH_URL);
+      url.searchParams.set("q", query);
+      url.searchParams.set("per_page", String(MAX_SEARCH_RESULTS_PER_QUERY));
+      try {
+        const data = await fetchApiJson(url, allowedHosts, networkSignal, fetcher, githubToken) as GitHubSearchResponse;
+        successfulQueries += 1;
+        return parseGitHubRepositories(data);
+      } catch {
+        return [];
+      }
+    }));
+    if (successfulQueries === 0) {
+      await cache?.set(key, [], FAILURE_CACHE_TTL_MS);
+      return [];
+    }
+
+    const repositories = new Map<string, GitHubRepository>();
+    for (const repository of groups.flat()) {
+      if (!repositories.has(repository.fullName)) repositories.set(repository.fullName, repository);
+    }
+    const ranked = [...repositories.values()];
+    const originals = ranked.filter((repository) => !repository.fork);
+    const forks = ranked.filter((repository) => repository.fork);
+    const sources = [...originals, ...forks].slice(0, MAX_DISCOVERED_REPOSITORIES).map(repositorySource);
+    const ttlMs = successfulQueries < queries.length
+      ? FRESH_CACHE_TTL_MS
+      : sources.length > 0 ? (fresh ? FRESH_CACHE_TTL_MS : SEARCH_CACHE_TTL_MS) : EMPTY_CACHE_TTL_MS;
+    await cache?.set(key, sources, ttlMs);
+    return sources;
+  })();
+
+  searchRequests.set(key, pending);
+  const clear = () => searchRequests.delete(key);
+  void pending.then(clear, clear);
+  return waitForSignal(pending, signal);
+}
+
+function rankRemoteChunks(query: string, chunks: ReferenceChunk[]): ReferenceChunk[] {
+  const queryTokens = [...new Set(tokenize(query))];
+  return chunks
+    .map((chunk, index) => ({
+      chunk,
+      index,
+      score: queryTokens.reduce((total, token) => total + Number(chunk.tokens.includes(token)), 0),
+    }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, MAX_REMOTE_CHUNKS)
+    .map(({ chunk }) => chunk);
+}
+
 export async function retrieveRemoteReferences(
   query: string,
   localChunks: ReferenceChunk[],
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
+  cache: ReferenceCache | null = githubReferenceCache,
 ): Promise<ReferenceChunk[]> {
   if (!needsRemoteReferences(query, localChunks)) return [];
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+
   const sources = await loadReferenceSources();
-  const selected = selectReferenceSources(query, sources, localChunks);
-  if (selected.length === 0) return [];
-
-  const allowedHosts = sourceHosts(selected);
+  const selected = selectReferenceSources(query, sources, localChunks).slice(0, MAX_REMOTE_SOURCES);
+  const fresh = isFreshQuery(query);
   const githubToken = process.env.GITHUB_TOKEN?.trim() || undefined;
-  const documentCache = new Map<string, Promise<RemoteDocument[]>>();
-  const loadDocument = (source: ReferenceSource): Promise<RemoteDocument[]> => {
-    const cached = documentCache.get(source.url);
-    if (cached) return cached;
-    const pending = (async () => {
-      const location = parseGitHubUrl(source.url);
-      if (location) return fetchGitHubDocuments(source, location, allowedHosts, signal, fetcher, githubToken);
-      const url = assertAllowedUrl(source.url, allowedHosts);
-      return [{
-        url: url.toString(),
-        title: source.title,
-        content: await fetchText(url, allowedHosts, signal, fetcher),
-        keywords: source.context,
-      }];
-    })();
-    documentCache.set(source.url, pending);
-    return pending;
-  };
-
-  const groups = await Promise.all(selected.map(async (source) => {
+  let discovered: ReferenceSource[] = [];
+  const queries = buildGitHubSearchQueries(query);
+  if (queries.length > 0) {
     try {
-      return await loadDocument(source);
+      discovered = await searchGitHubRepositories({ queries, fresh, signal, fetcher, githubToken, cache });
+    } catch (error) {
+      if (signal.aborted) throw error;
+    }
+  }
+
+  const combined = new Map<string, ReferenceSource>();
+  const prioritizeDiscovered = selected.length === 0 || isFreshQuery(query) || isComparisonQuery(query);
+  const orderedSources = prioritizeDiscovered ? [...discovered, ...selected] : [...selected, ...discovered];
+  for (const source of orderedSources) {
+    if (!combined.has(source.url)) combined.set(source.url, source);
+  }
+  const remoteSources = [...combined.values()].slice(0, MAX_REMOTE_SOURCES);
+  if (remoteSources.length === 0) return [];
+
+  const groups = await Promise.all(remoteSources.map(async (source) => {
+    const key = `github-document:v1:${source.url}`;
+    const existing = documentRequests.get(key);
+    if (existing) {
+      try {
+        return await waitForSignal(existing, signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        return [];
+      }
+    }
+
+    const pending = (async () => {
+      const cached = await cache?.get<unknown>(key, fresh ? FRESH_CACHE_TTL_MS : Number.POSITIVE_INFINITY);
+      if (Array.isArray(cached)) return cached as ReferenceChunk[];
+      const allowedHosts = sourceHosts([source]);
+      const networkSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+      const location = parseGitHubUrl(source.url);
+      let documents: RemoteDocument[];
+      if (location) {
+        documents = await fetchGitHubDocuments(source, location, allowedHosts, networkSignal, fetcher, githubToken);
+      } else {
+        const url = assertAllowedUrl(source.url, allowedHosts);
+        documents = [{
+          url: url.toString(),
+          title: source.title,
+          content: await fetchText(url, allowedHosts, networkSignal, fetcher),
+          keywords: source.context,
+        }];
+      }
+      const chunks = documents.flatMap((document) => {
+        const id = `web-${createHash("sha256").update(document.url).digest("hex").slice(0, 16)}`;
+        return createReferenceChunks(id, document.title, document.content.slice(0, MAX_DOCUMENT_CHARS), {
+          url: document.url,
+          keywords: document.keywords,
+        });
+      });
+      await cache?.set(key, chunks, chunks.length > 0 ? DOCUMENT_CACHE_TTL_MS : EMPTY_CACHE_TTL_MS);
+      return chunks;
+    })();
+
+    documentRequests.set(key, pending);
+    const clear = () => documentRequests.delete(key);
+    void pending.then(clear, clear);
+    try {
+      return await waitForSignal(pending, signal);
     } catch (error) {
       if (signal.aborted) throw error;
       return [];
     }
   }));
-  const documents = new Map<string, RemoteDocument>();
-  for (const group of groups) {
-    for (const document of group) if (!documents.has(document.url)) documents.set(document.url, document);
-  }
 
-  return [...documents.values()].flatMap((document) => {
-    const id = `web-${createHash("sha256").update(document.url).digest("hex").slice(0, 16)}`;
-    return createReferenceChunks(id, document.title, document.content, {
-      url: document.url,
-      keywords: document.keywords,
-    });
-  });
+  const chunks = new Map<string, ReferenceChunk>();
+  for (const group of groups) {
+    for (const chunk of group) if (!chunks.has(chunk.id)) chunks.set(chunk.id, chunk);
+  }
+  return rankRemoteChunks(query, [...chunks.values()]);
 }
