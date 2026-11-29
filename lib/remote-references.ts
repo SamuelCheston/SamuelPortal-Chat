@@ -1,8 +1,10 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { createReferenceChunks, loadReferenceSources, referenceContentQuality } from "@/lib/references";
+import { Octokit } from "octokit";
+import { loadReferenceSources, referenceContentQuality } from "@/lib/references";
 import { githubReferenceCache, type ReferenceCache } from "@/lib/reference-cache";
+import { chunkMarkdownDocuments, rankWithLlamaIndex } from "@/lib/llamaindex-retrieval";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk, ReferenceSource } from "@/lib/types";
 
@@ -13,6 +15,7 @@ const FETCH_TIMEOUT_MS = 20_000;
 const MAX_SEARCH_QUERIES = 2;
 const MAX_SEARCH_RESULTS_PER_QUERY = 5;
 const MAX_DISCOVERED_REPOSITORIES = 3;
+const MAX_LINKED_READMES = 3;
 const MAX_REMOTE_SOURCES = 6;
 const MAX_REMOTE_CHUNKS = 24;
 const MAX_CHUNKS_PER_DOCUMENT = 4;
@@ -22,7 +25,6 @@ const DOCUMENT_CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
 const FRESH_CACHE_TTL_MS = 5 * 60 * 1_000;
 const EMPTY_CACHE_TTL_MS = 10 * 60 * 1_000;
 const FAILURE_CACHE_TTL_MS = 60 * 1_000;
-const GITHUB_SEARCH_URL = "https://api.github.com/search/repositories";
 const TEXT_EXTENSIONS = new Set([
   ".md", ".mdx", ".txt", ".rst", ".adoc", ".json", ".jsonc", ".yaml", ".yml", ".toml", ".xml",
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".php", ".py", ".java", ".kt",
@@ -61,10 +63,6 @@ type GitHubRepository = {
   topics: string[];
   language: string;
   pushedAt: string;
-};
-
-type GitHubSearchResponse = {
-  items?: unknown;
 };
 
 type GitHubLocation = {
@@ -191,6 +189,41 @@ function requestHeaders(url: URL, githubToken?: string): HeadersInit {
   if (url.hostname === "api.github.com") headers["X-GitHub-Api-Version"] = "2022-11-28";
   if (githubToken && url.hostname === "api.github.com") headers.Authorization = `Bearer ${githubToken}`;
   return headers;
+}
+
+function githubClient(signal: AbortSignal, fetcher: typeof fetch, githubToken?: string): Octokit {
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]);
+  return new Octokit({
+    auth: githubToken,
+    request: {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => fetcher(input, { ...init, signal: requestSignal }),
+    },
+  });
+}
+
+function decodeGitHubContent(value: { content?: string; encoding?: string }): string {
+  if (typeof value.content !== "string") throw new Error("GITHUB_CONTENT_MISSING");
+  return value.encoding === "none" ? value.content : Buffer.from(value.content, "base64").toString("utf8");
+}
+
+function linkedReadmePaths(content: string): string[] {
+  return [...new Set([...content.matchAll(/\[[^\]]*]\((?:\.\/)?(README[^)\s]*\.md)(?:#[^)]*)?\)/gi)]
+    .map((match) => match[1].replace(/^\.\//, ""))
+    .filter((value) => /^README(?:[.-][A-Za-z0-9_-]+)?\.md$/i.test(value)))].slice(0, MAX_LINKED_READMES);
+}
+
+function readmeNeedsExpansion(content: string): boolean {
+  const readable = content
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\[[^\]]*]\([^)]*\)/g, " ")
+    .replace(/!\[[^\]]*]\([^)]*\)/g, " ")
+    .trim();
+  return readable.length < 500;
+}
+
+function githubRefFromHtmlUrl(value?: string | null): string | undefined {
+  const match = value?.match(/\/blob\/([^/]+)\//);
+  return match ? decodeURIComponent(match[1]) : undefined;
 }
 
 async function fetchResponse(url: URL, allowedHosts: Set<string>, signal: AbortSignal, fetcher: typeof fetch, githubToken?: string): Promise<Response> {
@@ -391,14 +424,65 @@ async function fetchGitHubDocuments(
 
   if (location.kind === "blob") {
     const url = new URL(rawGitHubUrl(location));
-    return [document(url.toString(), `${location.repo}/${location.path}`, await fetchText(url, allowedHosts, signal, fetcher, githubToken))];
+    const content = await fetchText(url, allowedHosts, signal, fetcher, githubToken);
+    const documents = [document(url.toString(), `${location.repo}/${location.path}`, content)];
+    if (/^README(?:[.-][A-Za-z0-9_-]+)?\.md$/i.test(location.path) && readmeNeedsExpansion(content) && location.ref) {
+      const octokit = githubClient(signal, fetcher, githubToken);
+      const directory = location.path.split("/").slice(0, -1).join("/");
+      for (const readmePath of linkedReadmePaths(content)) {
+        const path = directory ? `${directory}/${readmePath}` : readmePath;
+        try {
+          const linked = await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+            owner: location.owner,
+            repo: location.repo,
+            path,
+            ref: location.ref,
+          });
+          if (Array.isArray(linked.data) || !("content" in linked.data)) continue;
+          documents.push(document(
+            `https://github.com/${location.owner}/${location.repo}/blob/${location.ref}/${path}`,
+            `${location.repo}/${path}`,
+            decodeGitHubContent(linked.data),
+          ));
+        } catch {
+          continue;
+        }
+      }
+    }
+    return documents;
   }
 
   const repositoryUrl = `https://api.github.com/repos/${encodeURIComponent(location.owner)}/${encodeURIComponent(location.repo)}`;
   if (location.kind === "repository") {
-    const data = await fetchApiJson(new URL(`${repositoryUrl}/readme`), allowedHosts, signal, fetcher, githubToken) as { content?: string };
-    if (typeof data.content !== "string") throw new Error("README_CONTENT_MISSING");
-    return [document(source.url, `${location.owner}/${location.repo} README`, Buffer.from(data.content, "base64").toString("utf8"))];
+    const octokit = githubClient(signal, fetcher, githubToken);
+    const readme = await octokit.request("GET /repos/{owner}/{repo}/readme", {
+      owner: location.owner,
+      repo: location.repo,
+    });
+    const content = decodeGitHubContent(readme.data);
+    const documents = [document(source.url, `${location.owner}/${location.repo} README`, content)];
+    if (readmeNeedsExpansion(content)) {
+      const ref = githubRefFromHtmlUrl(readme.data.html_url);
+      for (const readmePath of linkedReadmePaths(content)) {
+        try {
+          const linked = await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+            owner: location.owner,
+            repo: location.repo,
+            path: readmePath,
+            ...(ref ? { ref } : {}),
+          });
+          if (Array.isArray(linked.data) || !("content" in linked.data)) continue;
+          documents.push(document(
+            `https://github.com/${location.owner}/${location.repo}/blob/${ref || "HEAD"}/${readmePath}`,
+            `${location.owner}/${location.repo} ${readmePath}`,
+            decodeGitHubContent(linked.data),
+          ));
+        } catch {
+          continue;
+        }
+      }
+    }
+    return documents;
   }
 
   const apiUrl = new URL(`${repositoryUrl}/git/trees/${encodeURIComponent(location.ref || "")}`);
@@ -416,6 +500,9 @@ async function fetchGitHubDocuments(
 
 export function needsRemoteReferences(query: string, chunks: ReferenceChunk[]): boolean {
   if (isFreshQuery(query) || isComparisonQuery(query)) return true;
+  if (/什么是|是什么|介绍|项目详情|what is|about this project/i.test(query) && chunks.some((chunk) => /https:\/\/github\.com\//i.test(chunk.content))) {
+    return true;
+  }
   const queryTokens = [...new Set(tokenize(query))].filter((token) => !GENERIC_QUERY_TOKENS.has(token));
   if (queryTokens.length === 0) return false;
   const evidenceTokens = new Set(chunks.flatMap((chunk) => tokenize(`${chunk.title} ${chunk.locator} ${chunk.content}`)));
@@ -478,7 +565,7 @@ async function searchGitHubRepositories(options: {
   cache: ReferenceCache | null;
 }): Promise<ReferenceSource[]> {
   const { queries, fresh, signal, fetcher, githubToken, cache } = options;
-  const key = `github-search:v2:${fresh ? "fresh" : "stable"}:${queries.join("\n")}`;
+  const key = `github-search:v3:${fresh ? "fresh" : "stable"}:${queries.join("\n")}`;
   const existing = searchRequests.get(key);
   if (existing) return waitForSignal(existing, signal);
 
@@ -486,15 +573,14 @@ async function searchGitHubRepositories(options: {
     const cached = await cache?.get<unknown>(key);
     if (Array.isArray(cached)) return cached as ReferenceSource[];
 
-    const allowedHosts = new Set(["api.github.com"]);
-    const networkSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    const octokit = githubClient(signal, fetcher, githubToken);
     let successfulQueries = 0;
     const groups = await Promise.all(queries.map(async (query) => {
-      const url = new URL(GITHUB_SEARCH_URL);
-      url.searchParams.set("q", query);
-      url.searchParams.set("per_page", String(MAX_SEARCH_RESULTS_PER_QUERY));
       try {
-        const data = await fetchApiJson(url, allowedHosts, networkSignal, fetcher, githubToken) as GitHubSearchResponse;
+        const { data } = await octokit.request("GET /search/repositories", {
+          q: query,
+          per_page: MAX_SEARCH_RESULTS_PER_QUERY,
+        });
         successfulQueries += 1;
         return parseGitHubRepositories(data);
       } catch {
@@ -536,15 +622,8 @@ function remoteRepositoryKey(chunk: ReferenceChunk): string {
   return chunk.documentId;
 }
 
-function rankRemoteChunks(query: string, chunks: ReferenceChunk[]): ReferenceChunk[] {
-  const queryTokens = [...new Set(tokenize(query))];
-  const ranked = chunks
-    .map((chunk, index) => ({
-      chunk,
-      index,
-      score: queryTokens.reduce((total, token) => total + Number(chunk.tokens.includes(token)), 0) * 10 + referenceContentQuality(chunk),
-    }))
-    .sort((a, b) => b.score - a.score || a.index - b.index);
+async function rankRemoteChunks(query: string, chunks: ReferenceChunk[]): Promise<ReferenceChunk[]> {
+  const ranked = await rankWithLlamaIndex(query, chunks);
   const selected: ReferenceChunk[] = [];
   const perDocument = new Map<string, number>();
   const perRepository = new Map<string, number>();
@@ -558,11 +637,11 @@ function rankRemoteChunks(query: string, chunks: ReferenceChunk[]): ReferenceChu
     perDocument.set(chunk.documentId, documentCount + 1);
     selected.push(chunk);
   };
-  for (const { chunk } of ranked) {
+  for (const chunk of ranked) {
     if (selected.length >= MAX_REMOTE_CHUNKS) break;
     if (referenceContentQuality(chunk) > 0) add(chunk);
   }
-  for (const { chunk } of ranked) {
+  for (const chunk of ranked) {
     if (selected.length >= MAX_REMOTE_CHUNKS) break;
     if (referenceContentQuality(chunk) === 0 && !perDocument.has(chunk.documentId)) add(chunk);
   }
@@ -613,7 +692,7 @@ export async function retrieveRemoteReferences(
   if (remoteSources.length === 0) return [];
 
   const groups = await Promise.all(remoteSources.map(async (source) => {
-    const key = `github-document:v1:${source.url}`;
+    const key = `github-document:v3:${source.url}`;
     const existing = documentRequests.get(key);
     if (existing) {
       try {
@@ -642,13 +721,13 @@ export async function retrieveRemoteReferences(
           keywords: source.context,
         }];
       }
-      const chunks = documents.flatMap((document) => {
-        const id = `web-${createHash("sha256").update(document.url).digest("hex").slice(0, 16)}`;
-        return createReferenceChunks(id, document.title, document.content.slice(0, MAX_DOCUMENT_CHARS), {
-          url: document.url,
-          keywords: document.keywords,
-        });
-      });
+      const chunks = await chunkMarkdownDocuments(documents.map((document) => ({
+        id: `web-${createHash("sha256").update(document.url).digest("hex").slice(0, 16)}`,
+        title: document.title,
+        url: document.url,
+        content: document.content.slice(0, MAX_DOCUMENT_CHARS),
+        keywords: document.keywords,
+      })));
       await cache?.set(key, chunks, chunks.length > 0 ? DOCUMENT_CACHE_TTL_MS : EMPTY_CACHE_TTL_MS);
       return chunks;
     })();

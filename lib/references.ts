@@ -107,9 +107,11 @@ function chunkMarkdown(body: string): string[] {
 export function referenceContentQuality(chunk: ReferenceChunk): number {
   const readable = chunk.content
     .replace(/data:image\/[^;\s]+;base64,[A-Za-z0-9+/=\s]+/gi, " ")
+    .replace(/!?\[[^\]]*]\([^)]*\)/g, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/https?:\/\/\S+/g, " ")
-    .replace(/\b[A-Za-z0-9+/=]{80,}\b/g, " ");
+    .replace(/\b[A-Za-z0-9+/=]{80,}\b/g, " ")
+    .replace(/[`*_>#|[\]()-]/g, " ");
   const length = readable.replace(/^#{1,6}\s+[^\n]*$/gm, "").replace(/\s/g, "").length;
   if (length < 40) return 0;
   let score = Math.min(length, 800) / 800;

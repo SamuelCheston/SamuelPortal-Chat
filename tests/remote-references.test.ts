@@ -80,6 +80,11 @@ describe("remote retrieval decisions", () => {
     expect(needsRemoteReferences("Armorial 和 BlessingSkin 的区别", [localChunk("Armorial 与 BlessingSkin 都涉及皮肤。")])).toBe(true);
   });
 
+  it("reads primary project sources when a definition query only has a local summary", () => {
+    const summary = localChunk("BlessingSkin 是外部参考。[官方仓库](https://github.com/bs-community/blessing-skin-server)");
+    expect(needsRemoteReferences("什么是 BlessingSkin？", [summary])).toBe(true);
+  });
+
   it("builds bounded repository searches for comparisons and named projects", () => {
     expect(buildGitHubSearchQueries("What is the difference between Armorial and BlessingSkin?")).toEqual([
       '"blessingskin" OR "blessing-skin" in:name,description,readme',
@@ -370,8 +375,7 @@ describe("GitHub repository discovery", () => {
     const first = retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, null);
     const second = retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, null);
     await vi.waitFor(() => expect(loadReferenceSources).toHaveBeenCalledTimes(2));
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(searchCalls).toBe(1);
+    await vi.waitFor(() => expect(searchCalls).toBe(1), { timeout: 5_000 });
     releaseSearch?.(searchResponse([repository()]));
     const [firstChunks, secondChunks] = await Promise.all([first, second]);
     expect(secondChunks).toEqual(firstChunks);
@@ -514,6 +518,89 @@ describe("whitelist document fetching", () => {
     expect(content).toContain("visual user, player and texture management");
     expect(content).not.toContain("A".repeat(80));
     expect(content).not.toContain("- English - Simplified Chinese");
+  });
+
+  it("follows a linked translated README when the default README is only a language index", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([
+      source("https://github.com/bs-community/blessing-skin-server", "BlessingSkin", "BlessingSkin server"),
+    ]);
+    const landing = "- [简体中文](./README-zh.md)\n- **English**";
+    const translated = [
+      "# Blessing Skin",
+      "",
+      "Blessing Skin is a web application where you can upload, manage and share custom skins and capes.",
+      "",
+      "## Features",
+      "",
+      "- A fully functional skin hosting service",
+      "- Multiple player names can be owned by one user",
+      "- Visual user, player and texture management",
+      "- Email verification and plugin extensibility",
+    ].join("\n");
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (isGitHubSearch(input)) return searchResponse();
+      if (url.endsWith("/repos/bs-community/blessing-skin-server/readme")) {
+        return response(JSON.stringify({
+          content: Buffer.from(landing).toString("base64"),
+          encoding: "base64",
+          html_url: "https://github.com/bs-community/blessing-skin-server/blob/dev/README.md",
+        }), "application/json");
+      }
+      if (url.includes("/contents/README-zh.md") && url.includes("ref=dev")) {
+        return response(JSON.stringify({
+          content: Buffer.from(translated).toString("base64"),
+          encoding: "base64",
+        }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const chunks = await retrieveRemoteReferences("什么是 blessing skin?", [], new AbortController().signal, fetcher, null);
+    const content = chunks.map(({ content }) => content).join("\n");
+
+    expect(content).toContain("upload, manage and share");
+    expect(content).toContain("Multiple player names");
+    expect(content).toContain("Email verification");
+    expect(chunks.some(({ url }) => url?.includes("README-zh.md"))).toBe(true);
+  });
+
+  it("expands a whitelisted README blob when it only links to translations", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([
+      source("https://github.com/bs-community/blessing-skin-server/blob/main/README.md", "BlessingSkin", "BlessingSkin server"),
+    ]);
+    const landing = "- [简体中文](./README-zh.md)\n- **English**";
+    const translated = [
+      "# Blessing Skin",
+      "",
+      "Blessing Skin is a web application where you can upload, manage and share custom skins and capes.",
+      "",
+      "## Features",
+      "",
+      "- A fully functional skin hosting service",
+      "- Multiple player names can be owned by one user",
+      "- Email verification",
+    ].join("\n");
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (isGitHubSearch(input)) return searchResponse();
+      if (url === "https://raw.githubusercontent.com/bs-community/blessing-skin-server/main/README.md") return response(landing);
+      if (url.includes("/contents/README-zh.md") && url.includes("ref=main")) {
+        return response(JSON.stringify({
+          content: Buffer.from(translated).toString("base64"),
+          encoding: "base64",
+        }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const chunks = await retrieveRemoteReferences("什么是 blessing skin?", [], new AbortController().signal, fetcher, null);
+    const content = chunks.map(({ content }) => content).join("\n");
+
+    expect(content).toContain("upload, manage and share");
+    expect(content).toContain("Multiple player names");
+    expect(content).toContain("Email verification");
+    expect(chunks.some(({ url }) => url?.includes("README-zh.md"))).toBe(true);
   });
 
   it("reads a whitelisted repository through its README", async () => {
