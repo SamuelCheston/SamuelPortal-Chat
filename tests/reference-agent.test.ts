@@ -29,13 +29,13 @@ vi.mock("ai", async (importOriginal) => {
 
 import { researchRemoteReferences, selectReferenceChunks } from "@/lib/reference-agent";
 
-function chunk(id: string, content: string, title = id): ReferenceChunk {
+function chunk(id: string, content: string, title = id, url = `https://github.com/example/repo/blob/main/${id}.md`): ReferenceChunk {
   return {
     id,
     documentId: "web-source",
     title,
     locator: title,
-    url: `https://github.com/example/repo/blob/main/${id}.md`,
+    url,
     content,
     tokens: tokenize(`${title} ${content}`),
   };
@@ -122,6 +122,22 @@ describe("reference research agent", () => {
 
     expect(result).toHaveLength(8);
     expect(result[0]?.id).toBe("remote-0");
+  });
+
+  it("keeps fallback evidence diverse across repositories", async () => {
+    const candidates = [
+      ...Array.from({ length: 6 }, (_, index) => chunk(`armorial-${index}`, `Armorial ${index}`, "Armorial", "https://github.com/CoreMatch/Armorial-Core/blob/main/README.md")),
+      chunk("blessing-1", "BlessingSkin evidence", "BlessingSkin", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
+      chunk("blessing-2", "More BlessingSkin evidence", "BlessingSkin", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
+    ];
+    const result = await researchRemoteReferences("Compare Armorial and BlessingSkin", [], candidates, new AbortController().signal, {
+      cache: null,
+      enabled: false,
+    });
+
+    expect(result.map(({ id }) => id)).toEqual([
+      "armorial-0", "blessing-1", "armorial-1", "blessing-2", "armorial-2", "armorial-3", "armorial-4", "armorial-5",
+    ]);
   });
 
   it("falls back when the agent selects no valid evidence", async () => {

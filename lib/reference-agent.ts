@@ -42,9 +42,41 @@ const readSchema = z.object({
 
 type ResearchSelection = z.infer<typeof selectionSchema>;
 
+function fallbackRepositoryKey(chunk: ReferenceChunk): string {
+  if (!chunk.url) return chunk.documentId;
+  try {
+    const url = new URL(chunk.url);
+    if (url.hostname === "github.com" || url.hostname === "raw.githubusercontent.com") {
+      return url.pathname.split("/").filter(Boolean).slice(0, 2).join("/").toLowerCase();
+    }
+  } catch {
+    return chunk.documentId;
+  }
+  return chunk.documentId;
+}
+
 function fallbackChunks(candidates: ReferenceChunk[]): ReferenceChunk[] {
+  const groups = new Map<string, ReferenceChunk[]>();
+  for (const candidate of candidates) {
+    const key = fallbackRepositoryKey(candidate);
+    const group = groups.get(key) || [];
+    group.push(candidate);
+    groups.set(key, group);
+  }
+  const selected: ReferenceChunk[] = [];
+  for (let index = 0; selected.length < MAX_SELECTED_CHUNKS; index += 1) {
+    let added = false;
+    for (const group of groups.values()) {
+      const chunk = group[index];
+      if (!chunk) continue;
+      selected.push(chunk);
+      added = true;
+      if (selected.length >= MAX_SELECTED_CHUNKS) break;
+    }
+    if (!added) break;
+  }
   return selectReferenceChunks(candidates, {
-    references: candidates.slice(0, MAX_SELECTED_CHUNKS).map(({ id }) => ({ chunkId: id })),
+    references: selected.map(({ id }) => ({ chunkId: id })),
   });
 }
 

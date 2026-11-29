@@ -155,6 +155,11 @@ tags: 项目进一步参考, ADR, 知识库, Wiki, API 契约, roadmap, runbook
 进一步：把旧数据库 dump 与贴图转换为双基线 SQL，提供 TUI 引导、SHA1/RSA 贴图签名和可审计输出；README 说明工具仍可用，但长期迁移路径已推荐由 Scribe 承担。
 项目入口：[知识库](https://github.com/CoreMatch/BS2HA/tree/main/knowledge) · [设计文档](https://github.com/CoreMatch/BS2HA/blob/main/docs/design.md) · [README](https://github.com/CoreMatch/BS2HA/blob/main/README.md)
 
+## BlessingSkin（外部参考）
+定位：独立的 Minecraft 皮肤站项目，不是 Armorial 生态的组成部分。
+进一步：比较两者时应以 BlessingSkin 自己的公开仓库说明其定位和功能，不应把 BS2HA 的迁移关系当成 BlessingSkin 本身的产品边界。
+项目入口：[官方仓库](https://github.com/bs-community/blessing-skin-server) · [README](https://github.com/bs-community/blessing-skin-server/blob/main/README.md)
+
 ## Cupbearer（原 HA-Services-Deployer）
 定位：HA 生态的制品部署编排后端。
 进一步：服务 version manifest 与制品，经 Tinyvisor 编排裸金属“下载→symlink→重启→健康检查→回滚”，容器按 digest 回滚；知识库明确服务端不校验 sha256 等安全边界，外部契约由 MC-Contract 管理。

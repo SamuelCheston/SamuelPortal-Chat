@@ -82,12 +82,12 @@ describe("remote retrieval decisions", () => {
 
   it("builds bounded repository searches for comparisons and named projects", () => {
     expect(buildGitHubSearchQueries("What is the difference between Armorial and BlessingSkin?")).toEqual([
-      '"blessingskin" in:name,description,readme',
+      '"blessingskin" OR "blessing-skin" in:name,description,readme',
       '"armorial" in:name,description,readme',
     ]);
     expect(buildGitHubSearchQueries("Compare blessing-skin and Armorial")).toEqual([
-      '"blessing-skin" in:name,description,readme',
-      '"blessingskin" in:name,description,readme',
+      '"blessing-skin" OR "blessingskin" in:name,description,readme',
+      '"armorial" in:name,description,readme',
     ]);
     expect(buildGitHubSearchQueries("Rust async programming")).toEqual([
       '"rust" "async" "programming" in:name,description,readme',
@@ -111,6 +111,12 @@ describe("remote retrieval decisions", () => {
     const selected = selectReferenceSources("Armorial-Core 数据库表结构", sources);
     expect(selected).toHaveLength(3);
     expect(selected.every(({ context }) => context.includes("Armorial-Core"))).toBe(true);
+  });
+
+  it("does not treat the portal's own reference files as external evidence", () => {
+    const mirror = source("https://github.com/SamuelCheston/SamuelPortal-Chat/blob/main/content/references/ecosystems.md");
+    const external = source("https://github.com/bs-community/blessing-skin-server/blob/main/README.md", "BlessingSkin", "BlessingSkin server");
+    expect(selectReferenceSources("BlessingSkin", [mirror, external])).toEqual([external]);
   });
 
   it("uses local project context to broaden relevant source selection", () => {
@@ -152,7 +158,7 @@ describe("GitHub repository discovery", () => {
 
     const chunks = await retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, null);
     const searchUrl = new URL(String(fetcher.mock.calls[0][0]));
-    expect(searchUrl.searchParams.get("q")).toBe('"blessingskin" in:name,description,readme');
+    expect(searchUrl.searchParams.get("q")).toBe('"blessingskin" OR "blessing-skin" in:name,description,readme');
     expect(chunks.map(({ content }) => content).join("\n")).toContain("player profiles");
     expect(chunks[0]?.title).toContain("example/blessing-skin");
     expect(chunks[0]?.url).toBe("https://github.com/example/blessing-skin");
@@ -179,6 +185,54 @@ describe("GitHub repository discovery", () => {
     const readmeCalls = fetcher.mock.calls.filter(([input]) => String(input).endsWith("/readme"));
     expect(readmeCalls).toHaveLength(3);
     expect(readmeCalls.some(([input]) => String(input).includes("/fork/"))).toBe(false);
+  });
+
+  it("reserves repository slots for both sides of a comparison", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([]);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) {
+        const query = new URL(String(input)).searchParams.get("q") || "";
+        return query.includes("blessingskin")
+          ? searchResponse([repository({ full_name: "bs-community/blessing-skin-server" })])
+          : searchResponse([
+              repository({ full_name: "CoreMatch/Armorial-Core" }),
+              repository({ full_name: "CoreMatch/Armorial-WebUI" }),
+            ]);
+      }
+      if (String(input).endsWith("/readme")) {
+        return response(JSON.stringify({ content: Buffer.from("# Project documentation").toString("base64") }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+
+    await retrieveRemoteReferences("Compare Armorial and BlessingSkin", [], new AbortController().signal, fetcher, null);
+    const readmeCalls = fetcher.mock.calls.filter(([input]) => String(input).endsWith("/readme"));
+    expect(readmeCalls).toHaveLength(3);
+    expect(readmeCalls.some(([input]) => String(input).includes("/bs-community/blessing-skin-server/"))).toBe(true);
+    expect(readmeCalls.some(([input]) => String(input).includes("/CoreMatch/Armorial-Core/"))).toBe(true);
+  });
+
+  it("caps chunks per document so one README cannot dominate comparison evidence", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([]);
+    const longReadme = Array.from({ length: 12 }, (_, index) => `## Section ${index + 1}\n\nArmorial BlessingSkin evidence ${index + 1}.`).join("\n\n");
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) {
+        const query = new URL(String(input)).searchParams.get("q") || "";
+        return query.includes("blessingskin")
+          ? searchResponse([repository({ full_name: "bs-community/blessing-skin-server" })])
+          : searchResponse([repository({ full_name: "CoreMatch/Armorial-Core" })]);
+      }
+      if (String(input).endsWith("/readme")) {
+        return response(JSON.stringify({ content: Buffer.from(longReadme).toString("base64") }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+
+    const chunks = await retrieveRemoteReferences("Compare Armorial and BlessingSkin", [], new AbortController().signal, fetcher, null);
+    const counts = new Map<string, number>();
+    for (const chunk of chunks) counts.set(chunk.documentId, (counts.get(chunk.documentId) || 0) + 1);
+    expect(counts.size).toBe(2);
+    expect([...counts.values()].every((count) => count <= 4)).toBe(true);
   });
 
   it("keeps whitelist evidence when GitHub search is rate limited", async () => {
@@ -315,10 +369,56 @@ describe("whitelist document fetching", () => {
     });
 
     const chunks = await retrieveRemoteReferences("Armorial-Core database schema", [], new AbortController().signal, fetcher, null);
-    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(fetcher).toHaveBeenCalledTimes(4);
     expect(chunks.map(({ content }) => content).join("\n")).toContain("Identity records are relational.");
     expect(chunks.map(({ content }) => content).join("\n")).toContain("pkce: required");
     expect(fetcher.mock.calls.some(([input]) => String(input).includes("diagram.png") || String(input).includes("outside/secret.md"))).toBe(false);
+  });
+
+  it("caps evidence per repository when one source expands into many documents", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([
+      source("https://github.com/example/armorial/tree/main/knowledge", "Armorial", "Armorial knowledge"),
+      source("https://github.com/bs-community/blessing-skin-server", "BlessingSkin", "BlessingSkin server"),
+    ]);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (isGitHubSearch(input)) return searchResponse();
+      if (url.startsWith("https://api.github.com/repos/example/armorial/git/trees/main")) {
+        return response(JSON.stringify({
+          tree: Array.from({ length: 10 }, (_, index) => ({ path: `knowledge/doc-${index}.md`, type: "blob" })),
+        }), "application/json");
+      }
+      if (url.startsWith("https://raw.githubusercontent.com/example/armorial/")) {
+        return response("# Armorial\n\n## Identity\n\nArmorial identity evidence.\n\n## OAuth\n\nArmorial OAuth evidence.");
+      }
+      if (url.endsWith("/repos/bs-community/blessing-skin-server/readme")) {
+        return response(JSON.stringify({ content: Buffer.from("# Blessing Skin\n\nIndependent skin server evidence.").toString("base64") }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const chunks = await retrieveRemoteReferences("Compare Armorial and BlessingSkin", [], new AbortController().signal, fetcher, null);
+    const armorial = chunks.filter(({ url }) => url?.includes("example/armorial"));
+    const blessingSkin = chunks.filter(({ url }) => url?.includes("bs-community/blessing-skin-server"));
+    expect(armorial.length).toBeGreaterThan(0);
+    expect(armorial.length).toBeLessThanOrEqual(6);
+    expect(blessingSkin.length).toBeGreaterThan(0);
+  });
+
+  it("fetches the official BlessingSkin repository for a comparison", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([
+      source("https://github.com/bs-community/blessing-skin-server", "BlessingSkin", "BlessingSkin server"),
+    ]);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse();
+      if (String(input).endsWith("/repos/bs-community/blessing-skin-server/readme")) {
+        return response(JSON.stringify({ content: Buffer.from("# Blessing Skin Server\n\nA Minecraft skin and texture server.").toString("base64") }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${input}`);
+    });
+
+    const chunks = await retrieveRemoteReferences("Armorial 和 BlessingSkin 的区别", [], new AbortController().signal, fetcher, null);
+    expect(chunks.map(({ content }) => content).join("\n")).toContain("Minecraft skin and texture server");
   });
 
   it("reads a whitelisted repository through its README", async () => {
@@ -372,7 +472,7 @@ describe("whitelist document fetching", () => {
       headers: { Location: "https://169.254.169.254/latest/meta-data" },
     }));
     expect(await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, redirectFetcher, null)).toEqual([]);
-    expect(redirectFetcher).toHaveBeenCalledTimes(3);
+    expect(redirectFetcher).toHaveBeenCalledTimes(2);
     expect(redirectFetcher.mock.calls.some(([input]) => String(input).includes("169.254.169.254"))).toBe(false);
   });
 
