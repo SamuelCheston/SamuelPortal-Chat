@@ -47,8 +47,6 @@ describe("i18n configuration", () => {
     expect(chinese("Chat.exportAria")).toBe("导出对话记录");
     expect(english("Announcement.exported", { format: "JSON (.json)" })).toBe("Conversation exported as JSON (.json).");
     expect(chinese("Announcement.exported", { format: "JSON（.json）" })).toBe("对话记录已导出为 JSON（.json）。");
-    expect(english("Service.referenceCount", { count: 1 })).toBe("1 group of content");
-    expect(english("Service.referenceCount", { count: 2 })).toBe("2 groups of content");
     expect(english("Messages.assistant")).toBe("Samuel");
     expect(chinese("Messages.assistant")).toBe("Samuel");
     expect(english("Server.busy")).toBe("The service is busy. Please try again later.");

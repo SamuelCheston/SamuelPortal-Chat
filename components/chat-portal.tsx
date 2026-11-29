@@ -61,7 +61,7 @@ import type { ChatUIMessage } from "@/lib/types";
 const SUGGESTION_IDS = ["portal", "topics", "guide", "ecosystem"] as const;
 const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRounded];
 
-type Health = { referenceCount: number; modelMode: "mock" | "live" | "unconfigured" };
+type Health = { modelMode: "mock" | "live" | "unconfigured" };
 
 export function ChatPortal() {
   const t = useTranslations();
@@ -380,27 +380,24 @@ export function ChatPortal() {
 
           <Stack direction="row" sx={{ alignItems: "center", gap: { xs: 0.25, sm: 1 } }}>
             <Tooltip title={healthLabel}>
-              <Chip
-                size="small"
-                variant="outlined"
-                color={health?.modelMode === "unconfigured" ? "warning" : "default"}
+              <Box
+                component="span"
+                role="status"
                 aria-label={healthLabel}
-                icon={
-                  <Box
-                    className="status-dot"
-                    sx={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: "50%",
-                      bgcolor: health?.modelMode === "unconfigured" ? "error.main" : "primary.main",
-                      boxShadow: (theme) => `0 0 0 3px ${theme.palette.action.hover}`,
-                      ml: 0.5,
-                    }}
-                  />
-                }
-                label={<Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>{healthLabel}</Box>}
-                sx={{ minHeight: { xs: 30, sm: 32 }, color: "text.secondary" }}
-              />
+                sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, px: 0.75, color: "text.secondary", fontSize: 12, whiteSpace: "nowrap" }}
+              >
+                <Box
+                  className="status-dot"
+                  sx={{
+                    width: 7,
+                    height: 7,
+                    flex: "none",
+                    borderRadius: "50%",
+                    bgcolor: health?.modelMode === "unconfigured" ? "error.main" : "primary.main",
+                  }}
+                />
+                <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>{healthLabel}</Box>
+              </Box>
             </Tooltip>
 
             {hydrated && messages.length > 0 && (
@@ -515,14 +512,6 @@ export function ChatPortal() {
                   );
                 })}
               </Box>
-
-              <Stack component="section" aria-label={t("Service.label")} direction="row" sx={{ mt: { xs: 2.125, sm: 2.75 }, alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: { xs: 1, sm: 1.5 }, color: "text.secondary" }}>
-                <Typography variant="caption">{t("Service.voice")}</Typography>
-                <Typography variant="caption" sx={{ display: "inline-flex", alignItems: "center", gap: 0.625 }}>
-                  <ShieldRounded sx={{ fontSize: 15, color: "primary.main" }} />{t("Service.browserHistory")}
-                </Typography>
-                <Chip size="small" label={health ? t("Service.referenceCount", { count: health.referenceCount }) : t("Service.publicLibrary")} sx={{ bgcolor: "action.hover" }} />
-              </Stack>
             </Box>
           ) : (
             <Box role="log" aria-label={t("Messages.content")} aria-live="off" sx={{ display: "grid", gap: { xs: 3.125, sm: 3.75 } }}>
@@ -683,10 +672,7 @@ export function ChatPortal() {
               }}
             />
 
-            <Stack direction="row" sx={{ mt: 0.875, alignItems: "center", justifyContent: "space-between", gap: 2 }}>
-              <Box component="span" sx={{ color: "text.secondary", fontSize: 11 }}>
-                {t("Composer.publicReferences")}
-              </Box>
+            <Stack direction="row" sx={{ mt: 0.875, alignItems: "center", justifyContent: "flex-end", gap: 2 }}>
               <Stack direction="row" sx={{ alignItems: "center", gap: 1.25 }}>
                 {input.length > 3_500 && <Typography color="error" sx={{ fontSize: 10 }}>{input.length}/4000</Typography>}
                 {busy ? (

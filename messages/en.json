@@ -75,13 +75,6 @@
       "prompt": "Which projects make up your Minecraft skin site, and what does each one do?"
     }
   },
-  "Service": {
-    "label": "How it works",
-    "voice": "Projects in my own voice",
-    "browserHistory": "History stays in this browser",
-    "publicLibrary": "Projects and ecosystems",
-    "referenceCount": "{count, plural, one {# group of content} other {# groups of content}}"
-  },
   "Messages": {
     "content": "Conversation",
     "current": "Current conversation",
@@ -110,7 +103,6 @@
     "storageWarning": "Browser storage is unavailable or full. This conversation still works, but it may be lost after a refresh.",
     "placeholder": "Ask me which of my projects you’d like to explore…",
     "inputLabel": "Ask Samuel",
-    "publicReferences": "Ask me directly",
     "stop": "Stop generating",
     "stopAnnouncement": "Generation stopped. The content shown may be incomplete.",
     "send": "Send question",

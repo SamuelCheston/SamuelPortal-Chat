@@ -75,13 +75,6 @@
       "prompt": "我的世界皮肤站由哪些项目组成？它们各自负责什么？"
     }
   },
-  "Service": {
-    "label": "使用说明",
-    "voice": "以我的口吻介绍作品",
-    "browserHistory": "历史仅存此浏览器",
-    "publicLibrary": "作品与生态",
-    "referenceCount": "{count} 组内容"
-  },
   "Messages": {
     "content": "对话内容",
     "current": "当前对话",
@@ -110,7 +103,6 @@
     "storageWarning": "浏览器存储不可用或已满；本次对话仍可使用，但刷新后可能丢失。",
     "placeholder": "直接问我，想看我的哪件作品…",
     "inputLabel": "向 Samuel 提问",
-    "publicReferences": "直接问我",
     "stop": "停止生成",
     "stopAnnouncement": "已停止生成，保留的内容可能不完整。",
     "send": "发送问题",
