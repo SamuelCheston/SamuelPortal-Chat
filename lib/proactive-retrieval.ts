@@ -63,6 +63,7 @@ const COMMON_ENGLISH_WORDS = new Set([
   "explain", "english", "can", "you", "your", "start", "with", "should", "please",
   "tell", "about", "and", "the", "for", "how", "why", "is", "are", "was", "were",
   "does", "did", "have", "has", "from", "into", "they", "them", "there", "here",
+  "ios", "android", "app", "apps", "mobile", "windows", "linux", "macos",
 ]);
 
 function properTerms(terms: string[]): string[] {
@@ -363,6 +364,26 @@ async function fetchDocsForQuestion(
     }
   }));
   return groups.flat();
+}
+
+export function filterGenericRemoteChunks(
+  question: string,
+  localChunks: ReferenceChunk[],
+  chunks: ReferenceChunk[],
+): ReferenceChunk[] {
+  const projects = mentionedProjects(question, localChunks);
+  const external = externalEntity(question, localChunks);
+  if (projects.length === 0 && !external) return [];
+  const knownRepositories = new Set(projectRepositoriesFromLocal(question, localChunks).map((repo) => repo.toLowerCase()));
+  const externalKey = external.replace(/[^a-z0-9]/g, "");
+  return chunks.filter((chunk) => {
+    const repository = repoFromUrl(chunk.url).toLowerCase();
+    if (!repository) return false;
+    if (externalKey) {
+      return repository.replace(/[^a-z0-9]/g, "").startsWith(externalKey);
+    }
+    return knownRepositories.has(repository);
+  });
 }
 
 export async function retrieveProactiveReferences(

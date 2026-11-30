@@ -8,7 +8,7 @@ import { loadReferenceCorpus } from "@/lib/references";
 import { researchRemoteReferences } from "@/lib/reference-agent";
 import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { loadFixedSkill } from "@/lib/skills";
-import { retrieveProactiveReferences } from "@/lib/proactive-retrieval";
+import { filterGenericRemoteChunks, retrieveProactiveReferences } from "@/lib/proactive-retrieval";
 import { contextualizeQuery, retrieveReferences } from "@/lib/retrieval";
 import type { ChatUIMessage, ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
@@ -202,7 +202,8 @@ export async function POST(request: Request): Promise<Response> {
     });
     const chunks: ReferenceChunk[] = [];
     const seen = new Set<string>();
-    for (const chunk of [...localChunks, ...proactiveChunks, ...researchedChunks]) {
+    const genericRemoteChunks = filterGenericRemoteChunks(query, localChunks, researchedChunks);
+    for (const chunk of [...localChunks, ...proactiveChunks, ...genericRemoteChunks]) {
       if (seen.has(chunk.id)) continue;
       seen.add(chunk.id);
       chunks.push(chunk);

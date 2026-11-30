@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildProactiveQueries, needsProactiveReferences, selectProactiveChunks } from "@/lib/proactive-retrieval";
+import { buildProactiveQueries, filterGenericRemoteChunks, needsProactiveReferences, selectProactiveChunks } from "@/lib/proactive-retrieval";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 
@@ -62,5 +62,41 @@ describe("proactive retrieval decisions", () => {
     });
     const selected = selectProactiveChunks(question, local, [unrelated, relevant]);
     expect(selected.map(({ id }) => id)).toEqual(["wizard"]);
+  });
+});
+
+describe("generic remote trimming", () => {
+  const projectChunk = chunk({
+    id: "cupbearer",
+    documentId: "project-further",
+    locator: "Cupbearer-WebUI（原 HA-Services-MaintenanceView）",
+    content: "定位：浏览器运维控制台。项目入口：[仓库](https://github.com/CoreMatch/Cupbearer-WebUI)。",
+  });
+
+  it("drops generic remote noise when the question names no project", () => {
+    const noise = chunk({
+      id: "noise",
+      locator: "Why VelocityGate",
+      url: "https://github.com/CoreMatch/MatchCoreArena-VelocityGate",
+      content: "VelocityGate routes grouped players.",
+    });
+    expect(filterGenericRemoteChunks("你是独立开发者还是团队？", [projectChunk], [noise])).toEqual([]);
+  });
+
+  it("keeps only the named project's repository", () => {
+    const own = chunk({
+      id: "own",
+      locator: "Wizard",
+      url: "https://raw.githubusercontent.com/CoreMatch/Cupbearer-WebUI/main/knowledge/0008.md",
+      content: "Wizard steps.",
+    });
+    const other = chunk({
+      id: "other",
+      locator: "Tinyvisor",
+      url: "https://raw.githubusercontent.com/SamuelCheston/Tinyvisor/main/docs/ops.md",
+      content: "Tinyvisor ops.",
+    });
+    const kept = filterGenericRemoteChunks("Cupbearer-WebUI 的七步向导是什么？", [projectChunk], [own, other]);
+    expect(kept.map(({ id }) => id)).toEqual(["own"]);
   });
 });

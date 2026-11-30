@@ -32,7 +32,10 @@ vi.mock("@/lib/retrieval", () => ({
   retrieveReferences: retrieveReferencesMock,
 }));
 vi.mock("@/lib/remote-references", () => ({ retrieveRemoteReferences: retrieveRemoteReferencesMock }));
-vi.mock("@/lib/proactive-retrieval", () => ({ retrieveProactiveReferences: retrieveProactiveReferencesMock }));
+vi.mock("@/lib/proactive-retrieval", () => ({
+  retrieveProactiveReferences: retrieveProactiveReferencesMock,
+  filterGenericRemoteChunks: vi.fn((_question, _local, chunks) => chunks),
+}));
 vi.mock("@/lib/reference-agent", () => ({ researchRemoteReferences: researchRemoteReferencesMock }));
 
 import { POST } from "@/app/api/chat/route";
