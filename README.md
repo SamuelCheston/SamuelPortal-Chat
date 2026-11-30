@@ -135,11 +135,16 @@ tags: 项目, 作品集, MatchCore
 
 资料以英文为源。`npm run sync:references` 按配置逐个仓库拉取 README、`docs/`、构建清单（`package.json` / `go.mod` / `Cargo.toml` 等）、`LICENSE` 和契约/API 文档，按「项目 × 主题」写入 `content/references/generated/<project>.<topic>.md`：
 
-- 主题为 `readme`、`docs`、`build`、`license`、`api`；每片 frontmatter 带来源 URL、`fetchedAt`、`topic`、`lang: en`、`status: generated` 和仓库元数据；
+- 主题为 `readme`、`docs`、`build`、`license`、`api`；每片 frontmatter 带来源 URL、`fetchedAt`、`topic` 和仓库元数据；
+- 英文正文标 `lang: en`、`status: canonical`；中文正文也收下，标 `lang: zh`、`status: needs-translation`，不丢弃；
+- 待翻译分片登记在 `generated/_translation-queue.md`，回答层可以引用，但必须按访客语言转述，不得当作英文正本；
 - 有内容才生成；没有对应文件记为 `missing`，不用同类项目推测技术栈；
-- 正文清洗掉徽章、贡献指南、License / 致谢等段落；README、docs、api 只接受英文正文；
+- 正文清洗掉徽章、贡献指南、License / 致谢等段落；
 - 单仓、单主题失败互相隔离：失败项在输出中列出，不覆盖旧分片；有失败时退出码为 1；
-- 状态写入 `generated/.sync-state.json`，其中 `lastSuccessAt` 是最近一次写出分片的时间，`lastFullSuccessAt` 是全部仓库无失败时最近一次成功的时间，单主题的 `lastSuccessAt` 在失败时保留。
+- 默认 24 小时内已成功的分片不重复拉取（可用 `--force` 或 `REFERENCE_SYNC_FORCE=1` 强制刷新，`REFERENCE_SYNC_MAX_AGE_HOURS` 调整有效期）；
+- 状态写入 `generated/.sync-state.json`，其中 `lastSuccessAt` 是最近一次写出分片的时间，`lastFullSuccessAt` 是全部仓库无失败时最近一次成功的时间，`translationQueue` 登记待翻译分片。
+
+生成物只写 `generated/`，不会改写根目录的人工英文正本 `portal.en.md`、`projects.en.md`、`ecosystems.en.md`、`history.en.md`；人工正本负责定位与叙事，生成物负责仓库事实，两者不互相覆盖、不重复生成。`_translation-queue.md` 是运维索引，检索语料会跳过以 `_` 开头的文件。
 
 生成物只写 `generated/`，不会改写根目录的人工英文正本 `portal.en.md`、`projects.en.md`、`ecosystems.en.md`、`history.en.md`；人工正本负责定位与叙事，生成物负责仓库事实，两者不互相覆盖、不重复生成。
 
@@ -157,7 +162,7 @@ systemctl list-timers samuel-portal-reference-sync.timer
 journalctl -u samuel-portal-reference-sync.service -n 100
 ```
 
-默认每天 04:17 执行，错开整点并带最多 15 分钟随机延迟。部署路径和 Node 路径与当前机器一致（`/home/lnb/SamuelPortal-Chat`、nvm 的 Node 24）；换机器时改 unit 里的 `WorkingDirectory` 与 `ExecStart`。`GITHUB_TOKEN` 从 `.env.local` 注入。完整同步要为每个仓库请求元数据与文件树，未认证 60 次/小时的限额不够用，私有仓库也会失败，所以生产环境必须配置令牌；没有令牌时会退回常见路径探测，并把 docs/api 记为缺失或部分缺失。
+默认每天 04:17 执行，错开整点并带最多 15 分钟随机延迟。部署路径和 Node 路径与当前机器一致（`/home/lnb/SamuelPortal-Chat`、nvm 的 Node 24）；换机器时改 unit 里的 `WorkingDirectory` 与 `ExecStart`。`GITHUB_TOKEN` 从 `.env.local` 注入。完整同步要为每个仓库请求元数据与文件树，未认证 60 次/小时的限额不够用，私有仓库也会失败，所以生产环境必须配置令牌。无令牌时脚本会在日志里明确报“GitHub 未认证：API 配额 60 次/小时，可能不完整”，`/api/health` 的 `referenceSync.github` 也会返回 `tokenConfigured: false`、`limitPerHour: 60`、`mayBeIncomplete: true`，不会静默降级。全量 43 仓在配置好令牌后再跑。
 
 调试单个仓库：
 
