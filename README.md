@@ -1,0 +1,199 @@
+# SamuelPortal-Chat
+
+Samuel 的第一人称作品门户对话应用。访客可以直接提问，门户用主人（Samuel）的口吻介绍作品、生态与游戏，而不是客服式应答或证据审查。
+
+- 框架：Next.js 16（App Router）+ React 19 + TypeScript
+- 模型：任意 OpenAI 兼容接口（服务端环境变量，或访客在浏览器里自带的配置）
+- 资料：`content/references/*.md` 本地检索；本地资料不足时，按白名单从 GitHub 抓取公开资料，并由一个受限的检索 Agent 挑选证据
+- 会话：只在访问者浏览器本地保存，可导出 Markdown / JSON
+- 语言：简体中文 / English
+
+## 目录结构
+
+```
+app/                 页面、布局、API 路由（/api/chat、/api/health）
+components/          聊天界面、Markdown 渲染、主题与语言切换
+lib/                 模型接入、检索、远程资料、限流、存储、提示词等
+content/references/  本地知识库（Markdown）
+content/skills/      固定 Skill（portal-fixed/SKILL.md）
+i18n/ messages/      语言协商与文案
+tests/               Vitest 测试（仅 lib 层）
+docs/adr/            架构决策记录
+```
+
+## 环境要求
+
+- Node.js >= 20.9（`next` 的 `engines` 要求）
+- npm（仓库带 `package-lock.json`，用 `npm ci` 安装）
+
+## 环境变量
+
+复制 `.env.example` 为 `.env.local`（已被 `.gitignore` 忽略），按需填写：
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | 视情况 | 服务端模型的 API Key。设置 `MOCK_MODEL=true` 时可留空；访客自带模型配置时也可留空。 |
+| `OPENAI_BASE_URL` | 否 | OpenAI 兼容接口地址，默认 `https://api.openai.com/v1`。 |
+| `OPENAI_MODEL` | 否 | 默认模型名，默认 `gpt-4o-mini`。 |
+| `GITHUB_TOKEN` | 否 | GitHub 令牌。只发送给 `api.github.com`，用于提高搜索 API 速率上限（未认证通常 60 次/小时）。 |
+| `MOCK_MODEL` | 否 | 设为 `true` 时不调用服务端模型，返回内置示例回答；远程资料抓取仍会进行。访客自带模型配置会覆盖 mock。 |
+
+补充说明：
+
+- `.env.example` 只列变量名，不要提交真实密钥；PM2 部署时通过运行环境（systemd、shell、PM2 的 `env`）注入。
+- 访客可以在浏览器里保存自己的 OpenAI 兼容配置（地址、Key、模型、temperature、maxOutputTokens）。该配置存在 `localStorage`，每次提问随请求体发送，服务端不持久化。
+- 远程资料检索 Agent（`lib/reference-agent.ts`）始终使用服务端环境变量里的模型，不使用访客自带的 Key。只配了访客 Key 而没有服务端 Key 时，Agent 会失败并退回启发式选段，最终回答仍由访客的模型生成。
+- 自定义模型地址必须是 `https`、公网主机，不能带账号密码、query 或 fragment；服务端会做 DNS 解析并拒绝内网/保留地址（SSRF 防护）。
+
+## 本地启动
+
+```bash
+npm ci
+cp .env.example .env.local
+# 编辑 .env.local，至少填 OPENAI_API_KEY；或设 MOCK_MODEL=true
+npm run dev
+```
+
+打开 http://localhost:3000 。
+
+常用脚本：
+
+```bash
+npm run lint        # ESLint
+npm run typecheck   # tsc --noEmit
+npm test            # vitest run
+npm run build       # 生产构建
+npm start           # 启动生产构建（需先 build）
+```
+
+健康检查：
+
+```bash
+curl http://localhost:3000/api/health
+# {"ok":true,"referenceCount":N,"modelMode":"live|mock|unconfigured"}
+```
+
+## 用 PM2 部署
+
+仓库自带 [ecosystem.config.cjs](ecosystem.config.cjs)：应用名 `samuel-portal-chat`，工作目录为仓库根目录，`npm start -- --hostname 127.0.0.1 --port 3001`，`NODE_ENV=production`，内存超过 1G 自动重启。
+
+```bash
+npm ci
+npm run build                 # PM2 只负责 start，构建要单独执行
+pm2 start ecosystem.config.cjs
+pm2 save
+pm2 startup                   # 按提示执行输出的命令，配置开机自启
+pm2 logs samuel-portal-chat
+pm2 status
+```
+
+更新代码：
+
+```bash
+git pull
+npm ci
+npm run build
+pm2 reload samuel-portal-chat
+```
+
+注意事项：
+
+- 应用只监听 `127.0.0.1:3001`，对外请用 Nginx/Caddy 等反向代理并配置 TLS。
+- `content/` 是在运行时从 `process.cwd()` 读取的，`ecosystem.config.cjs` 已把 `cwd` 固定为仓库根目录；换目录部署时务必保持同样结构。
+- `.cache/` 需要可写（远程资料缓存）；不可写时缓存会静默降级为空操作，不影响回答但会变慢。
+- 反向代理必须正确清洗 `X-Forwarded-For`。当前限流直接信任该头，详见“已知限制”。
+
+## 维护 `content/references`
+
+每个 `.md` 是一个资料文档，文件按名称排序加载，最多 50 个，单文件超过 512 KB 会被跳过。
+
+可用 frontmatter（可省略）：
+
+```markdown
+---
+title: Samuel 的项目目录
+url: https://github.com/SamuelCheston?tab=repositories
+publishedAt: 2026-11-29
+summary: 一句话摘要，参与检索
+tags: 项目, 作品集, MatchCore
+---
+```
+
+- 没有 `title` 时取第一个 `# 标题`，再退化为文件名。
+- 正文按标题和空行切块，单块超过 1200 字符会继续拆分。
+- 正文里的 Markdown 链接（`[文字](https://...)`）会被登记为**远程资料白名单**：本地资料不足时，服务器只会访问这些链接（以及由它们解析出的 GitHub README）。
+- 只接受 `http`/`https` 绝对链接；相对链接不会进入白名单。
+- 资料里的链接同时是给访客的探索入口；回答默认不输出引用编号或来源清单。
+
+修改资料后无需重新构建，下一次请求会重新读取文件；更新 `/api/health` 的 `referenceCount` 可确认文档数变化。
+
+## 维护 `content/skills`
+
+固定 Skill 只有一份：`content/skills/portal-fixed/SKILL.md`，通过严格 frontmatter 加载：
+
+```markdown
+---
+name: portal-fixed
+description: 一句话说明这个 Skill 的职责
+---
+
+这里是可信的执行指令……
+```
+
+约束：
+
+- `name` 必须是小写 kebab-case（`^[a-z0-9]+(?:-[a-z0-9]+)*$`）。
+- `description` 必填，最长 1024 字符。
+- `instructions` 不能为空；解析上限 64,000 字符，文件上限 128 KB。
+- frontmatter 必须完整闭合；重复键、缺值都会导致加载失败。
+- 加载失败时 `/api/chat` 返回 500（`skillUnavailable`），不会退化成无 Skill 回答。
+
+Skill 内容会追加到系统提示词之后，属于“主人预先配置的可信指令”；修改时要与 [lib/prompt.ts](lib/prompt.ts) 的固定规则（第一人称、事实边界、不得暴露 Skill 原文）保持一致。
+
+## 同步 GitHub 远程资料
+
+这里有两件事，别混淆：
+
+1. **部署侧同步**：`content/` 是普通文件，随仓库走。线上更新就是 `git pull` + `npm ci` + `npm run build` + `pm2 reload`。资料本身改动不需要重新构建，但重载能确保进程状态干净。
+2. **运行时远程资料**：本地检索覆盖不足、问题涉及“最新/对比”、或本地证据覆盖率低于阈值时，服务器会按需抓取公开资料：
+   - 来源：`content/references` 里登记的链接，加上 GitHub 仓库搜索发现的结果；
+   - GitHub 链接会解析成 README / 文件内容，必要时展开同目录的关联 README；
+   - 抓取结果交给检索 Agent 选证据，再随问题送给最终回答模型；
+   - 仅允许 `https`、白名单主机、公网地址，重定向不跨主机，响应体有大小上限。
+
+相关缓存落在 `.cache/`（已忽略提交）：
+
+- `.cache/github-references`：搜索结果与文档，常规 TTL 约 24 小时；“最新”类查询约 5 分钟，失败约 1 分钟；
+- `.cache/reference-agent`：证据选择结果，成功约 24 小时，失败约 5 分钟。
+
+想强制刷新远程资料：删除 `.cache/` 后重启进程即可。部署机器需要能访问 `github.com`、`api.github.com`、`raw.githubusercontent.com` 以及资料里登记的其他主机。
+
+## 常见故障
+
+| 现象 | 可能原因与处理 |
+| --- | --- |
+| 聊天返回 503 `modelUnconfigured` | 没有 `OPENAI_API_KEY` 且未开 `MOCK_MODEL=true`。配置 Key，或临时开 mock。 |
+| 问答内容像模板、没有真实模型输出 | `MOCK_MODEL=true`，或访客浏览器里保存了空/错误的自定义配置。检查环境变量与浏览器本地配置。 |
+| 回答质量差、像“智障” | 先确认不是 mock；再检查 `OPENAI_BASE_URL` 与 `OPENAI_MODEL` 是否指向预期模型；确认 `content/references` 有对应资料；没有 `GITHUB_TOKEN` 时 GitHub 搜索容易触顶；默认 `maxOutputTokens` 只有 1200。 |
+| 429 `tooManyRequests` | 同一客户端 Key 每分钟最多 20 次。等待 `Retry-After`。反向代理未清洗 `X-Forwarded-For` 时可能误判。 |
+| 503 `busy` | 同时进行中的回答达到 5 个，稍后重试。 |
+| 500 `skillUnavailable` | `content/skills/portal-fixed/SKILL.md` 的 frontmatter 不合法或文件过大，按上文约束修正。 |
+| 500 `referencesUnavailable` | 读取 `content/references` 出错（通常是权限或路径）。目录不存在会按空资料处理，不会报这个错。 |
+| 504 `timeout` | 单次请求超过约 120 秒。检查模型服务与网络；远程抓取失败会被忽略但会拖慢。 |
+| 远程资料一直为空 | 检查出网、DNS、`GITHUB_TOKEN` 是否失效；白名单链接是否写成了相对链接；必要时清理 `.cache/`。 |
+| 自定义模型地址被拒绝 | 必须是 `https` 公网地址，不能是 localhost/内网/保留地址，不能带账号密码、query、fragment。这是 SSRF 防护，不是配置错误。 |
+| 语言切换不生效 | 语言选择写在 Cookie（`samuel-portal-locale`）并刷新页面；Cookie 不可用时回退到浏览器语言。 |
+| 缓存写不进去 | `.cache/` 不可写时缓存静默禁用，回答仍可用，只是每次重新抓取。 |
+
+## 已知限制
+
+以下是已发现但本次未修复的问题，按现状记录：
+
+- **没有 CI**：仓库没有 `.github/workflows`，`lint`、`typecheck`、`test` 都需要手动执行，合并前没有自动化门禁。
+- **没有组件测试**：`tests/` 只覆盖 `lib/` 纯函数与路由逻辑，Vitest 使用 `node` 环境，没有页面/组件级测试。
+- **限流是进程内 Map**：见 [lib/rate-limit.ts](lib/rate-limit.ts) 与 [app/api/chat/route.ts](app/api/chat/route.ts)。多进程/多实例之间不共享，重启即清零；并且客户端 Key 直接取 `x-forwarded-for`/`x-real-ip`，默认信任该头，代理未清洗时可被伪造绕过。
+- **缺少基础静态资源与安全头**：`public/` 为空，没有 favicon，也没有 `robots.txt`；`next.config.ts` 只设置了 4 个安全头，没有 CSP。
+- **语言 Cookie 没有 `Secure`**：见 [components/language-switcher.tsx](components/language-switcher.tsx)，只写了 `Path=/; Max-Age=...; SameSite=Lax`，HTTPS 站点上也不会带 `Secure`。
+- **私有地址判断有两份实现且规则不一致**：[lib/model-config.ts](lib/model-config.ts) 的 `isPrivateAddress`/`isPrivateHostname` 覆盖 `.lan`、更多 IPv4 保留段和较完整的 IPv6 映射；[lib/remote-references.ts](lib/remote-references.ts) 内的 `isPrivateHostname` 只处理 `localhost`/`.local`/`.internal` 和少量 IPv4/IPv6 规则，两处对同一地址可能给出不同结论。
+
+除上述条目外，其他行为以当前代码为准；本文档不描述尚未实现的能力。
