@@ -294,13 +294,23 @@ function selectRootDocuments(files: string[]): RootDocumentSelection {
 async function corpusFiles(): Promise<Array<{ relativePath: string; documentId: string }>> {
   const curated = selectRootDocuments(await markdownFiles(REFERENCE_DIR)).files;
   const generated = selectCanonicalShardFiles(await markdownFiles(GENERATED_DIR));
-  return [
-    ...curated.map((file) => ({ relativePath: file, documentId: rootDocumentId(file) })),
-    ...generated.map((file) => ({
+  const stack = generated.filter((file) => file.endsWith(".stack.md"));
+  const rest = generated.filter((file) => !file.endsWith(".stack.md"));
+  // Stack shards are small, factual evidence for "what is it built with" questions.
+  // Keep them outside the general file budget so projects later in the alphabet
+  // do not silently lose their stack facts.
+  const curatedFiles = curated.map((file) => ({ relativePath: file, documentId: rootDocumentId(file) }));
+  const generatedFiles = rest
+    .slice(0, Math.max(MAX_FILES - curatedFiles.length, 0))
+    .map((file) => ({
       relativePath: path.join("generated", file),
       documentId: `generated-${file.replace(/\.md$/, "")}`,
-    })),
-  ].slice(0, MAX_FILES);
+    }));
+  const stackFiles = stack.map((file) => ({
+    relativePath: path.join("generated", file),
+    documentId: `generated-${file.replace(/\.md$/, "")}`,
+  }));
+  return [...curatedFiles.slice(0, MAX_FILES), ...generatedFiles, ...stackFiles];
 }
 
 export async function loadReferenceCorpus(): Promise<ReferenceChunk[]> {
