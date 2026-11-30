@@ -238,6 +238,18 @@ describe("lowercase external entities", () => {
     expect(selectLocalEvidence("皮肤 upload 流程是什么？", welcome)).toEqual(welcome);
   });
 
+  it("does not treat mobile platform words as an external entity", () => {
+    const desktop = [
+      chunk({
+        id: "client",
+        documentId: "projects",
+        locator: "MatchCoreArena-Client (player client)",
+        content: "Player-facing MatchCoreArena desktop client built with Wails.",
+      }),
+    ];
+    expect(selectLocalEvidence("你有没有开发 iOS 或 Android 原生 App？", desktop)).toEqual(desktop);
+  });
+
   it("matches remote repositories for lower-case entities, including the k8s alias", () => {
     const kubernetes = chunk({
       id: "kubernetes",

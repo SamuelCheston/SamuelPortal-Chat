@@ -74,9 +74,12 @@ const COMMON_ENGLISH_WORDS = new Set([
 
 function properTerms(terms: string[]): string[] {
   return terms.filter((term) =>
-    /[-_]/.test(term)
-    || /[a-z][A-Z]/.test(term)
-    || (term[0] === term[0].toUpperCase() && !COMMON_ENGLISH_WORDS.has(term.toLowerCase())));
+    !COMMON_ENGLISH_WORDS.has(term.toLowerCase())
+    && (
+      /[-_]/.test(term)
+      || /[a-z][A-Z]/.test(term)
+      || term[0] === term[0].toUpperCase()
+    ));
 }
 
 // Common external products are often written in lower case in Chinese

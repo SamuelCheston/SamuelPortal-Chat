@@ -12,10 +12,23 @@ const MAX_ECOSYSTEM_SUPPLEMENTS = 1;
 const MAX_PORTFOLIO_RESULTS = 4;
 const MAX_STACK_RESULTS = 6;
 const MAX_FRONTEND_RESULTS = 7;
+const MAX_LICENSE_RESULTS = 4;
 const FRONTEND_COMPONENT_QUERY = /前端|桌面端|桌面客户端|客户端|界面|webui|web ui|front[- ]?end|desktop|client|launcher|启动器/i;
 const FRONTEND_TECH_QUERY = /技术|用什么|什么技术|框架|语言|栈|实现|写的|built|stack|tech|有没有|支持|提供/i;
 const FRONTEND_FURTHER_PROJECTS = ["ha-ui", "ha-assets", "MatchCoreArena-MaintenanceView"];
 const FRONTEND_STACK_PROJECTS = ["Armorial-WebUI", "MatchCoreArena-Client", "SamuelClient"];
+const IDENTITY_QUERY = /独立开发者|独立开发|个人开发者|团队|你是谁|你(?:本人|自己)|作者身份|自我介绍|\babout you\b|\bwho are you\b|\bare you (?:an? )?(?:independent|solo)\b|\b(?:solo developer|team)\b/i;
+const CONTACT_QUERY = /联系|联络|合作|外包|接单|招聘|邮箱|邮件|微信|qq|\bcontact\b|\bemail\b|\bhire\b|\bcollaborat|\bfreelance\b/i;
+const LICENSE_QUERY = /开源|许可证|许可协议|授权|商用|版权|\blicen[cs]e\b|open[- ]?source|\bcommercial (?:use|license|licence)\b/i;
+const MOBILE_APP_QUERY = /\bios\b|\bandroid\b|原生\s*(?:app|应用|移动|客户端)|native\s*(?:app|application)|app store|google play|移动端|手机\s*(?:app|应用|客户端)/i;
+const AMBIGUOUS_QUERY = /^(?:它|他们|她们|这个|那个|其|另一个)|另一个比|这俩|那两个/i;
+const IDENTITY_DOCUMENTS = ["generated-samuelcheston.readme"];
+const DESKTOP_CLIENT_PROJECTS = ["SamuelClient", "MatchCoreArena-Client", "MatchCoreArena-MaintenanceView"];
+const LICENSE_PRIORITY = [
+  "generated-armorial-core.license",
+  "generated-bedwarsrel-mca.license",
+  "generated-samuelcheston.license",
+];
 const STRUCTURAL_LOCATORS = new Set([
   "完整项目清单", "项目文档入口", "Complete project list", "Project documentation entry",
 ]);
@@ -111,6 +124,60 @@ function isStackChunk(chunk: ReferenceChunk): boolean {
 
 function isStackEvidenceChunk(chunk: ReferenceChunk): boolean {
   return isStackChunk(chunk) && /\(from [^)]+\)/.test(chunk.content);
+}
+
+function licenseFamily(chunk: ReferenceChunk): string {
+  const text = chunk.content;
+  if (/GNU AFFERO GENERAL PUBLIC LICENSE/i.test(text)) return "AGPL";
+  if (/GNU (?:LESSER |LIBRARY )?GENERAL PUBLIC LICENSE/i.test(text)) return "GPL";
+  if (/\bMIT License\b/i.test(text)) return "MIT";
+  if (/\bApache License\b/i.test(text)) return "Apache";
+  if (/\bMozilla Public License\b/i.test(text)) return "MPL";
+  if (/\bBSD\b/i.test(text)) return "BSD";
+  return "";
+}
+
+// One chunk per license family gives the model evidence that licenses differ
+// per repository, without injecting the full text of every LICENSE file.
+// Main ecosystem repositories are sampled before archives so the answer can
+// cite a representative mix instead of only an archived skeleton.
+function licenseEvidence(corpus: ReferenceChunk[], limit: number): ReferenceChunk[] {
+  const byDocument = new Map<string, ReferenceChunk[]>();
+  for (const chunk of corpus) {
+    if (!/^generated-.+\.license$/.test(chunk.documentId)) continue;
+    const chunks = byDocument.get(chunk.documentId) || [];
+    chunks.push(chunk);
+    byDocument.set(chunk.documentId, chunks);
+  }
+  const orderedDocuments = [
+    ...LICENSE_PRIORITY.filter((documentId) => byDocument.has(documentId)),
+    ...[...byDocument.keys()].filter((documentId) => !LICENSE_PRIORITY.includes(documentId)),
+  ];
+  const byFamily = new Map<string, ReferenceChunk>();
+  for (const documentId of orderedDocuments) {
+    // The title and source chunks carry no license name; the header follows.
+    // Later chunks can quote another license, so stop at the first family hit.
+    const chunk = byDocument.get(documentId)?.find((candidate) => licenseFamily(candidate));
+    if (!chunk) continue;
+    const family = licenseFamily(chunk);
+    if (byFamily.has(family)) continue;
+    byFamily.set(family, chunk);
+    if (byFamily.size >= limit) break;
+  }
+  return [...byFamily.values()];
+}
+
+function fromProjectsEntry(corpus: ReferenceChunk[], name: string): ReferenceChunk | undefined {
+  const target = name.toLowerCase();
+  return corpus.find((chunk) =>
+    chunk.documentId === "projects" && projectEntryName(chunk.locator).toLowerCase() === target);
+}
+
+function projectDocumentationEntry(corpus: ReferenceChunk[]): ReferenceChunk | undefined {
+  return corpus.find((chunk) =>
+    chunk.documentId === "projects"
+    && chunk.locator === "Project documentation entry"
+    && /https:\/\/github\.com\//.test(chunk.content));
 }
 
 function slugFor(name: string): string {
@@ -214,6 +281,19 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   const portfolio = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && details.length === 0 && isPortfolioQuery(query);
   const detailsIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !portfolio && details.length > 0;
   const navigation = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !portfolio && !detailsIntent && isNavigationQuery(query);
+  // Identity, contact, licensing, platform and pronoun-only questions name no
+  // project. Their Chinese wording cannot reach the token-coverage gate, so
+  // route them to the exact local evidence instead of letting the gate drop
+  // every chunk. Named-project questions keep their single-project path.
+  const genericGapQuery = !siteInfo && !timelineIntent && !stackIntent && !singleProject &&
+    !frontendIntent && !route && !portfolio && !detailsIntent && !navigation;
+  const contactIntent = genericGapQuery && CONTACT_QUERY.test(query);
+  const licenseIntent = genericGapQuery && !contactIntent && LICENSE_QUERY.test(query);
+  const mobileIntent = genericGapQuery && !contactIntent && !licenseIntent && details.length === 0 && MOBILE_APP_QUERY.test(query);
+  const clarifyIntent = genericGapQuery && !contactIntent && !licenseIntent && !mobileIntent &&
+    details.length === 0 && stackProjects.length === 0 && AMBIGUOUS_QUERY.test(query.trim());
+  const identityIntent = genericGapQuery && !contactIntent && !licenseIntent && !mobileIntent && !clarifyIntent &&
+    IDENTITY_QUERY.test(query);
   const listRequested = portfolio && /全部|完整|所有|清单|列出|\bevery\b|\ball\b|full list/i.test(query);
 
   const expandedQuery = [
@@ -271,6 +351,35 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
       add(evidence.length > 0 ? evidence[0] : stackChunks[0]);
     }
     limit = MAX_FRONTEND_RESULTS;
+  } else if (contactIntent) {
+    for (const documentId of IDENTITY_DOCUMENTS) {
+      add(corpus.find((chunk) => chunk.documentId === documentId));
+    }
+    add(fromProjectsEntry(corpus, "SamuelCheston"));
+    add(projectDocumentationEntry(corpus));
+    limit = Math.max(selected.length, 1);
+  } else if (identityIntent) {
+    for (const documentId of IDENTITY_DOCUMENTS) {
+      add(corpus.find((chunk) => chunk.documentId === documentId));
+    }
+    add(fromProjectsEntry(corpus, "SamuelCheston"));
+    limit = Math.max(selected.length, 1);
+  } else if (licenseIntent) {
+    for (const chunk of licenseEvidence(corpus, MAX_LICENSE_RESULTS)) add(chunk);
+    add(fromProjectsEntry(corpus, "SamuelCheston"));
+    add(projectDocumentationEntry(corpus));
+    add(fromDocument("portal", "What it shares"));
+    add(fromDocument("projects", "Project map"));
+    add(fromDocument("projects", "Complete project list"));
+    limit = Math.max(selected.length, 1);
+  } else if (mobileIntent) {
+    for (const project of DESKTOP_CLIENT_PROJECTS) add(fromProjectsEntry(corpus, project));
+    add(fromDocument("projects", "Project map"));
+    limit = Math.max(selected.length, 1);
+  } else if (clarifyIntent) {
+    add(fromDocument("projects", "Project map"));
+    add(fromDocument("projects", "Complete project list"));
+    limit = Math.max(selected.length, 1);
   } else if (detailsIntent) {
     for (const chunk of details) add(chunk);
     limit = MAX_SINGLE_PROJECT_RESULTS;
@@ -309,7 +418,9 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   const ordered = stackIntent
     ? [...ranked.filter(priorityStack), ...ranked.filter((chunk) => !priorityStack(chunk))]
     : ranked;
-  const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !detailsIntent && !route && !portfolio && !navigation;
+  const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent &&
+    !detailsIntent && !route && !portfolio && !navigation && !contactIntent && !identityIntent &&
+    !licenseIntent && !mobileIntent && !clarifyIntent;
   if (defaultIntent && ranked.length > 0 && queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE) {
     return { chunks: [] };
   }

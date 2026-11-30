@@ -11,6 +11,9 @@ const ENGLISH_SUFFIX = ".en.md";
 const MAX_FILES = 50;
 const MAX_FILE_BYTES = 512_000;
 const MAX_CHUNK_CHARS = 1_200;
+// Identity and licensing questions ("who are you", "is this open source")
+// need this profile even though its file sorts late in the generated shards.
+const PINNED_GENERATED_FILES = new Set(["samuelcheston.readme.md", "samuelcheston.license.md"]);
 
 type Frontmatter = {
   title?: string;
@@ -294,8 +297,9 @@ function selectRootDocuments(files: string[]): RootDocumentSelection {
 async function corpusFiles(): Promise<Array<{ relativePath: string; documentId: string }>> {
   const curated = selectRootDocuments(await markdownFiles(REFERENCE_DIR)).files;
   const generated = selectCanonicalShardFiles(await markdownFiles(GENERATED_DIR));
-  const stack = generated.filter((file) => file.endsWith(".stack.md"));
-  const rest = generated.filter((file) => !file.endsWith(".stack.md"));
+  const pinned = generated.filter((file) => PINNED_GENERATED_FILES.has(file));
+  const stack = generated.filter((file) => file.endsWith(".stack.md") && !PINNED_GENERATED_FILES.has(file));
+  const rest = generated.filter((file) => !file.endsWith(".stack.md") && !PINNED_GENERATED_FILES.has(file));
   // Stack shards are small, factual evidence for "what is it built with" questions.
   // Keep them outside the general file budget so projects later in the alphabet
   // do not silently lose their stack facts.
@@ -310,7 +314,11 @@ async function corpusFiles(): Promise<Array<{ relativePath: string; documentId: 
     relativePath: path.join("generated", file),
     documentId: `generated-${file.replace(/\.md$/, "")}`,
   }));
-  return [...curatedFiles.slice(0, MAX_FILES), ...generatedFiles, ...stackFiles];
+  const pinnedFiles = pinned.map((file) => ({
+    relativePath: path.join("generated", file),
+    documentId: `generated-${file.replace(/\.md$/, "")}`,
+  }));
+  return [...curatedFiles.slice(0, MAX_FILES), ...generatedFiles, ...stackFiles, ...pinnedFiles];
 }
 
 export async function loadReferenceCorpus(): Promise<ReferenceChunk[]> {
