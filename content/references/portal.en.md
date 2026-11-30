@@ -3,6 +3,7 @@ title: About Samuel's personal portal
 publishedAt: 2026-11-30
 summary: What this portal is, what it shares, how to explore it, and where conversation data lives.
 tags: personal portal, AI chat, projects, privacy
+lang: en
 ---
 
 # About Samuel's personal portal
@@ -14,7 +15,7 @@ I'm Samuel. This is my first-person project portal: a chat entrance to the proje
 The material covers identity and Minecraft services, Rusted Warfare servers and matchmaking, deployment and release tooling, portals and documentation, simulation games, and standalone experiments. The catalogue currently lists 43 repositories, including renamed projects and archived PHP-era code. Answers start from a local reference set and may consult linked public documentation when a question goes beyond what that set covers.
 
 ## How to explore
-Ask by project name ("What is Scribe?"), by a complete chain ("Which projects make up the Minecraft skin site?"), by comparison ("Armorial vs BlessingSkin"), or by history ("When was HRPAuth renamed?"). Old names work too. The home screen offers four starting points: what the portal is, which topics exist, how to find answers faster, and how the skin-site services fit together.
+Ask by project name ("What is Scribe?"), by a complete chain ("Which projects make up the Minecraft skin site?"), by comparison ("Armorial vs BlessingSkin"), or by history ("When was HRPAuth renamed?"). Old names work too. The home screen offers six starting points: what the portal is, which topics exist, how to find answers faster, how the skin-site services fit together, the Armorial identity ecosystem, and the confirmed project renames.
 
 ## Privacy and conversation storage
 Conversation history stays in the visitor's own browser, not on the server; each browser keeps its own copy and can clear it. A visitor may also save OpenAI-compatible API settings, including a key, in browser storage. Those settings are relayed with each request but are not persisted or logged by the portal server, and are not written into exported conversations. Questions are sent to the configured model service to generate an answer, and the server may fetch public documents from a maintained allowlist when local evidence is insufficient. Do not enter passwords, identity numbers or contact details.

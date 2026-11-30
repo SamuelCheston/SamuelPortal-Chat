@@ -5,7 +5,7 @@ summary: 对话历史只保存在访问者浏览器，提问会发送给模型�
 tags: 隐私, 对话历史, 浏览器, API 设置
 lang: zh
 status: temporary
-canonical: portal.en.md
+canonical: welcome.en.md
 ---
 
 ## 隐私与对话历史
