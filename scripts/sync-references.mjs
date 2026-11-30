@@ -23,6 +23,9 @@ const STATE_PATH = path.join(OUTPUT_DIR, ".sync-state.json");
 const USER_AGENT = "SamuelPortal-Chat-reference-sync";
 const FETCH_TIMEOUT_MS = 20_000;
 const CONCURRENCY = 4;
+const MAX_AGE_HOURS = Number(process.env.REFERENCE_SYNC_MAX_AGE_HOURS || 24);
+const MAX_AGE_MS = (Number.isFinite(MAX_AGE_HOURS) && MAX_AGE_HOURS > 0 ? MAX_AGE_HOURS : 24) * 60 * 60 * 1_000;
+const FORCE_SYNC = process.env.REFERENCE_SYNC_FORCE === "1" || process.argv.includes("--force");
 const MIN_BODY_CHARS = 40;
 const MAX_FILE_CHARS = 12_000;
 const MAX_README_CHARS = 60_000;
@@ -151,7 +154,7 @@ export function readableLength(text) {
 export function isEnglishDominant(text) {
   const cjk = (text.match(/[\u3400-\u4dbf\u4e00-\u9fff]/g) || []).length;
   const latin = (text.match(/[A-Za-z]/g) || []).length;
-  if (cjk < 50) return true;
+  if (cjk < 20) return true;
   return cjk / (cjk + latin) < 0.2;
 }
 
@@ -165,6 +168,13 @@ function slugFor(name) {
 
 export function shardFileName(projectName, topic) {
   return `${slugFor(projectName)}.${topic}.md`;
+}
+
+export function isFreshShard(state, now = Date.now(), maxAgeMs = MAX_AGE_MS) {
+  if (!state || state.status !== "ok" || !state.lastSuccessAt || !state.file) return false;
+  if (!state.lang || !state.contentStatus) return false;
+  const lastSuccess = Date.parse(state.lastSuccessAt);
+  return Number.isFinite(lastSuccess) && now - lastSuccess < maxAgeMs;
 }
 
 function repositoryParts(project) {
@@ -359,26 +369,23 @@ export function buildTopicDocument({ project, metadata, topic, files, fetchedAt,
   const limit = TOPIC_LIMITS[topic];
   let remaining = limit.chars;
   const prepared = [];
-  let nonEnglish = 0;
   for (const file of files.slice(0, limit.files)) {
     if (remaining <= 0) break;
     const text = prepareTopicText(topic, file.text).slice(0, remaining);
     if (!text) continue;
-    if (prose && !isEnglishDominant(text)) {
-      nonEnglish += 1;
-      continue;
-    }
     prepared.push({ path: file.path, text });
     remaining -= text.length;
   }
   if (prepared.length === 0) {
-    if (files.length === 0) throw new Error(`no ${topic} content`);
-    if (nonEnglish > 0) throw new Error(`${topic} is not English; Chinese source is not ingested`);
+    throw new Error(files.length === 0 ? `no ${topic} content` : `${topic} body empty after cleaning`);
+  }
+  const combined = prepared.map((file) => file.text).join("\n");
+  if (prose && readableLength(combined) < MIN_BODY_CHARS) {
     throw new Error(`${topic} body empty after cleaning`);
   }
-  if (prose && readableLength(prepared.map((file) => file.text).join("\n")) < MIN_BODY_CHARS) {
-    throw new Error(`${topic} body empty after cleaning`);
-  }
+  const chinese = !isEnglishDominant(combined);
+  const lang = chinese ? "zh" : "en";
+  const contentStatus = chinese ? "needs-translation" : "canonical";
 
   const branch = metadata.defaultBranch;
   const primaryUrl = blobUrl(owner, repo, branch, prepared[0].path);
@@ -394,8 +401,8 @@ export function buildTopicDocument({ project, metadata, topic, files, fetchedAt,
     `publishedAt: ${publishedAt}`,
     `summary: ${description}`,
     `tags: ${topics || project.name}`,
-    "lang: en",
-    "status: generated",
+    `lang: ${lang}`,
+    `status: ${contentStatus}`,
     "source: github",
     `topic: ${topic}`,
     `repo: ${metadata.fullName}`,
@@ -428,7 +435,12 @@ export function buildTopicDocument({ project, metadata, topic, files, fetchedAt,
       file.text,
     ].join("\n")).join("\n\n");
 
-  return `${frontmatter}${sourceBlock}${body}\n`;
+  return {
+    document: `${frontmatter}${sourceBlock}${body}\n`,
+    lang,
+    contentStatus,
+    sourceUrl: primaryUrl,
+  };
 }
 
 async function readState() {
@@ -512,6 +524,18 @@ async function syncProject(project, token, fetchedAt, previousProject) {
   const { owner, repo } = repositoryParts(project);
   const previousTopics = previousProject?.topics || {};
   const warnings = [];
+  const now = Date.parse(fetchedAt);
+  const fresh = {};
+  for (const topic of TOPICS) {
+    fresh[topic] = !FORCE_SYNC &&
+      isFreshShard(previousTopics[topic], now) &&
+      await fileExists(path.join(OUTPUT_DIR, shardFileName(project.name, topic)));
+  }
+  if (TOPICS.every((topic) => fresh[topic])) {
+    log(`SKIP ${project.name}: all shards fresh (max age ${MAX_AGE_MS / 3_600_000}h)`);
+    return { status: "skipped", state: previousProject };
+  }
+
   let metadata;
   try {
     metadata = await fetchMetadata(project, token);
@@ -541,14 +565,19 @@ async function syncProject(project, token, fetchedAt, previousProject) {
   }
 
   const branch = metadata.defaultBranch;
-  const topics = {};
+  const topics = { ...previousTopics };
   let succeeded = 0;
   let failed = 0;
   const missing = [];
+  const freshCount = TOPICS.filter((topic) => fresh[topic]).length;
 
   for (const topic of TOPICS) {
     const previous = previousTopics[topic] || {};
     const filePath = path.join(OUTPUT_DIR, shardFileName(project.name, topic));
+    if (fresh[topic]) {
+      log(`SKIP ${project.name}/${topic}: shard fresh (max age ${MAX_AGE_MS / 3_600_000}h)`);
+      continue;
+    }
     try {
       const files = await collectTopicFiles(topic, { owner, repo, branch, treePaths });
       if (files.length === 0) {
@@ -563,8 +592,8 @@ async function syncProject(project, token, fetchedAt, previousProject) {
         log(`MISSING ${project.name}/${topic}: ${topics[topic].reason}${kept}`);
         continue;
       }
-      const document = buildTopicDocument({ project, metadata, topic, files, fetchedAt, owner, repo });
-      await writeAtomic(filePath, document);
+      const built = buildTopicDocument({ project, metadata, topic, files, fetchedAt, owner, repo });
+      await writeAtomic(filePath, built.document);
       succeeded += 1;
       topics[topic] = {
         ...previous,
@@ -572,12 +601,15 @@ async function syncProject(project, token, fetchedAt, previousProject) {
         lastAttemptAt: fetchedAt,
         lastSuccessAt: fetchedAt,
         file: path.relative(ROOT, filePath),
-        bytes: Buffer.byteLength(document),
+        bytes: Buffer.byteLength(built.document),
         sources: files.map(({ path: filePathName }) => filePathName),
+        sourceUrl: built.sourceUrl,
+        lang: built.lang,
+        contentStatus: built.contentStatus,
         error: undefined,
         reason: undefined,
       };
-      log(`OK ${project.name}/${topic} -> ${path.relative(ROOT, filePath)} (${Buffer.byteLength(document)} bytes, ${files.length} source${files.length === 1 ? "" : "s"})`);
+      log(`OK ${project.name}/${topic} -> ${path.relative(ROOT, filePath)} (${Buffer.byteLength(built.document)} bytes, ${files.length} source${files.length === 1 ? "" : "s"}, ${built.lang}/${built.contentStatus})`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       failed += 1;
@@ -592,16 +624,64 @@ async function syncProject(project, token, fetchedAt, previousProject) {
   }
 
   return {
-    status: failed > 0 ? (succeeded > 0 ? "partial" : "failed") : "ok",
+    status: failed > 0 ? (succeeded + freshCount > 0 ? "partial" : "failed") : "ok",
     state: {
       lastAttemptAt: fetchedAt,
       lastSuccessAt: succeeded > 0 ? fetchedAt : previousProject?.lastSuccessAt,
-      status: failed > 0 ? (succeeded > 0 ? "partial" : "failed") : "ok",
+      status: failed > 0 ? (succeeded + freshCount > 0 ? "partial" : "failed") : "ok",
       topics,
       missing,
       warnings,
     },
   };
+}
+
+export function buildTranslationQueue(entries, generatedAt) {
+  const rows = entries.map((entry) => `| ${entry.project} | ${entry.topic} | ${entry.file} | ${entry.sourceUrl} | ${entry.fetchedAt} |`);
+  const frontmatter = [
+    "---",
+    "title: Reference translation queue",
+    `publishedAt: ${generatedAt.slice(0, 10)}`,
+    "summary: Generated shards whose source is Chinese and whose status is needs-translation.",
+    "tags: translation, queue, generated",
+    "lang: en",
+    "status: index",
+    "source: reference-sync",
+    `fetchedAt: ${generatedAt}`,
+    "---",
+    "",
+  ].join("\n");
+  const body = [
+    "# Reference translation queue",
+    "",
+    `> Updated: ${generatedAt}`,
+    `> Pending shards: ${entries.length}`,
+    "",
+    entries.length === 0
+      ? "None pending."
+      : [
+        "| Project | Topic | Shard | Source | Fetched at |",
+        "| --- | --- | --- | --- | --- |",
+        ...rows,
+      ].join("\n"),
+    "",
+  ].join("\n");
+  return `${frontmatter}${body}`;
+}
+
+function translationEntries(projectStates, projects) {
+  const displayNames = new Map(projects.map((project) => [project.name, project.displayName]));
+  return Object.entries(projectStates)
+    .flatMap(([projectName, projectState]) => Object.entries(projectState?.topics || {})
+      .filter(([, topic]) => topic.status === "ok" && topic.contentStatus === "needs-translation")
+      .map(([topic, topicState]) => ({
+        project: displayNames.get(projectName) || projectName,
+        topic,
+        file: topicState.file,
+        sourceUrl: topicState.sourceUrl || "",
+        fetchedAt: topicState.lastSuccessAt || "",
+      })))
+    .sort((a, b) => a.project.localeCompare(b.project) || a.topic.localeCompare(b.topic));
 }
 
 async function main() {
@@ -612,7 +692,10 @@ async function main() {
   const previous = await readState();
   await mkdir(OUTPUT_DIR, { recursive: true });
 
-  log(`reference sync start: ${projects.length} projects, topics=${TOPICS.join(",")}${token ? "" : " (no GITHUB_TOKEN)"}`);
+  log(`reference sync start: ${projects.length} projects, topics=${TOPICS.join(",")}${token ? " (authenticated)" : " (unauthenticated)"}`);
+  if (!token) {
+    warn("GitHub 未认证：API 配额 60 次/小时，本次拉取可能不完整；配置 GITHUB_TOKEN 后重新运行。");
+  }
 
   const results = await mapLimit(projects, CONCURRENCY, async (project) => ({
     project,
@@ -622,27 +705,39 @@ async function main() {
   const projectStates = { ...(previous.projects || {}) };
   for (const result of results) projectStates[result.project.name] = result.state;
 
-  const topicStates = results.flatMap((result) => Object.values(result.state.topics));
+  const topicStates = Object.values(projectStates).flatMap((projectState) => Object.values(projectState?.topics || {}));
   const okCount = topicStates.filter((topic) => topic.status === "ok").length;
   const missingCount = topicStates.filter((topic) => topic.status === "missing").length;
-  const failedTopics = results.flatMap((result) => Object.entries(result.state.topics)
+  const translationQueue = translationEntries(projectStates, config.projects);
+  const failedTopics = results.flatMap((result) => Object.entries(result.state?.topics || {})
     .filter(([, topic]) => topic.status === "failed")
     .map(([topic]) => `${result.project.name}/${topic}`));
-  const missingTopics = results.flatMap((result) => Object.entries(result.state.topics)
+  const missingTopics = results.flatMap((result) => Object.entries(result.state?.topics || {})
     .filter(([, topic]) => topic.status === "missing")
     .map(([topic]) => `${result.project.name}/${topic}`));
   const failedProjects = results.filter((result) => result.status === "failed").map((result) => result.project.name);
   const noFailures = failedTopics.length === 0 && failedProjects.length === 0;
-  const wroteShard = results.some((result) => Object.values(result.state.topics).some((topic) => topic.status === "ok"));
+  const wroteShard = results.some((result) => Object.values(result.state?.topics || {}).some((topic) => topic.status === "ok"));
   const nextState = {
     lastRunAt: fetchedAt,
     lastSuccessAt: wroteShard ? fetchedAt : previous.lastSuccessAt || null,
     lastFullSuccessAt: noFailures ? fetchedAt : previous.lastFullSuccessAt || null,
+    github: {
+      authenticated: Boolean(token),
+      limitPerHour: token ? 5000 : 60,
+      mayBeIncomplete: !token,
+    },
+    warnings: token ? [] : ["GitHub 未认证：API 配额 60 次/小时，可能不完整"],
+    translationQueue,
     projects: projectStates,
   };
   await writeAtomic(STATE_PATH, `${JSON.stringify(nextState, null, 2)}\n`);
 
-  log(`reference sync done: ${results.length} projects, ${okCount} shards ok, ${missingCount} missing, ${failedTopics.length} failed, lastSuccessAt=${nextState.lastSuccessAt || "never"}, lastFullSuccessAt=${nextState.lastFullSuccessAt || "never"}`);
+  const queuePath = path.join(OUTPUT_DIR, "_translation-queue.md");
+  await writeAtomic(queuePath, buildTranslationQueue(translationQueue, fetchedAt));
+  log(`translation queue: ${translationQueue.length} pending -> ${path.relative(ROOT, queuePath)}`);
+
+  log(`reference sync done: ${okCount} shards ok, ${missingCount} missing, ${translationQueue.length} needs-translation, ${failedTopics.length} failed, lastSuccessAt=${nextState.lastSuccessAt || "never"}, lastFullSuccessAt=${nextState.lastFullSuccessAt || "never"}`);
   if (missingTopics.length > 0) log(`missing topics: ${missingTopics.join(", ")}`);
   if (failedTopics.length > 0) fail(`failed topics: ${failedTopics.join(", ")}`);
   if (failedProjects.length > 0) fail(`failed projects: ${failedProjects.join(", ")}`);
