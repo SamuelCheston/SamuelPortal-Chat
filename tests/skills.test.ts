@@ -36,9 +36,8 @@ describe("fixed skill", () => {
     const raw = await readFile(path.join(process.cwd(), "content", "skills", "portal-fixed", "SKILL.md"), "utf8");
     const skill = parseFixedSkill(raw);
     expect(skill.name).toBe("portal-fixed");
-    expect(skill.instructions).toContain("多轮检索");
-    expect(skill.instructions).toContain("换语言");
-    expect(skill.instructions).toContain("我这里没有这项资料");
+    expect(skill.instructions).not.toContain("多轮检索");
+    expect(skill.instructions).not.toContain("直接给仓库或文档链接");
     expect(skill.instructions).not.toContain("不得用一句“我这里还没有公开这方面的介绍”");
     expect(skill.instructions).not.toContain("不得用一句话");
     expect(skill.instructions).not.toContain("## 事实边界");

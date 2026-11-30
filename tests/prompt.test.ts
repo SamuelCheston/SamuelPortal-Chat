@@ -84,7 +84,7 @@ describe("prompt boundaries", () => {
     const raw = await readFile(path.join(process.cwd(), "content", "skills", "portal-fixed", "SKILL.md"), "utf8");
     const prompt = buildSystemPrompt(parseFixedSkill(raw));
     const tokens = getEncoding("cl100k_base").encode(prompt).length;
-    expect(tokens).toBeLessThanOrEqual(2_150);
+    expect(tokens).toBeLessThanOrEqual(1_934);
   });
 
   it("marks needs-translation references so answers do not present them as English canonical sources", () => {
