@@ -7,6 +7,8 @@ import type { ReferenceChunk } from "@/lib/types";
 
 const MAX_QUERY_VARIANTS = 3;
 const MAX_SELECTED_CHUNKS = 8;
+const MAX_GENERIC_REMOTE_CHUNKS = 8;
+const MAX_GENERIC_PER_DOCUMENT = 2;
 const MAX_CHUNKS_PER_DOCUMENT = 2;
 const MAX_CHUNKS_PER_REPOSITORY = 4;
 const MIN_SCORE = 0.18;
@@ -396,7 +398,13 @@ export function filterGenericRemoteChunks(
     if (externalKey) return normalizedRepository.startsWith(externalKey);
     if (knownRepositories.has(repository)) return true;
     return comparisonKeys.some((key) => normalizedRepository.includes(key));
-  });
+  }).reduce<ReferenceChunk[]>((selected, chunk) => {
+    if (selected.length >= MAX_GENERIC_REMOTE_CHUNKS) return selected;
+    const documentCount = selected.filter((item) => item.documentId === chunk.documentId).length;
+    if (documentCount >= MAX_GENERIC_PER_DOCUMENT) return selected;
+    selected.push(chunk);
+    return selected;
+  }, []);
 }
 
 export async function retrieveProactiveReferences(
