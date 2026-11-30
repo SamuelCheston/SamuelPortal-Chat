@@ -103,6 +103,16 @@
       "title": "My Minecraft skin site",
       "description": "See how identity and skin services fit together",
       "prompt": "Which projects make up your Minecraft skin site, and what does each one do?"
+    },
+    "identity": {
+      "title": "Armorial identity",
+      "description": "See how the identity core connects the services",
+      "prompt": "Which projects make up the Armorial identity ecosystem, and how do they work together?"
+    },
+    "history": {
+      "title": "Project renames",
+      "description": "Check confirmed rename dates and old names",
+      "prompt": "When was HRPAuth renamed to Armorial?"
     }
   },
   "Messages": {

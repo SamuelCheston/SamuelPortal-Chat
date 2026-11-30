@@ -17,6 +17,7 @@ import DescriptionRounded from "@mui/icons-material/DescriptionRounded";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
 import ExploreRounded from "@mui/icons-material/ExploreRounded";
 import ForumRounded from "@mui/icons-material/ForumRounded";
+import HistoryRounded from "@mui/icons-material/HistoryRounded";
 import HubRounded from "@mui/icons-material/HubRounded";
 import LocalLibraryRounded from "@mui/icons-material/LocalLibraryRounded";
 import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
@@ -63,8 +64,8 @@ import {
 } from "@/lib/chat-storage";
 import type { ChatUIMessage, ModelApiConfig } from "@/lib/types";
 
-const SUGGESTION_IDS = ["portal", "topics", "guide", "ecosystem"] as const;
-const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRounded];
+const SUGGESTION_IDS = ["portal", "topics", "guide", "ecosystem", "identity", "history"] as const;
+const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRounded, ShieldRounded, HistoryRounded];
 
 type Health = {
   modelMode: "mock" | "live" | "unconfigured";
