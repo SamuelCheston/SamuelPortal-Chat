@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReferenceContext, SYSTEM_PROMPT } from "@/lib/prompt";
+import { buildReferenceContext, completeSplitTableSections, SYSTEM_PROMPT } from "@/lib/prompt";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 
@@ -55,6 +55,25 @@ describe("prompt boundaries", () => {
     expect(context).not.toContain("example.com");
     expect(context).not.toContain("2026-11-29");
     expect(context).not.toContain("[S1]");
+  });
+
+  it("completes a split table section from its sibling fragments", () => {
+    const make = (id: string, locator: string, content: string): ReferenceChunk => ({
+      id,
+      documentId: "doc",
+      title: "文档",
+      locator,
+      content,
+      tokens: [],
+    });
+    const corpus = [
+      make("doc-1", "2.1 小节", "## 2.1 小节\n\n| 项 | 值 |\n| --- | --- |\n| 工具 | 68 |"),
+      make("doc-2", "2.1 小节", "## 2.1 小节\n\n| 辅助 | 991 |"),
+      make("doc-3", "其他小节", "正文"),
+    ];
+
+    expect(completeSplitTableSections([corpus[1]], corpus).map((chunk) => chunk.id)).toEqual(["doc-1", "doc-2"]);
+    expect(completeSplitTableSections([corpus[2]], corpus).map((chunk) => chunk.id)).toEqual(["doc-3"]);
   });
 
   it("marks needs-translation references so answers do not present them as English canonical sources", () => {

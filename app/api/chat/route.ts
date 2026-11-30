@@ -1,4 +1,5 @@
 import { createChatResponse } from "@/lib/chat-response";
+import { completeSplitTableSections } from "@/lib/prompt";
 import { getLocale, getTranslations } from "next-intl/server";
 import { getModel } from "@/lib/model";
 import { hasCustomModelConfig, sanitizeModelApiConfig } from "@/lib/model-config";
@@ -200,14 +201,15 @@ export async function POST(request: Request): Promise<Response> {
       enabled: modelEnabled,
       modelConfig,
     });
-    const chunks: ReferenceChunk[] = [];
+    const mergedChunks: ReferenceChunk[] = [];
     const seen = new Set<string>();
     const genericRemoteChunks = filterGenericRemoteChunks(query, localChunks, researchedChunks);
     for (const chunk of [...localChunks, ...proactiveChunks, ...genericRemoteChunks]) {
       if (seen.has(chunk.id)) continue;
       seen.add(chunk.id);
-      chunks.push(chunk);
+      mergedChunks.push(chunk);
     }
+    const chunks = completeSplitTableSections(mergedChunks, corpus);
     const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);

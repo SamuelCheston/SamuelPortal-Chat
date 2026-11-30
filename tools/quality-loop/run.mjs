@@ -62,13 +62,14 @@ async function buildOne(item) {
   }
 
   const seen = new Set();
-  const chunks = [];
+  const mergedChunks = [];
   const filteredRemote = proactive.filterGenericRemoteChunks(query, localChunks, selectedRemote);
   for (const chunk of [...localChunks, ...proactiveChunks, ...filteredRemote]) {
     if (seen.has(chunk.id)) continue;
     seen.add(chunk.id);
-    chunks.push(chunk);
+    mergedChunks.push(chunk);
   }
+  const chunks = prompt.completeSplitTableSections(mergedChunks, corpus);
   const context = prompt.buildReferenceContext(chunks, item.question);
   const history = item.history || [];
   const historyText = history.length
