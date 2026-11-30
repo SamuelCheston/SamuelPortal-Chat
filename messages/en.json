@@ -20,7 +20,8 @@
     "mock": "Mock mode",
     "live": "Model connected",
     "custom": "Custom API",
-    "unconfigured": "Model not configured"
+    "unconfigured": "Model not configured",
+    "remoteDegraded": "Some external sources were unavailable"
   },
   "Chat": {
     "new": "New chat",

@@ -8,7 +8,7 @@ import { referenceAgentCache, type ReferenceCache } from "@/lib/reference-cache"
 import { referenceContentQuality } from "@/lib/references";
 import { comparisonSubjects } from "@/lib/remote-references";
 import { tokenize } from "@/lib/text";
-import type { ReferenceChunk } from "@/lib/types";
+import type { ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
 const AGENT_VERSION = "v2";
 const MAX_AGENT_STEPS = 5;
@@ -226,10 +226,16 @@ function selectionFromResult(result: { staticToolCalls: Array<{ toolName: string
   return result.staticToolCalls.find((call) => call.toolName === "selectReferences")?.input;
 }
 
-function cacheKey(query: string, candidates: ReferenceChunk[]): string {
+function modelCacheIdentity(config?: ModelApiConfig): string {
+  const baseUrl = config?.baseUrl || process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+  const model = config?.model || process.env.OPENAI_MODEL?.trim() || "default";
+  return `${baseUrl}#${model}`;
+}
+
+function cacheKey(query: string, candidates: ReferenceChunk[], modelConfig?: ModelApiConfig): string {
   const digest = createHash("sha256").update(JSON.stringify({
     version: AGENT_VERSION,
-    model: process.env.OPENAI_MODEL?.trim() || "default",
+    model: modelCacheIdentity(modelConfig),
     query: query.trim(),
     candidates: candidates.map(({ id }) => id),
   })).digest("hex");
@@ -259,8 +265,14 @@ function waitForSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
 
 const pendingSelections = new Map<string, Promise<string[]>>();
 
-async function runAgent(query: string, localChunks: ReferenceChunk[], candidates: ReferenceChunk[], signal: AbortSignal): Promise<ReferenceChunk[]> {
-  const model = getModel();
+async function runAgent(
+  query: string,
+  localChunks: ReferenceChunk[],
+  candidates: ReferenceChunk[],
+  signal: AbortSignal,
+  modelConfig?: ModelApiConfig,
+): Promise<ReferenceChunk[]> {
+  const model = getModel(modelConfig);
   const tools = createResearchTools(candidates);
   const agent = new ToolLoopAgent({
     model,
@@ -295,14 +307,14 @@ export async function researchRemoteReferences(
   localChunks: ReferenceChunk[],
   remoteChunks: ReferenceChunk[],
   signal: AbortSignal,
-  options: { cache?: ReferenceCache | null; enabled?: boolean } = {},
+  options: { cache?: ReferenceCache | null; enabled?: boolean; modelConfig?: ModelApiConfig } = {},
 ): Promise<ReferenceChunk[]> {
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
   const fallback = withComparisonCoverage(query, fallbackChunks(remoteChunks), remoteChunks);
   if (options.enabled === false || remoteChunks.length <= 1) return fallback;
 
   const cache = options.cache === undefined ? referenceAgentCache : options.cache;
-  const key = cacheKey(query, remoteChunks);
+  const key = cacheKey(query, remoteChunks, options.modelConfig);
   const cached = await cache?.get<unknown>(key);
   if (Array.isArray(cached) && cached.every((id): id is string => typeof id === "string")) {
     const selection: ResearchSelection = { references: cached.map((chunkId) => ({ chunkId })) };
@@ -324,7 +336,7 @@ export async function researchRemoteReferences(
 
   const pending = (async () => {
     try {
-      const selected = await runAgent(query, localChunks, remoteChunks, signal);
+      const selected = await runAgent(query, localChunks, remoteChunks, signal, options.modelConfig);
       await cache?.set(key, selected.map(({ id }) => id), CACHE_TTL_MS);
       return selected.map(({ id }) => id);
     } catch (error) {

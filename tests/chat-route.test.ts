@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   createChatResponseMock,
@@ -53,6 +53,10 @@ describe("chat API custom model relay", () => {
     retrieveReferencesMock.mockReturnValue({ chunks: [] });
     retrieveRemoteReferencesMock.mockResolvedValue([]);
     researchRemoteReferencesMock.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("sanitizes browser settings and passes them only to the response builder", async () => {
@@ -150,8 +154,61 @@ describe("chat API custom model relay", () => {
       [local],
       [remote],
       expect.any(AbortSignal),
-      { enabled: true },
+      { enabled: true, modelConfig: undefined },
     );
     expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({ chunks: [local, selected] }));
+  });
+
+  it("runs the research agent with the visitor supplied model", async () => {
+    const remote: ReferenceChunk = {
+      id: "remote-1",
+      documentId: "web-source",
+      title: "Remote documentation",
+      locator: "Details",
+      content: "Remote implementation details.",
+      tokens: ["remote", "implementation"],
+    };
+    retrieveRemoteReferencesMock.mockResolvedValue([remote]);
+    researchRemoteReferencesMock.mockResolvedValue([remote]);
+
+    const response = await POST(request({
+      messages,
+      modelConfig: { model: "visitor-model" },
+    }));
+
+    expect(response.status).toBe(200);
+    expect(researchRemoteReferencesMock).toHaveBeenCalledWith(
+      "Hello",
+      [],
+      [remote],
+      expect.any(AbortSignal),
+      {
+        enabled: true,
+        modelConfig: {
+          baseUrl: "",
+          apiKey: "",
+          model: "visitor-model",
+          temperature: null,
+          maxOutputTokens: null,
+        },
+      },
+    );
+  });
+
+  it("stays fully offline in mock mode without a visitor model", async () => {
+    vi.stubEnv("MOCK_MODEL", "true");
+
+    const response = await POST(request({ messages }));
+
+    expect(response.status).toBe(200);
+    expect(retrieveRemoteReferencesMock).not.toHaveBeenCalled();
+    expect(getModelMock).not.toHaveBeenCalled();
+    expect(researchRemoteReferencesMock).toHaveBeenCalledWith(
+      "Hello",
+      [],
+      [],
+      expect.any(AbortSignal),
+      { enabled: false, modelConfig: undefined },
+    );
   });
 });

@@ -4,6 +4,11 @@ import { createHash } from "node:crypto";
 import { Octokit } from "octokit";
 import { loadReferenceSources, referenceContentQuality } from "@/lib/references";
 import { githubReferenceCache, type ReferenceCache } from "@/lib/reference-cache";
+import {
+  logRemoteReferenceEvent,
+  recordRemoteReferenceAttempt,
+  remoteReferenceErrorMessage,
+} from "@/lib/remote-reference-status";
 import { chunkMarkdownDocuments, rankWithLlamaIndex } from "@/lib/llamaindex-retrieval";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk, ReferenceSource } from "@/lib/types";
@@ -563,8 +568,9 @@ async function searchGitHubRepositories(options: {
   fetcher: typeof fetch;
   githubToken?: string;
   cache: ReferenceCache | null;
+  onFailure?: (error: unknown) => void;
 }): Promise<ReferenceSource[]> {
-  const { queries, fresh, signal, fetcher, githubToken, cache } = options;
+  const { queries, fresh, signal, fetcher, githubToken, cache, onFailure } = options;
   const key = `github-search:v3:${fresh ? "fresh" : "stable"}:${queries.join("\n")}`;
   const existing = searchRequests.get(key);
   if (existing) return waitForSignal(existing, signal);
@@ -583,7 +589,8 @@ async function searchGitHubRepositories(options: {
         });
         successfulQueries += 1;
         return parseGitHubRepositories(data);
-      } catch {
+      } catch (error) {
+        onFailure?.(error);
         return [];
       }
     }));
@@ -648,6 +655,14 @@ async function rankRemoteChunks(query: string, chunks: ReferenceChunk[]): Promis
   return selected;
 }
 
+function sourceHostname(source: ReferenceSource): string {
+  try {
+    return new URL(source.url).hostname;
+  } catch {
+    return "invalid";
+  }
+}
+
 export async function retrieveRemoteReferences(
   query: string,
   localChunks: ReferenceChunk[],
@@ -658,6 +673,14 @@ export async function retrieveRemoteReferences(
   if (!needsRemoteReferences(query, localChunks)) return [];
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
+  let failures = 0;
+  let lastError: unknown;
+  const noteFailure = (phase: string, error: unknown, fields: Record<string, unknown> = {}) => {
+    failures += 1;
+    if (lastError === undefined) lastError = error;
+    logRemoteReferenceEvent(`${phase}_failed`, { ...fields, error: remoteReferenceErrorMessage(error) });
+  };
+
   const sources = await loadReferenceSources();
   const selected = selectReferenceSources(query, sources, localChunks).slice(0, MAX_REMOTE_SOURCES);
   const fresh = isFreshQuery(query);
@@ -666,9 +689,18 @@ export async function retrieveRemoteReferences(
   const queries = buildGitHubSearchQueries(query);
   if (queries.length > 0) {
     try {
-      discovered = await searchGitHubRepositories({ queries, fresh, signal, fetcher, githubToken, cache });
+      discovered = await searchGitHubRepositories({
+        queries,
+        fresh,
+        signal,
+        fetcher,
+        githubToken,
+        cache,
+        onFailure: (error) => noteFailure("search", error, { queryCount: queries.length }),
+      });
     } catch (error) {
       if (signal.aborted) throw error;
+      noteFailure("search", error, { queryCount: queries.length });
     }
   }
 
@@ -689,7 +721,18 @@ export async function retrieveRemoteReferences(
     if (!combined.has(source.url)) combined.set(source.url, source);
   }
   const remoteSources = [...combined.values()].slice(0, MAX_REMOTE_SOURCES);
-  if (remoteSources.length === 0) return [];
+  if (remoteSources.length === 0) {
+    recordRemoteReferenceAttempt({ chunks: 0, failures, lastError });
+    if (failures > 0) {
+      logRemoteReferenceEvent("retrieval_degraded", {
+        chunks: 0,
+        failures,
+        sources: 0,
+        discovered: discovered.length,
+      });
+    }
+    return [];
+  }
 
   const groups = await Promise.all(remoteSources.map(async (source) => {
     const key = `github-document:v3:${source.url}`;
@@ -699,6 +742,7 @@ export async function retrieveRemoteReferences(
         return await waitForSignal(existing, signal);
       } catch (error) {
         if (signal.aborted) throw error;
+        noteFailure("document", error, { host: sourceHostname(source) });
         return [];
       }
     }
@@ -739,6 +783,7 @@ export async function retrieveRemoteReferences(
       return await waitForSignal(pending, signal);
     } catch (error) {
       if (signal.aborted) throw error;
+      noteFailure("document", error, { host: sourceHostname(source) });
       return [];
     }
   }));
@@ -747,5 +792,15 @@ export async function retrieveRemoteReferences(
   for (const group of groups) {
     for (const chunk of group) if (!chunks.has(chunk.id)) chunks.set(chunk.id, chunk);
   }
-  return rankRemoteChunks(query, [...chunks.values()]);
+  const ranked = await rankRemoteChunks(query, [...chunks.values()]);
+  recordRemoteReferenceAttempt({ chunks: ranked.length, failures, lastError });
+  if (failures > 0) {
+    logRemoteReferenceEvent("retrieval_degraded", {
+      chunks: ranked.length,
+      failures,
+      sources: remoteSources.length,
+      discovered: discovered.length,
+    });
+  }
+  return ranked;
 }
