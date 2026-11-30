@@ -9,7 +9,7 @@ import { loadReferenceCorpus } from "@/lib/references";
 import { researchRemoteReferences } from "@/lib/reference-agent";
 import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { loadFixedSkill } from "@/lib/skills";
-import { filterGenericRemoteChunks, retrieveProactiveReferences } from "@/lib/proactive-retrieval";
+import { filterGenericRemoteChunks, retrieveProactiveReferences, selectLocalEvidence } from "@/lib/proactive-retrieval";
 import { contextualizeQuery, retrieveReferences } from "@/lib/retrieval";
 import type { ChatUIMessage, ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
@@ -203,13 +203,21 @@ export async function POST(request: Request): Promise<Response> {
     });
     const mergedChunks: ReferenceChunk[] = [];
     const seen = new Set<string>();
+    const localEvidence = selectLocalEvidence(query, localChunks);
     const genericRemoteChunks = filterGenericRemoteChunks(query, localChunks, researchedChunks);
-    for (const chunk of [...localChunks, ...proactiveChunks, ...genericRemoteChunks]) {
+    const remoteEvidence = [...proactiveChunks, ...genericRemoteChunks];
+    for (const chunk of [...localChunks, ...remoteEvidence]) {
       if (seen.has(chunk.id)) continue;
       seen.add(chunk.id);
       mergedChunks.push(chunk);
     }
-    const chunks = completeSplitTableSections(mergedChunks, corpus);
+    // Complete split table sections before pruning so the section is whole
+    // before any evidence is dropped.
+    const completedChunks = completeSplitTableSections(mergedChunks, corpus);
+    const remoteIds = new Set(remoteEvidence.map((chunk) => chunk.id));
+    const chunks = localChunks.length > 0 && localEvidence.length === 0
+      ? completedChunks.filter((chunk) => remoteIds.has(chunk.id))
+      : completedChunks;
     const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildProactiveQueries, filterGenericRemoteChunks, needsProactiveReferences, selectProactiveChunks } from "@/lib/proactive-retrieval";
+import { buildProactiveQueries, filterGenericRemoteChunks, needsProactiveReferences, selectLocalEvidence, selectProactiveChunks } from "@/lib/proactive-retrieval";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 
@@ -127,5 +127,84 @@ describe("generic remote trimming", () => {
     });
     const kept = filterGenericRemoteChunks("Armorial 和 BlessingSkin 有什么区别？", [armorialLocal], [own, external, noise]);
     expect(kept.map(({ id }) => id).sort()).toEqual(["armorial-readme", "blessing"]);
+  });
+
+  it("matches an external product by its individual terms instead of a prefix key", () => {
+    const redis = chunk({
+      id: "redis",
+      locator: "redis/redis README",
+      url: "https://github.com/redis/redis",
+      content: "Redis persistence.",
+    });
+    const windows = chunk({
+      id: "windows",
+      locator: "Redis for Windows",
+      url: "https://github.com/tporadowski/redis",
+      content: "Redis for Windows.",
+    });
+    const noise = chunk({
+      id: "noise",
+      locator: "Why Cascade",
+      url: "https://github.com/CoreMatch/Cascade",
+      content: "Cascade routes connections.",
+    });
+    const kept = filterGenericRemoteChunks("Redis 的 RDB 和 AOF 持久化有什么区别？", [], [redis, windows, noise]);
+    expect(kept.map(({ id }) => id).sort()).toEqual(["redis", "windows"]);
+  });
+
+  it("keeps a product repository whose name carries the product term", () => {
+    const own = chunk({
+      id: "jenkins",
+      locator: "Official Jenkins Docker image",
+      url: "https://github.com/jenkinsci/docker",
+      content: "Jenkins Docker image.",
+    });
+    const noise = chunk({
+      id: "noise",
+      locator: "Why Armorial",
+      url: "https://github.com/CoreMatch/Armorial-Core",
+      content: "Armorial identity core.",
+    });
+    const kept = filterGenericRemoteChunks("Docker 容器网络是怎么工作的？", [], [own, noise]);
+    expect(kept.map(({ id }) => id)).toEqual(["jenkins"]);
+  });
+});
+
+describe("local evidence selection", () => {
+  const noise = [
+    chunk({
+      id: "projects",
+      documentId: "projects",
+      locator: "MatchCore · Minecraft",
+      content: "Minecraft 客户端与服务器集成、玩家工作流。",
+    }),
+    chunk({
+      id: "ecosystems",
+      documentId: "ecosystems",
+      locator: "MatchCore 生态全景",
+      content: "身份服务与容器化的服务器软件。",
+    }),
+  ];
+
+  it("drops local fragments when the question is about an external product absent from local evidence", () => {
+    expect(selectLocalEvidence("Kubernetes 调度器是怎么工作的？", noise)).toEqual([]);
+    expect(selectLocalEvidence("Redis 的 RDB 和 AOF 持久化有什么区别？", noise)).toEqual([]);
+  });
+
+  it("keeps local evidence for paraphrased project questions with no external subject", () => {
+    expect(selectLocalEvidence("负责身份与授权的核心服务是什么？", noise)).toEqual(noise);
+    expect(selectLocalEvidence("皮肤上传之后是怎么保存和预览的？", noise)).toEqual(noise);
+  });
+
+  it("keeps local evidence when the question names a project that also appears in local evidence", () => {
+    const local = [
+      chunk({
+        id: "winner",
+        documentId: "project-further",
+        locator: "WinnerProxy",
+        content: "Minecraft 登录请求按账号来源把 hasJoined 与 profile 分发到 Armorial 或 Mojang。",
+      }),
+    ];
+    expect(selectLocalEvidence("Minecraft 登录请求是怎么分给 Mojang 或自建身份服务的？", local)).toEqual(local);
   });
 });

@@ -374,6 +374,14 @@ async function fetchDocsForQuestion(
   return groups.flat();
 }
 
+// Local chunks answer the question only when it is about the corpus itself.
+// A question whose subject is an external entity absent from local evidence
+// (Docker, Redis, Kubernetes, ...) can only match stray query words, so none of
+// the local chunks carry an answer.
+export function selectLocalEvidence(question: string, localChunks: ReferenceChunk[]): ReferenceChunk[] {
+  return externalEntity(question, localChunks) ? [] : localChunks;
+}
+
 export function filterGenericRemoteChunks(
   question: string,
   localChunks: ReferenceChunk[],
@@ -383,7 +391,14 @@ export function filterGenericRemoteChunks(
   const external = externalEntity(question, localChunks);
   if (projects.length === 0 && !external) return [];
   const knownRepositories = new Set(projectRepositoriesFromLocal(question, localChunks).map((repo) => repo.toLowerCase()));
-  const externalKey = external.replace(/[^a-z0-9]/g, "");
+  // An external question is matched by its individual subject terms. The full
+  // key is multi-word for comparisons (redis-rdb-aof), so requiring a repository
+  // to start with it rejected the product's own repositories.
+  const externalKeys = external
+    ? unique(external.split("-"))
+      .map((key) => key.replace(/[^a-z0-9]/g, ""))
+      .filter((key) => key.length > 3)
+    : [];
   const comparisonKeys = properTerms(latinTerms(question))
     .filter((term) => term.length > 3)
     .filter((term) => !projects.some((project) => project.toLowerCase().includes(term.toLowerCase())))
@@ -393,7 +408,7 @@ export function filterGenericRemoteChunks(
     const repository = repoFromUrl(chunk.url).toLowerCase();
     if (!repository) return false;
     const normalizedRepository = repository.replace(/[^a-z0-9]/g, "");
-    if (externalKey) return normalizedRepository.startsWith(externalKey);
+    if (external) return externalKeys.some((key) => normalizedRepository.includes(key));
     if (knownRepositories.has(repository)) return true;
     return comparisonKeys.some((key) => normalizedRepository.includes(key));
   });
