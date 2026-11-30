@@ -62,14 +62,20 @@ async function buildOne(item) {
   }
 
   const seen = new Set();
-  const mergedChunks = [];
+  const localEvidence = proactive.selectLocalEvidence(query, localChunks);
   const filteredRemote = proactive.filterGenericRemoteChunks(query, localChunks, selectedRemote);
-  for (const chunk of [...localChunks, ...proactiveChunks, ...filteredRemote]) {
+  const remoteEvidence = [...proactiveChunks, ...filteredRemote];
+  const mergedChunks = [];
+  for (const chunk of [...localChunks, ...remoteEvidence]) {
     if (seen.has(chunk.id)) continue;
     seen.add(chunk.id);
     mergedChunks.push(chunk);
   }
-  const chunks = prompt.completeSplitTableSections(mergedChunks, corpus);
+  const completedChunks = prompt.completeSplitTableSections(mergedChunks, corpus);
+  const remoteIds = new Set(remoteEvidence.map((chunk) => chunk.id));
+  const chunks = localChunks.length > 0 && localEvidence.length === 0
+    ? completedChunks.filter((chunk) => remoteIds.has(chunk.id))
+    : completedChunks;
   const context = prompt.buildReferenceContext(chunks, item.question);
   const history = item.history || [];
   const historyText = history.length
