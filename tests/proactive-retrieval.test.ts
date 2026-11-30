@@ -99,4 +99,33 @@ describe("generic remote trimming", () => {
     const kept = filterGenericRemoteChunks("Cupbearer-WebUI 的七步向导是什么？", [projectChunk], [own, other]);
     expect(kept.map(({ id }) => id)).toEqual(["own"]);
   });
+
+  it("keeps both sides of a comparison with an external project", () => {
+    const armorialLocal = chunk({
+      id: "armorial",
+      documentId: "project-further",
+      locator: "Armorial-Core（原 HRPAuth）",
+      content: "定位：身份核心。项目入口：[仓库](https://github.com/CoreMatch/Armorial-Core)。",
+    });
+    const own = chunk({
+      id: "armorial-readme",
+      locator: "Why Armorial",
+      url: "https://raw.githubusercontent.com/CoreMatch/Armorial-Core/main/README.md",
+      content: "Armorial is an identity core.",
+    });
+    const external = chunk({
+      id: "blessing",
+      locator: "BlessingSkin",
+      url: "https://raw.githubusercontent.com/bs-community/blessing-skin-server/master/README.md",
+      content: "BlessingSkin is a skin site.",
+    });
+    const noise = chunk({
+      id: "noise",
+      locator: "Tinyvisor",
+      url: "https://raw.githubusercontent.com/SamuelCheston/Tinyvisor/main/docs/ops.md",
+      content: "Tinyvisor ops.",
+    });
+    const kept = filterGenericRemoteChunks("Armorial 和 BlessingSkin 有什么区别？", [armorialLocal], [own, external, noise]);
+    expect(kept.map(({ id }) => id).sort()).toEqual(["armorial-readme", "blessing"]);
+  });
 });

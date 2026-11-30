@@ -47,7 +47,13 @@ function mentionedProjects(question: string, localChunks: ReferenceChunk[]): str
   const names = projectNames(localChunks);
   const lower = question.toLowerCase();
   const matches = names.filter((name) => lower.includes(name.toLowerCase()));
-  return matches.filter((name) => !matches.some((other) =>
+  const resolved = matches.length > 0
+    ? matches
+    : names.filter((name) => {
+      const base = name.split(/[-_]/)[0];
+      return base.length > 3 && lower.includes(base.toLowerCase());
+    });
+  return resolved.filter((name) => !resolved.some((other) =>
     other !== name && other.toLowerCase().includes(name.toLowerCase())));
 }
 
@@ -378,13 +384,18 @@ export function filterGenericRemoteChunks(
   if (projects.length === 0 && !external) return [];
   const knownRepositories = new Set(projectRepositoriesFromLocal(question, localChunks).map((repo) => repo.toLowerCase()));
   const externalKey = external.replace(/[^a-z0-9]/g, "");
+  const comparisonKeys = properTerms(latinTerms(question))
+    .filter((term) => term.length > 3)
+    .filter((term) => !projects.some((project) => project.toLowerCase().includes(term.toLowerCase())))
+    .map((term) => term.toLowerCase().replace(/[^a-z0-9]/g, ""))
+    .filter((term) => term.length > 3);
   return chunks.filter((chunk) => {
     const repository = repoFromUrl(chunk.url).toLowerCase();
     if (!repository) return false;
-    if (externalKey) {
-      return repository.replace(/[^a-z0-9]/g, "").startsWith(externalKey);
-    }
-    return knownRepositories.has(repository);
+    const normalizedRepository = repository.replace(/[^a-z0-9]/g, "");
+    if (externalKey) return normalizedRepository.startsWith(externalKey);
+    if (knownRepositories.has(repository)) return true;
+    return comparisonKeys.some((key) => normalizedRepository.includes(key));
   });
 }
 
