@@ -38,10 +38,12 @@ describe("fixed skill", () => {
     expect(skill.name).toBe("portal-fixed");
     expect(skill.instructions).toContain("多轮检索");
     expect(skill.instructions).toContain("换语言");
-    expect(skill.instructions).toContain("我这里没有这项资料");
+    expect(skill.instructions).toContain("剩下这块我这没有资料");
     expect(skill.instructions).not.toContain("不得用一句“我这里还没有公开这方面的介绍”");
     expect(skill.instructions).not.toContain("不得用一句话");
-    expect(skill.instructions).toContain("明确说“我这没有这项资料”");
+    expect(skill.instructions).toContain("先答能确认的部分");
+    expect(skill.instructions).toContain("剩下这块我这没有资料");
+    expect(skill.instructions).toContain("不要用“仓库里没有”“资料里没有”开场");
     expect(skill.instructions).toContain("外部产品/项目的问题");
     expect(skill.instructions).toContain("不要从检索结果里挑无关项目来猜");
   });
