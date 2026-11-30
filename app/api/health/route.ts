@@ -9,15 +9,36 @@ import { getRemoteReferenceHealth } from "@/lib/remote-reference-status";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+// Server-side model target, without the key itself. Deployment acceptance needs
+// to confirm which endpoint and model the process actually picked up; the key
+// is only reported as a boolean.
+function getModelTargetHealth() {
+  const baseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+  let baseUrlHost = baseUrl;
+  try {
+    baseUrlHost = new URL(baseUrl).host;
+  } catch {
+    // Keep the raw value so a malformed OPENAI_BASE_URL is visible instead of hidden.
+  }
+  return {
+    mode: process.env.MOCK_MODEL === "true" ? "mock" : process.env.OPENAI_API_KEY?.trim() ? "live" : "unconfigured",
+    model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+    baseUrlHost,
+    apiKeyConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
+  };
+}
+
 export async function GET(): Promise<Response> {
   const referenceSync = await getReferenceSyncHealth();
+  const modelTarget = getModelTargetHealth();
   try {
     const corpus = await loadReferenceCorpus();
     return Response.json(
       {
         ok: true,
         referenceCount: new Set(corpus.map((chunk) => chunk.documentId)).size,
-        modelMode: process.env.MOCK_MODEL === "true" ? "mock" : process.env.OPENAI_API_KEY?.trim() ? "live" : "unconfigured",
+        modelMode: modelTarget.mode,
+        modelTarget,
         remoteReferences: getRemoteReferenceHealth(),
         referenceSync,
         referenceAgent: getReferenceAgentHealth(),
@@ -36,7 +57,8 @@ export async function GET(): Promise<Response> {
       {
         ok: false,
         referenceCount: 0,
-        modelMode: "unconfigured",
+        modelMode: modelTarget.mode,
+        modelTarget,
         remoteReferences: getRemoteReferenceHealth(),
         referenceSync,
         referenceAgent: getReferenceAgentHealth(),

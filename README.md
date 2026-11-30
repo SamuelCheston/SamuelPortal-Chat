@@ -38,12 +38,17 @@ docs/adr/            架构决策记录
 | `OPENAI_MODEL` | 否 | 默认模型名，默认 `gpt-4o-mini`。 |
 | `GITHUB_TOKEN` | 否 | GitHub 令牌。只发送给 `api.github.com`，用于提高搜索 API 速率上限（未认证通常 60 次/小时）。 |
 | `MOCK_MODEL` | 否 | 设为 `true` 时不调用服务端模型，返回内置示例回答；远程资料抓取仍会进行。访客自带模型配置会覆盖 mock。 |
+| `NEXT_PUBLIC_SITE_URL` | 否 | 站点对外地址，用于 canonical、Open Graph 与分享卡片。未设置时为 `http://localhost:3000`；生产环境应显式配置。 |
+| `CHUNK_TRANSLATION` | 否 | 默认开启。设为 `false` 关闭访客侧片段译文缓存与预热；只影响中文问答的预翻译，不影响英文资料与回答本身。 |
+| `TRANSLATION_PREWARM_LIMIT` | 否 | 每次预热最多新增译文的片段数，默认 50，范围 1–500。 |
+| `QUERY_MODEL_TRANSLATION` | 否 | 设为 `true` 时允许用模型把问题改写成英文检索词；默认关闭，走本地词面映射。 |
+| `REFERENCE_SYNC_MAX_AGE_HOURS` | 否 | 资料同步中已成功分片的复用有效期（小时），默认 24。 |
 
 补充说明：
 
-- `.env.example` 只列变量名，不要提交真实密钥；PM2 部署时通过运行环境（systemd、shell、PM2 的 `env`）注入。
+- `.env.example` 只列变量名与用途说明，不要提交真实密钥；`next start` 会自动加载 `.env.local`，systemd 定时任务通过 `EnvironmentFile` 注入。
 - 访客可以在浏览器里保存自己的 OpenAI 兼容配置（地址、Key、模型、temperature、maxOutputTokens）。该配置存在 `localStorage`，每次提问随请求体发送，服务端不持久化。
-- 远程资料检索 Agent（`lib/reference-agent.ts`）始终使用服务端环境变量里的模型，不使用访客自带的 Key。只配了访客 Key 而没有服务端 Key 时，Agent 会失败并退回启发式选段，最终回答仍由访客的模型生成。
+- 远程资料检索 Agent（`lib/reference-agent.ts`）与最终回答使用同一套模型配置：访客在请求体里带了自定义配置时优先用访客的（`getModel(modelConfig)`），否则用服务端环境变量。两者都没有时 `/api/chat` 返回 503 `modelUnconfigured`。片段预翻译固定在服务端后台执行，只用服务端环境变量的 Key。
 - 本地资料只命中问题词面、不足以支撑回答时，研究 Agent 会被强制触发主动检索。选段本身不设固定条数，实际注入的上下文统一由 `lib/context-budget.ts` 控制：单条证据 ≤1500 token、证据总量 ≤6000 token、历史 ≤1200 token（按字符估算：中文 1.5 token/字，其余 4 字符 1 token），超出时按相关性顺序在段落边界截断，并把原条数、截后条数、丢弃字符数写入日志与 `/api/health` 的 `contextBudget`。远端单文档在组装时 ≤6000 字符。
 - 自定义模型地址必须是 `https`、公网主机，不能带账号密码、query 或 fragment；服务端会做 DNS 解析并拒绝内网/保留地址（SSRF 防护）。
 
@@ -67,13 +72,16 @@ npm test            # vitest run
 npm run build       # 生产构建
 npm start           # 启动生产构建（需先 build）
 npm run sync:references  # 从各仓库拉取 README 与元数据，生成英文资料
+npm run prewarm:translations  # 把英文片段预翻译成中文缓存，可重复跑、逐次补齐
 ```
+
+从零部署与验收（含每步预期输出、常见失败、自检清单）见 [docs/deployment-acceptance.md](docs/deployment-acceptance.md)。
 
 健康检查：
 
 ```bash
 curl http://localhost:3000/api/health
-# {"ok":true,"referenceCount":N,"modelMode":"live|mock|unconfigured","remoteReferences":{...},"referenceAgent":{...}}
+# {"ok":true,"referenceCount":N,"modelMode":"live|mock|unconfigured","modelTarget":{"model":"...","baseUrlHost":"...","apiKeyConfigured":true},"remoteReferences":{...},"referenceAgent":{...}}
 ```
 
 ## 用 PM2 部署
