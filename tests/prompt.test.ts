@@ -26,6 +26,7 @@ describe("prompt boundaries", () => {
     expect(SYSTEM_PROMPT).toContain("不输出引用编号、来源清单、依据段落或核查要求");
     expect(SYSTEM_PROMPT).toContain("资料以英文为源");
     expect(SYSTEM_PROMPT).toContain("使用访客的语言");
+    expect(SYSTEM_PROMPT).toContain("needs-translation");
     expect(SYSTEM_PROMPT).not.toContain("不是 Samuel 本人");
   });
 
@@ -52,6 +53,21 @@ describe("prompt boundaries", () => {
     expect(context).not.toContain("example.com");
     expect(context).not.toContain("2026-11-29");
     expect(context).not.toContain("[S1]");
+  });
+
+  it("marks needs-translation references so answers do not present them as English canonical sources", () => {
+    const chunk: ReferenceChunk = {
+      id: "zh",
+      documentId: "generated-silo40.readme",
+      title: "Silo40 README",
+      locator: "Silo40",
+      content: "Silo40 提供可换题材的模拟引擎。",
+      lang: "zh",
+      status: "needs-translation",
+      tokens: [],
+    };
+    const context = buildReferenceContext([chunk], "Silo40 是什么？");
+    expect(context).toContain("[needs-translation] Silo40 README");
   });
 });
 

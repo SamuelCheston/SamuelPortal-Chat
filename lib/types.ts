@@ -27,5 +27,7 @@ export type ReferenceChunk = {
   locator: string;
   content: string;
   keywords?: string;
+  lang?: string;
+  status?: string;
   tokens: string[];
 };
