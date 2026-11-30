@@ -250,6 +250,34 @@ describe("lowercase external entities", () => {
     expect(selectLocalEvidence("你有没有开发 iOS 或 Android 原生 App？", desktop)).toEqual(desktop);
   });
 
+  it("keeps a multi-word external product separate from unrelated local words", () => {
+    const local = [
+      chunk({
+        id: "cascade",
+        documentId: "cascade",
+        locator: "Cascade contract",
+        content: "The open trust mode needs no client certificates.",
+      }),
+      chunk({
+        id: "cupbearer",
+        documentId: "cupbearer",
+        locator: "Cupbearer-WebUI deployment console",
+        content: "Deployment console for supervisors.",
+      }),
+    ];
+    const question = "Open WebUI 的系统提示为什么重？";
+    expect(needsProactiveReferences(question, local)).toBe(true);
+    expect(selectLocalEvidence(question, local)).toEqual([]);
+  });
+
+  it("keeps only the matching repository for a multi-word external product", () => {
+    const open = chunk({ id: "open", locator: "open-webui README", url: "https://github.com/open-webui/open-webui", content: "Open WebUI docs" });
+    const cupbearer = chunk({ id: "cupbearer", locator: "Cupbearer-WebUI README", url: "https://github.com/CoreMatch/Cupbearer-WebUI", content: "Deployment console" });
+    const otherWebui = chunk({ id: "webui", locator: "webui-dev README", url: "https://github.com/webui-dev/webui", content: "WebUI library" });
+    const kept = filterGenericRemoteChunks("Open WebUI 的系统提示为什么重？", [], [open, cupbearer, otherWebui]);
+    expect(kept.map(({ id }) => id)).toEqual(["open"]);
+  });
+
   it("matches remote repositories for lower-case entities, including the k8s alias", () => {
     const kubernetes = chunk({
       id: "kubernetes",
