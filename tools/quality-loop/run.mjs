@@ -33,6 +33,7 @@ const skills = await server.ssrLoadModule("/lib/skills.ts");
 const remote = await server.ssrLoadModule("/lib/remote-references.ts");
 const agent = await server.ssrLoadModule("/lib/reference-agent.ts");
 const proactive = await server.ssrLoadModule("/lib/proactive-retrieval.ts");
+const budget = await server.ssrLoadModule("/lib/context-budget.ts");
 
 const questions = JSON.parse(await readFile(path.join(root, "tools/quality-loop/questions.json"), "utf8"));
 const corpus = await references.loadReferenceCorpus();
@@ -73,13 +74,19 @@ async function buildOne(item) {
   }
   const completedChunks = prompt.completeSplitTableSections(mergedChunks, corpus);
   const remoteIds = new Set(remoteEvidence.map((chunk) => chunk.id));
-  const chunks = localChunks.length > 0 && localEvidence.length === 0
+  const evidenceChunks = localChunks.length > 0 && localEvidence.length === 0
     ? completedChunks.filter((chunk) => remoteIds.has(chunk.id))
     : completedChunks;
+  // Budget is applied last: section completion may add missing fragments.
+  const { chunks, stats: evidenceBudget } = budget.budgetReferenceChunks(evidenceChunks);
   const context = prompt.buildReferenceContext(chunks, item.question);
-  const history = item.history || [];
-  const historyText = history.length
-    ? history.map((message) => `[${message.role}] ${message.text}`).join("\n\n")
+  const history = (item.history || []).map((message) => ({
+    role: message.role,
+    parts: [{ type: "text", text: message.text }],
+  }));
+  const trimmedHistory = budget.trimHistoryMessages(history);
+  const historyText = trimmedHistory.length
+    ? trimmedHistory.map((message) => `[${message.role}] ${message.parts[0].text}`).join("\n\n")
     : "(none)";
   const full = [
     "===== SYSTEM =====",
@@ -120,11 +127,12 @@ async function buildOne(item) {
     systemChars: system.length,
     systemTokens: count(system),
     historyChars: historyText.length,
-    historyTokens: history.length ? historyText.split("\n\n").reduce((sum, text) => sum + count(text) + 4, 0) : 0,
+    historyTokens: trimmedHistory.length ? historyText.split("\n\n").reduce((sum, text) => sum + count(text) + 4, 0) : 0,
     contextChars: context.length,
     contextTokens: count(context),
     totalChars: full.length,
     totalTokens: count(full) + 8,
+    evidenceBudget,
     localCount: localChunks.length,
     proactiveCount: proactiveChunks.length,
     remoteCandidateCount: remoteChunks.length,

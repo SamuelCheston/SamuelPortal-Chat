@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getModel } from "@/lib/model";
 import { recordReferenceAgentUsage, type ReferenceAgentRelevance } from "@/lib/reference-agent-status";
 import { referenceAgentCache, type ReferenceCache } from "@/lib/reference-cache";
+import { CONTEXT_BUDGET, estimateTokens, truncateToTokenBudget } from "@/lib/context-budget";
 import { referenceContentQuality } from "@/lib/references";
 import { comparisonSubjects, needsRemoteReferences, retrieveRemoteReferences } from "@/lib/remote-references";
 import { tokenize } from "@/lib/text";
@@ -17,8 +18,6 @@ const MAX_TOOL_CALLS = 8;
 const MAX_SEARCH_RESULTS = 8;
 const MAX_SEARCH_PREVIEW_CHARS = 600;
 const MAX_READ_CHARS = 4_000;
-const DEFAULT_CONTEXT_CHAR_BUDGET = 200_000;
-const MIN_CONTEXT_CHAR_BUDGET = 4_000;
 const MAX_OUTPUT_TOKENS = 800;
 const AGENT_TIMEOUT_MS = 20_000;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
@@ -58,15 +57,10 @@ export type LocalRelevance = {
   meaningfulTokens: number;
 };
 
-// The budget is a context-window safety ceiling, not an evidence selection cap.
-// Configure it to the research model's usable context when it differs from the default.
-function contextCharBudget(): number {
-  const configured = Number.parseInt(process.env.REFERENCE_AGENT_CONTEXT_CHARS?.trim() || "", 10);
-  return Number.isFinite(configured) && configured >= MIN_CONTEXT_CHAR_BUDGET
-    ? configured
-    : DEFAULT_CONTEXT_CHAR_BUDGET;
-}
-
+// The evidence budget lives in lib/context-budget.ts and is shared by every
+// context assembly path. It is a per-item plus total cap, not a selection cap:
+// the agent may still nominate any number of chunks, but the injected evidence
+// stays inside the budget.
 export function assessLocalRelevance(query: string, localChunks: ReferenceChunk[]): LocalRelevance {
   if (localChunks.length === 0) {
     return { level: "none", coverage: 0, answerBearingChunks: 0, meaningfulTokens: 0 };
@@ -127,8 +121,6 @@ export function selectReferenceChunks(candidates: ReferenceChunk[], value: unkno
   const byId = new Map(candidates.map((chunk) => [chunk.id, chunk]));
   const selected: ReferenceChunk[] = [];
   const seen = new Set<string>();
-  const budget = contextCharBudget();
-  let totalChars = 0;
 
   for (const reference of parsed.data.references) {
     if (seen.has(reference.chunkId)) continue;
@@ -136,19 +128,18 @@ export function selectReferenceChunks(candidates: ReferenceChunk[], value: unkno
     if (!chunk) continue;
     const content = chunk.content.trim();
     if (!content) continue;
-    const remaining = budget - totalChars;
-    if (remaining <= 0) break;
     seen.add(reference.chunkId);
-    if (content.length > remaining) {
-      selected.push({ ...chunk, content: content.slice(0, remaining) });
-      totalChars += remaining;
-      break;
-    }
     selected.push({ ...chunk, content });
-    totalChars += content.length;
   }
 
-  return selected;
+  // Keep every selected chunk here: the total evidence budget is applied once,
+  // at final assembly, so truncating earlier would drop tail sections (for
+  // example later roadmap milestones) before the merge has a chance to keep
+  // them. Only the per-item ceiling is enforced now.
+  return selected.map((chunk) => {
+    const limited = truncateToTokenBudget(chunk.content, CONTEXT_BUDGET.evidenceItemTokens);
+    return limited.truncated ? { ...chunk, content: limited.text } : chunk;
+  });
 }
 
 function searchCandidates(query: string, candidates: ReferenceChunk[], limit: number): ReferenceChunk[] {
@@ -337,7 +328,8 @@ function finalizeSelection(
 ): ReferenceChunk[] {
   const candidateChars = candidates.reduce((total, chunk) => total + chunk.content.length, 0);
   const selectedChars = chunks.reduce((total, chunk) => total + chunk.content.length, 0);
-  const budget = contextCharBudget();
+  const selectedTokens = chunks.reduce((total, chunk) => total + estimateTokens(chunk.content), 0);
+  const budget = CONTEXT_BUDGET.evidenceTotalTokens;
   const usage = {
     candidates: candidates.length,
     candidateChars,
@@ -346,13 +338,13 @@ function finalizeSelection(
     localRelevance: relevance.level,
     forcedRetrieval: flags.forcedRetrieval,
     modelInvoked: flags.modelInvoked,
-    truncated: candidateChars > selectedChars && selectedChars >= budget,
+    truncated: candidateChars > selectedChars && selectedTokens >= budget,
   };
   recordReferenceAgentUsage(usage);
   console.info("[reference-agent]", JSON.stringify({
     event: "research_complete",
     ...usage,
-    contextCharBudget: budget,
+    contextTokenBudget: budget,
   }));
   return chunks;
 }

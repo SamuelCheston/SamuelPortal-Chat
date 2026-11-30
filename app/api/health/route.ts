@@ -1,4 +1,5 @@
 import { getChunkTranslationCacheHealth, getTranslationPrewarmStats } from "@/lib/chunk-translation-cache";
+import { getContextBudgetHealth } from "@/lib/context-budget";
 import { getQueryRoutingHealth } from "@/lib/query-routing-status";
 import { getReferenceAgentHealth } from "@/lib/reference-agent-status";
 import { getReferenceLanguageStatus, loadReferenceCorpus } from "@/lib/references";
@@ -20,6 +21,7 @@ export async function GET(): Promise<Response> {
         remoteReferences: getRemoteReferenceHealth(),
         referenceSync,
         referenceAgent: getReferenceAgentHealth(),
+        contextBudget: getContextBudgetHealth(),
         referenceLanguage: getReferenceLanguageStatus(),
         queryRouting: getQueryRoutingHealth(),
         translationCache: {
@@ -38,6 +40,7 @@ export async function GET(): Promise<Response> {
         remoteReferences: getRemoteReferenceHealth(),
         referenceSync,
         referenceAgent: getReferenceAgentHealth(),
+        contextBudget: getContextBudgetHealth(),
         referenceLanguage: getReferenceLanguageStatus(),
         queryRouting: getQueryRoutingHealth(),
         translationCache: {

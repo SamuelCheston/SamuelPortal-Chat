@@ -18,6 +18,7 @@ const {
   researchRemoteReferencesMock: vi.fn(),
 }));
 
+vi.mock("server-only", () => ({}));
 vi.mock("next-intl/server", () => ({
   getLocale: async () => "en",
   getTranslations: async () => (key: string) => key,

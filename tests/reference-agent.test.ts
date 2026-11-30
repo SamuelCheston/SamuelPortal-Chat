@@ -81,26 +81,25 @@ describe("reference selection validation", () => {
     expect(selectReferenceChunks(candidates, { references: "invalid" })).toEqual([]);
   });
 
-  it("keeps every selected chunk instead of stopping at eight chunks or twelve thousand characters", () => {
+  it("caps each selected chunk at 1500 tokens but defers the total to assembly", () => {
     const candidates = Array.from({ length: 12 }, (_, index) => chunk(`remote-${index}`, String.fromCharCode(97 + index).repeat(7_000)));
     const selected = selectReferenceChunks(candidates, {
       references: candidates.map(({ id }) => ({ chunkId: id })),
     });
     expect(selected.map(({ id }) => id)).toEqual(candidates.map(({ id }) => id));
-    expect(selected.every(({ content }) => content.length === 7_000)).toBe(true);
-    expect(selected.reduce((total, { content }) => total + content.length, 0)).toBe(84_000);
+    expect(selected.every(({ content }) => content.length === 6_000)).toBe(true);
   });
 
-  it("truncates only at the configured context budget, in relevance order", () => {
-    vi.stubEnv("REFERENCE_AGENT_CONTEXT_CHARS", "10000");
-    const candidates = Array.from({ length: 3 }, (_, index) => chunk(`remote-${index}`, `${index}`.repeat(6_000)));
+  it("cuts oversized chunks at paragraph boundaries instead of mid-sentence", () => {
+    const paragraph = "x".repeat(1_000);
+    const candidates = [chunk("remote-0", Array.from({ length: 10 }, () => paragraph).join("\n\n"))];
     const selected = selectReferenceChunks(candidates, {
-      references: candidates.map(({ id }) => ({ chunkId: id })),
+      references: [{ chunkId: "remote-0" }],
     });
-    expect(selected.map(({ id }) => id)).toEqual(["remote-0", "remote-1"]);
-    expect(selected[0]?.content.length).toBe(6_000);
-    expect(selected[1]?.content.length).toBe(4_000);
-    expect(selected.reduce((total, { content }) => total + content.length, 0)).toBe(10_000);
+    expect(selected).toHaveLength(1);
+    const content = selected[0]?.content || "";
+    expect(content.length).toBeLessThanOrEqual(6_000);
+    expect(content.split("\n\n").every((part) => part.length === 1_000)).toBe(true);
   });
 });
 

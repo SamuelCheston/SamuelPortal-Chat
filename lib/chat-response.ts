@@ -3,6 +3,7 @@ import { createTranslator, type Locale } from "next-intl";
 import { getModel, isMockModelEnabled } from "@/lib/model";
 import { generationParameters, hasCustomModelConfig } from "@/lib/model-config";
 import { buildReferenceContext, buildSystemPrompt } from "@/lib/prompt";
+import { trimHistoryMessages } from "@/lib/context-budget";
 import type { FixedSkill } from "@/lib/skill";
 import type { ChatUIMessage, ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
@@ -52,7 +53,7 @@ export async function createChatResponse({
   const generationFailed = tServer("generationFailed");
   const mock = isMockModelEnabled() && !hasCustomModelConfig(modelConfig);
   const model = mock ? undefined : getModel(modelConfig);
-  const history = messages.slice(0, -1);
+  const history = trimHistoryMessages(messages.slice(0, -1));
   const modelMessages = mock ? [] : await convertToModelMessages(history);
   const result = model
     ? streamText({
