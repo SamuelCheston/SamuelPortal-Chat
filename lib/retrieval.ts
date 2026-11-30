@@ -2,9 +2,14 @@ import type { ReferenceChunk } from "@/lib/types";
 import { tokenize } from "@/lib/text";
 
 const MIN_SCORE = 0.2;
-const MAX_RESULTS = 6;
-const MAX_ROUTED_RESULTS = 12;
 const RELATIVE_SCORE_RATIO = 0.2;
+const MIN_QUERY_COVERAGE = 0.3;
+const MAX_RESULTS = 4;
+const MAX_TIMELINE_RESULTS = 2;
+const MAX_SINGLE_PROJECT_RESULTS = 3;
+const MAX_ECOSYSTEM_SUPPLEMENTS = 1;
+const MAX_PORTFOLIO_RESULTS = 4;
+const STRUCTURAL_LOCATORS = new Set(["完整项目清单", "项目文档入口"]);
 
 type EcosystemRoute = {
   pattern: RegExp;
@@ -75,7 +80,24 @@ export function contextualizeQuery(question: string, previousQuestion = ""): str
 }
 
 function isPortfolioQuery(query: string): boolean {
-  return /(有哪些|有什么).{0,8}(作品|项目)|(作品|项目).{0,4}(有哪些|哪些)|作品集|项目列表|(?:全部|所有|完整).{0,4}(作品|项目)|列出.{0,12}(作品|项目)|portfolio|what (?:are your projects|projects do you have|work do you do)|which projects do you have|tell me about your work/i.test(query);
+  return /(有哪些|有什么).{0,8}(作品|项目)|(作品|项目).{0,4}(有哪些|哪些)|作品集|项目列表|(?:全部|所有|完整).{0,4}(作品|项目)|列出.{0,12}(作品|项目)|portfolio|what (?:are your projects|projects do you have|work do you do)|which projects do you have|tell me about your work/i.test(query) ||
+    /个人门户|这个门户|本门户|本站|这个网站|公开分享|做过(什么|哪些)|哪些主题|主题和内容|this (?:personal )?portal|this site|what topics|topics and projects|worth exploring|what have you (?:built|made|done)/i.test(query);
+}
+
+function isSiteInfoQuery(query: string): boolean {
+  return /隐私|对话(历史|记录|数据)|聊天(历史|记录)|历史(保存|存储|记录)|保存在哪|存在哪|清空对话|导出对话|api ?密钥|密钥.{0,6}(保存|存储)|浏览器(历史|存储|本地)|privacy|conversation (?:history|data)|browser (?:history|storage)|api key/i.test(query);
+}
+
+function isNavigationQuery(query: string): boolean {
+  return /文档入口|资料入口|文档导航|资料导航|仓库地址|从哪里(看|找|进入)|哪里可以看|docs? (?:index|entry)|where (?:can i|do i) find|repositories/i.test(query);
+}
+
+function isStructuralChunk(chunk: ReferenceChunk): boolean {
+  return chunk.documentId === "projects" && STRUCTURAL_LOCATORS.has(chunk.locator);
+}
+
+function isSiteInfoChunk(chunk: ReferenceChunk): boolean {
+  return chunk.documentId === "welcome";
 }
 
 function ecosystemRoute(query: string): EcosystemRoute | undefined {
@@ -98,6 +120,13 @@ function projectDetails(query: string, corpus: ReferenceChunk[]): ReferenceChunk
       return new RegExp(`(^|[^a-z0-9])${projectName}([^a-z0-9]|$)`, "i").test(query);
     });
   });
+}
+
+function queryCoverage(query: string, chunk: ReferenceChunk): number {
+  const queryTokens = [...new Set(tokenize(query))];
+  if (queryTokens.length === 0) return 0;
+  const matched = queryTokens.filter((token) => chunk.tokens.includes(token)).length;
+  return matched / queryTokens.length;
 }
 
 function rankChunks(query: string, corpus: ReferenceChunk[]): ReferenceChunk[] {
@@ -136,9 +165,22 @@ function rankChunks(query: string, corpus: ReferenceChunk[]): ReferenceChunk[] {
 export function retrieveReferences(query: string, corpus: ReferenceChunk[]): RetrievalResult {
   if (corpus.length === 0) return { chunks: [] };
 
-  const portfolio = isPortfolioQuery(query);
-  const route = ecosystemRoute(query);
-  const timeline = historySections(query);
+  // Directory-style structural blocks are navigation only. They are kept out
+  // of the ranking pool and added back solely when the question asks for them.
+  const answerCorpus = corpus.filter((chunk) => !isStructuralChunk(chunk) && !isSiteInfoChunk(chunk));
+
+  const siteInfo = isSiteInfoQuery(query);
+  const timeline = siteInfo ? [] : historySections(query);
+  const details = projectDetails(query, corpus);
+  const conceptQuery = /生态|组合|配合|怎么|如何|哪些|哪个|make up|fit together|work with/i.test(query);
+  const timelineIntent = timeline.length > 0;
+  const singleProject = !siteInfo && !timelineIntent && details.length === 1 && !conceptQuery;
+  const route = !siteInfo && !timelineIntent && !singleProject ? ecosystemRoute(query) : undefined;
+  const portfolio = !siteInfo && !timelineIntent && !singleProject && !route && details.length === 0 && isPortfolioQuery(query);
+  const detailsIntent = !siteInfo && !timelineIntent && !singleProject && !route && !portfolio && details.length > 0;
+  const navigation = !siteInfo && !timelineIntent && !singleProject && !route && !portfolio && !detailsIntent && isNavigationQuery(query);
+  const listRequested = portfolio && /全部|完整|所有|清单|列出|\bevery\b|\ball\b|full list/i.test(query);
+
   const expandedQuery = [
     query,
     route?.section,
@@ -157,18 +199,41 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
     (chunk) => chunk.documentId === documentId && chunk.locator === locator,
   );
 
-  if (portfolio) add(fromDocument("projects", "作品总览"));
-  if (portfolio && /全部|完整|所有|\bevery\b|\ball\b/i.test(query)) add(fromDocument("projects", "完整项目清单"));
-  for (const section of timeline) add(fromDocument("history", section));
-  const details = projectDetails(query, corpus);
-  const conceptQuery = /生态|组合|配合|怎么|如何|哪些|哪个|make up|fit together|work with/i.test(query);
-  if (!portfolio && timeline.length === 0 && details.length === 1 && !conceptQuery) add(details[0]);
-  if (route) add(fromDocument("ecosystems", route.section));
-  for (const project of route?.required || []) add(fromDocument("project-further", project));
-  if (!route && !portfolio) for (const chunk of details) add(chunk);
+  let limit = MAX_RESULTS;
+  if (siteInfo) {
+    add(fromDocument("welcome", "隐私与对话历史") || corpus.find(isSiteInfoChunk));
+    limit = 1;
+  } else if (timelineIntent) {
+    for (const section of timeline) add(fromDocument("history", section));
+    limit = MAX_TIMELINE_RESULTS;
+  } else if (singleProject) {
+    add(details[0]);
+    limit = MAX_SINGLE_PROJECT_RESULTS;
+  } else if (detailsIntent) {
+    for (const chunk of details) add(chunk);
+    limit = MAX_SINGLE_PROJECT_RESULTS;
+  } else if (route) {
+    add(fromDocument("ecosystems", route.section));
+    for (const project of route.required || []) add(fromDocument("project-further", project));
+    limit = (route.required?.length || 0) + 1 + MAX_ECOSYSTEM_SUPPLEMENTS;
+  } else if (portfolio) {
+    add(fromDocument("projects", "作品总览"));
+    add(fromDocument("projects", "Samuel 的项目目录"));
+    add(fromDocument("ecosystems", "MatchCore 生态全景"));
+    if (listRequested) add(fromDocument("projects", "完整项目清单"));
+    limit = listRequested ? MAX_PORTFOLIO_RESULTS : MAX_PORTFOLIO_RESULTS - 1;
+  } else if (navigation) {
+    add(fromDocument("projects", "项目文档入口"));
+    limit = 1;
+  }
 
-  const limit = route ? MAX_ROUTED_RESULTS : portfolio ? 8 : MAX_RESULTS;
-  for (const chunk of rankChunks(expandedQuery, corpus)) {
+  const ranked = rankChunks(expandedQuery, answerCorpus);
+  const defaultIntent = !siteInfo && !timelineIntent && !singleProject && !detailsIntent && !route && !portfolio && !navigation;
+  if (defaultIntent && ranked.length > 0 && queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE) {
+    return { chunks: [] };
+  }
+
+  for (const chunk of ranked) {
     if (selected.length >= limit) break;
     add(chunk);
   }
