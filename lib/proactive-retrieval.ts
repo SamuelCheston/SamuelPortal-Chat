@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createReferenceChunks, loadReferenceSources, referenceContentQuality } from "@/lib/references";
+import { createReferenceChunks, referenceContentQuality } from "@/lib/references";
 import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
@@ -46,7 +46,9 @@ function projectNames(localChunks: ReferenceChunk[]): string[] {
 function mentionedProjects(question: string, localChunks: ReferenceChunk[]): string[] {
   const names = projectNames(localChunks);
   const lower = question.toLowerCase();
-  return names.filter((name) => lower.includes(name.toLowerCase()));
+  const matches = names.filter((name) => lower.includes(name.toLowerCase()));
+  return matches.filter((name) => !matches.some((other) =>
+    other !== name && other.toLowerCase().includes(name.toLowerCase())));
 }
 
 function topicHints(question: string): string {
@@ -133,10 +135,20 @@ export function selectProactiveChunks(
   question: string,
   localChunks: ReferenceChunk[],
   candidates: ReferenceChunk[],
+  knownRepositories: Set<string> = new Set(),
 ): ReferenceChunk[] {
   const projects = mentionedProjects(question, localChunks).map((name) => name.toLowerCase());
   const external = externalEntity(question, localChunks);
   const externalKey = external.replace(/[^a-z0-9]/g, "");
+  const externalRepositories = new Set(
+    candidates
+      .map((chunk) => repoFromUrl(chunk.url))
+      .filter((repo) => {
+        if (!repo || !externalKey) return false;
+        return repo.toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(externalKey);
+      })
+      .map((repo) => repo.toLowerCase()),
+  );
   const evidenceTerms = topicTerms(question);
   const queryTokens = unique(tokenize(question))
     .filter((token) => token.length > 1 && !SCORE_STOP_WORDS.has(token));
@@ -145,14 +157,20 @@ export function selectProactiveChunks(
   const uniqueCandidates = [...new Map(candidates.map((chunk) => [chunk.id, chunk])).values()];
   const scored = uniqueCandidates.map((chunk, index) => {
     const identity = `${chunk.url || ""} ${chunk.title} ${chunk.locator}`.toLowerCase();
-    const identityKey = identity.replace(/[^a-z0-9]/g, "");
+    const candidateRepo = repoFromUrl(chunk.url).toLowerCase();
     const contentKey = Boolean(externalKey) && chunk.content.toLowerCase().replace(/[^a-z0-9]/g, "").includes(externalKey);
-    const externalMatch = !externalKey || identityKey.includes(externalKey) || contentKey;
+    const translatedReadme = /\/readme\.[a-z]{2,3}\.md$/i.test(chunk.url || "");
+    const externalMatch = !externalKey || (!translatedReadme && (externalRepositories.has(candidateRepo) || (!candidateRepo && contentKey)));
     const matched = queryTokens.filter((token) => chunk.tokens.includes(token)).length;
     const coverage = matched / queryTokens.length;
     const topicMatches = evidenceTerms.filter((term) => chunk.tokens.includes(term)).length;
-    const projectMatch = projects.some((project) => identity.includes(project));
-    const sourceMatch = projects.length === 0 || projectMatch || !chunk.url;
+    const projectMatch = projects.some((project) => identity.includes(project))
+      && (knownRepositories.size === 0 || knownRepositories.has(candidateRepo) || !candidateRepo);
+    const sourceMatch = projects.length === 0
+      || !candidateRepo
+      || knownRepositories.size === 0
+      || knownRepositories.has(candidateRepo);
+    const storyBonus = /结局|ending/i.test(question) && /story|good-endings|ending-system/i.test(identity) ? 1 : 0;
     return {
       chunk,
       index,
@@ -160,7 +178,7 @@ export function selectProactiveChunks(
       projectMatch,
       sourceMatch,
       externalMatch,
-      score: coverage + (projectMatch ? 0.75 : 0) + Math.min(1, topicMatches * 0.15),
+      score: coverage + (projectMatch ? 0.75 : 0) + Math.min(1, topicMatches * 0.15) + storyBonus,
     };
   }).filter(({ coverage, projectMatch, sourceMatch, externalMatch }) =>
     sourceMatch && externalMatch && (projectMatch || coverage >= MIN_SCORE));
@@ -170,12 +188,15 @@ export function selectProactiveChunks(
   const selected: ReferenceChunk[] = [];
   const perDocument = new Map<string, number>();
   const perRepository = new Map<string, number>();
+  const roadmapQuestion = /roadmap|里程碑|阶段|m[0-7]/i.test(question);
+  const maxPerDocument = roadmapQuestion ? 8 : MAX_CHUNKS_PER_DOCUMENT;
+  const maxPerRepository = roadmapQuestion ? 8 : MAX_CHUNKS_PER_REPOSITORY;
   for (const { chunk } of scored) {
     if (selected.length >= MAX_SELECTED_CHUNKS) break;
     const documentCount = perDocument.get(chunk.documentId) || 0;
-    if (documentCount >= MAX_CHUNKS_PER_DOCUMENT) continue;
+    if (documentCount >= maxPerDocument) continue;
     const repositoryCount = perRepository.get(repositoryKey(chunk)) || 0;
-    if (repositoryCount >= MAX_CHUNKS_PER_REPOSITORY) continue;
+    if (repositoryCount >= maxPerRepository) continue;
     perDocument.set(chunk.documentId, documentCount + 1);
     perRepository.set(repositoryKey(chunk), repositoryCount + 1);
     selected.push(chunk);
@@ -186,13 +207,6 @@ export function selectProactiveChunks(
 const DOCUMENT_PATH = /\.(?:md|mdx|txt)$/i;
 const MAX_DOC_FILES = 12;
 const MAX_DOC_BYTES = 40_000;
-
-let sourceListPromise: ReturnType<typeof loadReferenceSources> | null = null;
-
-function allReferenceSources() {
-  sourceListPromise ||= loadReferenceSources();
-  return sourceListPromise;
-}
 
 function repoFromUrl(value: string | undefined): string {
   if (!value) return "";
@@ -209,22 +223,29 @@ function repoFromUrl(value: string | undefined): string {
   }
 }
 
+function projectRepositoriesFromLocal(question: string, localChunks: ReferenceChunk[]): string[] {
+  const repositories: string[] = [];
+  for (const project of mentionedProjects(question, localChunks)) {
+    const chunk = localChunks.find((item) => item.locator.startsWith(project));
+    if (!chunk) continue;
+    const urls = chunk.content.match(/https:\/\/github\.com\/[^\s)>]+/g) || [];
+    for (const url of urls) {
+      const repository = repoFromUrl(url);
+      if (repository) {
+        repositories.push(repository);
+        break;
+      }
+    }
+  }
+  return unique(repositories);
+}
+
 async function repositoriesForQuestion(
   question: string,
   localChunks: ReferenceChunk[],
   candidates: ReferenceChunk[],
 ): Promise<string[]> {
-  const repositories: string[] = [];
-  const projects = mentionedProjects(question, localChunks);
-  if (projects.length > 0) {
-    const sources = await allReferenceSources();
-    for (const project of projects) {
-      const source = sources.find((item) =>
-        `${item.title} ${item.context}`.includes(project) && repoFromUrl(item.url));
-      if (source) repositories.push(repoFromUrl(source.url));
-    }
-  }
-
+  const repositories = projectRepositoriesFromLocal(question, localChunks);
   const external = externalEntity(question, localChunks);
   if (external) {
     const key = external.replace(/[^a-z0-9]/g, "");
@@ -236,6 +257,10 @@ async function repositoriesForQuestion(
   }
 
   return unique(repositories.filter(Boolean)).slice(0, 2);
+}
+
+function knownRepositoriesForProjects(question: string, localChunks: ReferenceChunk[]): Set<string> {
+  return new Set(projectRepositoriesFromLocal(question, localChunks).map((repository) => repository.toLowerCase()));
 }
 
 function documentPathPatterns(question: string): RegExp[] {
@@ -356,5 +381,6 @@ export async function retrieveProactiveReferences(
   }));
   const candidates = groups.flat();
   const docs = await fetchDocsForQuestion(question, localChunks, candidates, signal);
-  return selectProactiveChunks(question, localChunks, [...candidates, ...docs]);
+  const knownRepositories = knownRepositoriesForProjects(question, localChunks);
+  return selectProactiveChunks(question, localChunks, [...candidates, ...docs], knownRepositories);
 }
