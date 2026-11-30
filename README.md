@@ -141,7 +141,7 @@ tags: 项目, 作品集, MatchCore
 - 英文正文标 `lang: en`、`status: canonical`；中文正文也收下，标 `lang: zh`、`status: needs-translation`，不丢弃；
 - 待翻译分片登记在 `generated/_translation-queue.md`，回答层可以引用，但必须按访客语言转述，不得当作英文正本；队列为空时该文件显示 `Pending shards: 0`，正文为 `None pending. Every Chinese shard has an English canonical.`，表示每个中文分片都已有英文正本，别再以“本轮未同步”解释一个非零队列；
 - 译文落成同目录的 `<project>.<topic>.en.md`，标 `lang: en`、`status: canonical`；同步状态把该主题记为 canonical（`file` 指向 `.en.md`），中文分片保留原文、frontmatter 改为 `status: superseded` 并记录 `canonical:`（它是译文依据，不删除）；
-- 检索层只取 canonical：同一主题同时存在 `.en.md` 与 `.md` 时优先英文分片，中文分片不再进入语料；缺译文时回落中文分片并保持 `needs-translation`；
+- 检索层只取 canonical：同一主题同时存在 `.en.md` 与 `.md` 时优先英文分片，中文分片不再进入语料；根目录资料同样适用该规则，缺译文时回落中文分片并保持 `needs-translation`，回落记录写入 `/api/health` 的 `referenceLanguage` 并打一条日志；
 - 已有译文的主题不再重复拉取，避免覆盖人工正本；
 - 有内容才生成；没有对应文件记为 `missing`，不用同类项目推测技术栈；
 - 正文清洗掉徽章、贡献指南、License / 致谢等段落；
@@ -150,7 +150,7 @@ tags: 项目, 作品集, MatchCore
 - 默认 24 小时内已成功的分片不重复拉取（可用 `--force` 或 `REFERENCE_SYNC_FORCE=1` 强制刷新，`REFERENCE_SYNC_MAX_AGE_HOURS` 调整有效期）；
 - 状态写入 `generated/.sync-state.json`，其中 `lastSuccessAt` 是最近一次写出分片的时间，`lastFullSuccessAt` 是全部仓库无失败时最近一次成功的时间，`translationQueue` 登记待翻译分片。
 
-生成物只写 `generated/`，不会改写根目录的人工英文正本 `portal.en.md`、`projects.en.md`、`ecosystems.en.md`、`history.en.md`；人工正本负责定位与叙事，生成物负责仓库事实，两者不互相覆盖、不重复生成。`_translation-queue.md` 是运维索引，检索语料会跳过以 `_` 开头的文件。
+生成物只写 `generated/`，不会改写根目录的人工英文正本 `portal.en.md`、`projects.en.md`、`ecosystems.en.md`、`history.en.md`、`project-further.en.md`、`welcome.en.md`；人工正本负责定位与叙事，生成物负责仓库事实，两者不互相覆盖、不重复生成。`_translation-queue.md` 是运维索引，检索语料会跳过以 `_` 开头的文件。
 
 `generated/.gitignore` 只放行 `*.en.md`，其余生成物仍默认不提交：译文是人工维护的英文正本，不属于可随时重生成的同步产物；若把整个 `generated/` 一律忽略，这些正本会在下次清理生成物时被误删。
 

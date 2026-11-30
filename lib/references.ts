@@ -7,6 +7,7 @@ import { tokenize } from "@/lib/text";
 
 const REFERENCE_DIR = path.join(process.cwd(), "content", "references");
 const GENERATED_DIR = path.join(REFERENCE_DIR, "generated");
+const ENGLISH_SUFFIX = ".en.md";
 const MAX_FILES = 50;
 const MAX_FILE_BYTES = 512_000;
 const MAX_CHUNK_CHARS = 1_200;
@@ -227,19 +228,74 @@ async function markdownFiles(directory: string): Promise<string[]> {
   }
 }
 
-// A translated shard (<project>.<topic>.en.md) is the canonical source. When it
-// exists, the Chinese shard (<project>.<topic>.md) is only the translation
-// basis and must not compete with it in retrieval.
+export type RootDocumentSelection = {
+  files: string[];
+  english: string[];
+  chineseFallbacks: string[];
+};
+
+// An English source (<topic>.en.md) is canonical in both generated shards and
+// root documents. A Chinese file is only a temporary translation basis and is
+// kept solely when no English canonical exists for that topic.
+export function selectCanonicalDocuments(files: string[]): RootDocumentSelection {
+  const englishBases = new Set(
+    files.filter((file) => file.endsWith(ENGLISH_SUFFIX)).map((file) => file.slice(0, -ENGLISH_SUFFIX.length)),
+  );
+  const selected = files.filter((file) => file.endsWith(ENGLISH_SUFFIX) ||
+    !englishBases.has(file.slice(0, -".md".length)));
+  return {
+    files: selected,
+    english: selected.filter((file) => file.endsWith(ENGLISH_SUFFIX)),
+    chineseFallbacks: selected.filter((file) => !file.endsWith(ENGLISH_SUFFIX)),
+  };
+}
+
 export function selectCanonicalShardFiles(files: string[]): string[] {
-  const canonical = new Set(files.filter((file) => file.endsWith(".en.md")).map((file) => file.slice(0, -".en.md".length)));
-  return files.filter((file) => file.endsWith(".en.md") || !canonical.has(file.slice(0, -".md".length)));
+  return selectCanonicalDocuments(files).files;
+}
+
+function rootDocumentId(file: string): string {
+  return file.endsWith(ENGLISH_SUFFIX) ? file.slice(0, -ENGLISH_SUFFIX.length) : file.slice(0, -".md".length);
+}
+
+export type ReferenceLanguageStatus = {
+  rootDocuments: number;
+  englishRootDocuments: number;
+  chineseFallbacks: string[];
+};
+
+let languageStatus: ReferenceLanguageStatus = { rootDocuments: 0, englishRootDocuments: 0, chineseFallbacks: [] };
+const reportedFallbacks = new Set<string>();
+
+export function summarizeRootLanguages(files: string[]): ReferenceLanguageStatus {
+  const selection = selectCanonicalDocuments(files);
+  return {
+    rootDocuments: selection.files.length,
+    englishRootDocuments: selection.english.length,
+    chineseFallbacks: selection.chineseFallbacks.map(rootDocumentId),
+  };
+}
+
+export function getReferenceLanguageStatus(): ReferenceLanguageStatus {
+  return languageStatus;
+}
+
+function selectRootDocuments(files: string[]): RootDocumentSelection {
+  const selection = selectCanonicalDocuments(files);
+  languageStatus = summarizeRootLanguages(files);
+  for (const documentId of languageStatus.chineseFallbacks) {
+    if (reportedFallbacks.has(documentId)) continue;
+    reportedFallbacks.add(documentId);
+    console.info(`[references] 回落中文资料：${documentId} 尚无英文正本`);
+  }
+  return selection;
 }
 
 async function corpusFiles(): Promise<Array<{ relativePath: string; documentId: string }>> {
-  const curated = await markdownFiles(REFERENCE_DIR);
+  const curated = selectRootDocuments(await markdownFiles(REFERENCE_DIR)).files;
   const generated = selectCanonicalShardFiles(await markdownFiles(GENERATED_DIR));
   return [
-    ...curated.map((file) => ({ relativePath: file, documentId: file.replace(/\.md$/, "") })),
+    ...curated.map((file) => ({ relativePath: file, documentId: rootDocumentId(file) })),
     ...generated.map((file) => ({
       relativePath: path.join("generated", file),
       documentId: `generated-${file.replace(/\.md$/, "")}`,
