@@ -150,3 +150,57 @@ describe("published portal references", () => {
     expect(retrieveReferences("火星基地的供电功率是多少？", corpus).chunks).toHaveLength(0);
   });
 });
+
+describe("retrieval intent calibration", () => {
+  const directoryLocators = ["完整项目清单", "项目文档入口"];
+
+  const typicalQuestions = [
+    ["首页推荐·认识门户", "请介绍一下这个个人门户：它是什么，目前公开分享了哪些内容？", "作品总览"],
+    ["首页推荐·探索主题", "这个个人门户目前有哪些主题和内容值得了解？", "作品总览"],
+    ["首页推荐·快速找到答案", "第一次来到这个个人门户，我该怎样快速找到感兴趣的信息？请给出具体建议。", "作品总览"],
+    ["homepage·meet the portal", "Please introduce this personal portal: what is it, and what content is currently shared here?", "作品总览"],
+    ["homepage·explore topics", "What topics and projects in this portal are worth exploring?", "作品总览"],
+    ["homepage·find answers faster", "I'm new to this personal portal. How can I quickly find the information that interests me? Please give practical suggestions.", "作品总览"],
+    ["首页推荐·皮肤站", "我的世界皮肤站由哪些项目组成？它们各自负责什么？", "Minecraft 皮肤站"],
+    ["单项目", "Silo40 是什么？", "Silo40"],
+  ];
+
+  it.each(typicalQuestions)("puts the real answer first for %s", async (_label, question, expectedLocator) => {
+    const corpus = await loadReferenceCorpus();
+    const result = retrieveReferences(question, corpus);
+    const locators = result.chunks.map(({ locator }) => locator);
+
+    expect(locators[0]).toBe(expectedLocator);
+    expect(locators.slice(0, 3)).toContain(expectedLocator);
+    for (const directoryLocator of directoryLocators) expect(locators).not.toContain(directoryLocator);
+    expect(result.chunks.some(({ documentId }) => documentId === "welcome")).toBe(false);
+  });
+
+  it("keeps portfolio-style overview answers short instead of padding with welcome chunks", async () => {
+    const corpus = await loadReferenceCorpus();
+    const result = retrieveReferences("Samuel有哪些作品", corpus);
+    expect(result.chunks.map(({ locator }) => locator)).toEqual([
+      "作品总览",
+      "Samuel 的项目目录",
+      "MatchCore 生态全景",
+    ]);
+  });
+
+  it("routes privacy questions to the single gated site-info chunk", async () => {
+    const corpus = await loadReferenceCorpus();
+    const result = retrieveReferences("对话历史保存在哪里？", corpus);
+    expect(result.chunks).toHaveLength(1);
+    expect(result.chunks[0]?.documentId).toBe("welcome");
+    expect(result.chunks[0]?.locator).toBe("隐私与对话历史");
+  });
+
+  it("only includes structural directory blocks when explicitly requested", async () => {
+    const corpus = await loadReferenceCorpus();
+    const completeList = retrieveReferences("列出Samuel的全部项目", corpus);
+    expect(completeList.chunks[0]?.locator).toBe("作品总览");
+    expect(completeList.chunks.some(({ locator }) => locator === "完整项目清单")).toBe(true);
+
+    const navigation = retrieveReferences("各项目的文档入口在哪里？", corpus);
+    expect(navigation.chunks.map(({ locator }) => locator)).toEqual(["项目文档入口"]);
+  });
+});
