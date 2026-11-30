@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error - 同步脚本是独立 ESM 脚本，没有类型声明
-import { applyTranslationState, buildTopicDocument, buildTranslationQueue, cleanReadme, isEnglishDominant, isFreshShard, readableLength, selectTopicFiles, shardFileName, translatedShardFileName, translationEntries, truncateAtSentenceBoundary } from "../scripts/sync-references.mjs";
+import { applyTranslationState, buildStackDocument, buildTopicDocument, buildTranslationQueue, cleanReadme, isEnglishDominant, isFreshShard, readableLength, selectTopicFiles, shardFileName, summarizeManifest, translatedShardFileName, translationEntries, truncateAtSentenceBoundary } from "../scripts/sync-references.mjs";
 
 const project = {
   name: "Armorial-Core",
@@ -210,6 +210,77 @@ describe("reference sync", () => {
     const queue = buildTranslationQueue([], "2026-11-30T01:02:03.000Z");
     expect(queue).toContain("Pending shards: 0");
     expect(queue).toContain("None pending. Every Chinese shard has an English canonical.");
+  });
+
+  it("extracts stack facts from real manifest shapes with file provenance", () => {
+    const goMod = summarizeManifest("go.mod", [
+      "module github.com/CoreMatch/Scribe",
+      "",
+      "go 1.26.11",
+      "",
+      "require (",
+      "\tgithub.com/gin-gonic/gin v1.12.0",
+      "\tgithub.com/redis/go-redis/v9 v9.24.0",
+      "\tgithub.com/cespare/xxhash/v2 v2.3.0 // indirect",
+      ")",
+    ].join("\n"));
+    expect(goMod.runtime).toEqual(["Go 1.26.11"]);
+    expect(goMod.language).toEqual(["Go"]);
+    expect(goMod.frameworks).toEqual(["Gin"]);
+    expect(goMod.dependencies).toEqual(["github.com/redis/go-redis/v9 v9.24.0"]);
+    expect(goMod.tooling).toEqual(["Go modules"]);
+
+    const packageJson = summarizeManifest("frontend/package.json", JSON.stringify({
+      scripts: { build: "tsc -b && vite build" },
+      dependencies: { react: "^19.2.8", "@mui/material": "^9.3.1" },
+      devDependencies: { typescript: "~6.0.2", vite: "^8.2.2" },
+    }));
+    expect(packageJson.language).toEqual(["TypeScript"]);
+    expect(packageJson.frameworks).toEqual(["React"]);
+    expect(packageJson.dependencies).toContain("@mui/material ^9.3.1");
+    expect(packageJson.tooling).toEqual(expect.arrayContaining(["npm scripts", "TypeScript", "Vite"]));
+  });
+
+  it("rejects unparsable manifests instead of guessing", () => {
+    expect(() => summarizeManifest("package.json", "{not json")).toThrow(/not valid JSON/);
+    expect(() => summarizeManifest("Dockerfile", "# no instructions")).toThrow(/no FROM/);
+  });
+
+  it("selects nested manifests for monorepos and ignores vendored copies", () => {
+    const paths = [
+      "README.md",
+      "frontend/package.json",
+      "backend/go.mod",
+      "remote_deploy/go.mod",
+      "node_modules/pkg/package.json",
+      "vendor/lib/go.mod",
+    ];
+    expect(selectTopicFiles("stack", paths)).toEqual([
+      "frontend/package.json",
+      "backend/go.mod",
+      "remote_deploy/go.mod",
+    ]);
+  });
+
+  it("builds a stack shard whose fields each cite the source manifest", () => {
+    const built = buildStackDocument({
+      ...documentArgs,
+      project: { ...project, name: "Scribe", displayName: "Scribe" },
+      topic: "stack",
+      files: [
+        { path: "go.mod", text: "module github.com/CoreMatch/Scribe\n\ngo 1.26.11\n\nrequire (\n\tgithub.com/gin-gonic/gin v1.12.0\n)" },
+        { path: "Makefile", text: "build:\n\tgo build ./..." },
+      ],
+    });
+    expect(built.document).toContain("topic: stack");
+    expect(built.document).toContain("## go.mod");
+    expect(built.document).toContain("- Runtime: Go 1.26.11 (from go.mod)");
+    expect(built.document).toContain("- Language: Go (from go.mod)");
+    expect(built.document).toContain("- Frameworks: Gin (from go.mod)");
+    expect(built.document).toContain("- Build tooling: GNU Make (from Makefile)");
+    expect(built.document).toContain("missing manifests are not inferred");
+    expect(built.lang).toBe("en");
+    expect(built.contentStatus).toBe("canonical");
   });
 
   it("treats only successful shards inside the max age as fresh", () => {

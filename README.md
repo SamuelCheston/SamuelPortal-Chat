@@ -137,13 +137,14 @@ tags: 项目, 作品集, MatchCore
 
 资料以英文为源。`npm run sync:references` 按配置逐个仓库拉取 README、`docs/`、构建清单（`package.json` / `go.mod` / `Cargo.toml` 等）、`LICENSE` 和契约/API 文档，按「项目 × 主题」写入 `content/references/generated/<project>.<topic>.md`：
 
-- 主题为 `readme`、`docs`、`build`、`license`、`api`；每片 frontmatter 带来源 URL、`fetchedAt`、`topic` 和仓库元数据；
+- 主题为 `readme`、`docs`、`build`、`license`、`api`、`stack`；每片 frontmatter 带来源 URL、`fetchedAt`、`topic` 和仓库元数据；
+- `stack` 只从 `go.mod`、`package.json`、`Cargo.toml`、`pyproject.toml`、`composer.json`、`requirements.txt`、`*.csproj`、`Dockerfile` / `Containerfile` 等清单提取 Runtime / Language / Frameworks / Key dependencies / Build tooling，每项标注来源文件；清单缺失或解析失败记为 `missing`，不用同类项目推测；
 - 英文正文标 `lang: en`、`status: canonical`；中文正文也收下，标 `lang: zh`、`status: needs-translation`，不丢弃；
 - 待翻译分片登记在 `generated/_translation-queue.md`，回答层可以引用，但必须按访客语言转述，不得当作英文正本；队列为空时该文件显示 `Pending shards: 0`，正文为 `None pending. Every Chinese shard has an English canonical.`，表示每个中文分片都已有英文正本，别再以“本轮未同步”解释一个非零队列；
 - 译文落成同目录的 `<project>.<topic>.en.md`，标 `lang: en`、`status: canonical`；同步状态把该主题记为 canonical（`file` 指向 `.en.md`），中文分片保留原文、frontmatter 改为 `status: superseded` 并记录 `canonical:`（它是译文依据，不删除）；
 - 检索层只取 canonical：同一主题同时存在 `.en.md` 与 `.md` 时优先英文分片，中文分片不再进入语料；根目录资料同样适用该规则，缺译文时回落中文分片并保持 `needs-translation`，回落记录写入 `/api/health` 的 `referenceLanguage` 并打一条日志；
 - 已有译文的主题不再重复拉取，避免覆盖人工正本；
-- 有内容才生成；没有对应文件记为 `missing`，不用同类项目推测技术栈；
+- 有内容才生成；没有对应文件或清单无法解析记为 `missing`，不用同类项目推测技术栈；
 - 正文清洗掉徽章、贡献指南、License / 致谢等段落；
 - 单仓、单主题失败互相隔离：失败项在输出中列出，不覆盖旧分片；有失败时退出码为 1；
 - 单个源文件超过 12,000 字符、或单主题超过预算（`readme` 60,000，`docs` / `api` 48,000，`build` / `license` 24,000）时，正文在句末标点处截断并追加 `[truncated: this shard is capped by the per-file reference budget; the upstream document continues]`。这是本站的分片预算，不是 GitHub 的单文件或接口限制；截断标记表示资料不完整，回答不得把截断处当作事实或补全后半句；
