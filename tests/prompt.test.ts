@@ -84,7 +84,11 @@ describe("prompt boundaries", () => {
     const raw = await readFile(path.join(process.cwd(), "content", "skills", "portal-fixed", "SKILL.md"), "utf8");
     const prompt = buildSystemPrompt(parseFixedSkill(raw));
     const tokens = getEncoding("cl100k_base").encode(prompt).length;
-    expect(tokens).toBeLessThanOrEqual(1_934);
+    // Raised from 1934 to 2100 after the trimming work reached 1924. The old
+    // limit forced deleting an existing rule for every new wording; 2100 still
+    // catches bloat (the pre-trim prompt was 2971) while leaving room for
+    // targeted rules.
+    expect(tokens).toBeLessThanOrEqual(2_100);
   });
 
   it("marks needs-translation references so answers do not present them as English canonical sources", () => {
