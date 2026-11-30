@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error - 同步脚本是独立 ESM 脚本，没有类型声明
-import { applyTranslationState, buildTopicDocument, buildTranslationQueue, cleanReadme, isEnglishDominant, isFreshShard, readableLength, selectTopicFiles, shardFileName, translatedShardFileName, translationEntries } from "../scripts/sync-references.mjs";
+import { applyTranslationState, buildTopicDocument, buildTranslationQueue, cleanReadme, isEnglishDominant, isFreshShard, readableLength, selectTopicFiles, shardFileName, translatedShardFileName, translationEntries, truncateAtSentenceBoundary } from "../scripts/sync-references.mjs";
 
 const project = {
   name: "Armorial-Core",
@@ -120,6 +120,24 @@ describe("reference sync", () => {
       topic: "readme",
       files: [{ path: "README.md", text: "## License\n\nMIT" }],
     })).toThrow("body empty after cleaning");
+  });
+
+  it("truncates long sources on a sentence boundary and marks the cut", () => {
+    const line = "这是一行较长的中文说明，用于验证按句末标点截断，而不是从句子中间直接切断。";
+    const text = Array.from({ length: 600 }, (_, index) => `${index} ${line}`).join("\n");
+    const { text: cut, truncated } = truncateAtSentenceBoundary(text, 500);
+    expect(truncated).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(500);
+    expect(text.startsWith(cut)).toBe(true);
+    expect(cut.endsWith("。")).toBe(true);
+
+    const built = buildTopicDocument({
+      ...documentArgs,
+      project: { ...project, name: "Silo40", displayName: "Silo40" },
+      topic: "docs",
+      files: [{ path: "docs/HANDOVER.md", text }],
+    });
+    expect(built.document).toContain("truncated: this shard is capped");
   });
 
   it("writes a translation queue for pending shards", () => {

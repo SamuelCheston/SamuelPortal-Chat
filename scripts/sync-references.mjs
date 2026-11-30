@@ -29,6 +29,7 @@ const MAX_AGE_MS = (Number.isFinite(MAX_AGE_HOURS) && MAX_AGE_HOURS > 0 ? MAX_AG
 const FORCE_SYNC = process.env.REFERENCE_SYNC_FORCE === "1" || process.argv.includes("--force");
 const MIN_BODY_CHARS = 40;
 const MAX_FILE_CHARS = 12_000;
+const TRUNCATION_NOTE = "[truncated: this shard is capped by the per-file reference budget; the upstream document continues]";
 const MAX_README_CHARS = 60_000;
 const MAX_DOCS_CHARS = 48_000;
 const MAX_API_CHARS = 48_000;
@@ -283,7 +284,27 @@ async function fetchRawFile(owner, repo, branch, filePath) {
   if (!response.ok) throw new Error(`raw HTTP ${response.status}: ${filePath}`);
   const text = await response.text();
   if (!text.trim()) return null;
-  return text.slice(0, MAX_FILE_CHARS);
+  // Keep the full body: GitHub raw does not cap file length, and slicing here cut
+  // sentences mid-word. The per-file budget is applied on a line boundary when the
+  // shard is assembled.
+  return text;
+}
+
+export function truncateAtSentenceBoundary(text, limit) {
+  if (text.length <= limit) return { text, truncated: false };
+  const window = text.slice(0, limit);
+  const sentence = /[。！？；!?;](?=[”"』」）)\]]|\s|$)|\.(?=\s|$)/g;
+  let end = -1;
+  for (const match of window.matchAll(sentence)) {
+    const candidate = match.index + match[0].length;
+    // Skip cuts that would leave a bare list marker or heading fragment as the
+    // last visible line; a whole sentence must survive.
+    const lastLine = window.slice(window.lastIndexOf("\n", candidate - 1) + 1, candidate).trim();
+    if (lastLine.replace(/^[-*+>]\s*|\d+[.、)]\s*|#+\s*/, "").length >= 8) end = candidate;
+  }
+  if (end < limit * 0.5) end = window.lastIndexOf("\n");
+  const at = end > limit * 0.5 ? end : limit;
+  return { text: text.slice(0, at).trimEnd(), truncated: true };
 }
 
 function rootFiles(paths) {
@@ -392,10 +413,12 @@ export function buildTopicDocument({ project, metadata, topic, files, fetchedAt,
   const prepared = [];
   for (const file of files.slice(0, limit.files)) {
     if (remaining <= 0) break;
-    const text = prepareTopicText(topic, file.text).slice(0, remaining);
+    const preparedText = prepareTopicText(topic, file.text);
+    const { text, truncated } = truncateAtSentenceBoundary(preparedText, Math.min(MAX_FILE_CHARS, remaining));
     if (!text) continue;
-    prepared.push({ path: file.path, text });
-    remaining -= text.length;
+    const withNote = truncated ? `${text}\n\n${TRUNCATION_NOTE}` : text;
+    prepared.push({ path: file.path, text: withNote });
+    remaining -= withNote.length;
   }
   if (prepared.length === 0) {
     throw new Error(files.length === 0 ? `no ${topic} content` : `${topic} body empty after cleaning`);

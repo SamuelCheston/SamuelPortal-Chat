@@ -146,6 +146,7 @@ tags: 项目, 作品集, MatchCore
 - 有内容才生成；没有对应文件记为 `missing`，不用同类项目推测技术栈；
 - 正文清洗掉徽章、贡献指南、License / 致谢等段落；
 - 单仓、单主题失败互相隔离：失败项在输出中列出，不覆盖旧分片；有失败时退出码为 1；
+- 单个源文件超过 12,000 字符、或单主题超过预算（`readme` 60,000，`docs` / `api` 48,000，`build` / `license` 24,000）时，正文在句末标点处截断并追加 `[truncated: this shard is capped by the per-file reference budget; the upstream document continues]`。这是本站的分片预算，不是 GitHub 的单文件或接口限制；截断标记表示资料不完整，回答不得把截断处当作事实或补全后半句；
 - 默认 24 小时内已成功的分片不重复拉取（可用 `--force` 或 `REFERENCE_SYNC_FORCE=1` 强制刷新，`REFERENCE_SYNC_MAX_AGE_HOURS` 调整有效期）；
 - 状态写入 `generated/.sync-state.json`，其中 `lastSuccessAt` 是最近一次写出分片的时间，`lastFullSuccessAt` 是全部仓库无失败时最近一次成功的时间，`translationQueue` 登记待翻译分片。
 

@@ -10,7 +10,7 @@ source: github
 topic: docs
 repo: SamuelCheston/Silo40
 branch: main
-fetchedAt: 2026-11-30T09:56:02.204Z
+fetchedAt: 2026-11-30T10:46:14.366Z
 ---
 # Silo40 documentation
 
@@ -159,9 +159,7 @@ Source: https://github.com/SamuelCheston/Silo40/blob/main/docs/HANDOVER.md
 - **Related files**: `archetype_{bedrock,rift,famine}_test.go`, `info_endgame_test.go:250`, `trait_silent_probe_matrix_test.go:183`, [weighted_endings.go](../internal/service/weighted_endings.go).
 - **Design docs**: [17 §3.2.1／§8](research/17-information-economy-design.md), [volume 26 whole](research/26-information-route-redesign.md), [ADR-0011](../knowledge/adr/0011-opening-bias-needs-test-retuning.md).
 
-### G4 Aftermath of the four countermeasure tiers
-
-- **Where it is stuck**: the four tiers themselves are closed-loop (trigger→consequence→test ledger), leaving four kinds of tails. ① **Values and assertion strength**: **10 places** of `TODO
+[truncated: this shard is capped by the per-file reference budget; the upstream document continues]
 
 ## docs/roadmap.md
 
@@ -265,7 +263,8 @@ The mechanics and scripts of the main-line content have all landed on main and a
 1. ~~4 stashes uncleared~~ **cleared (2026-11-29)**: after opening each one and judging, all were dropped; full export (including untracked) into the backup repo `local-archive/patches/stash-triage-2026-11-29/`. All 4 failed `git apply --check` in both directions against current main (main is 239 commits ahead), so they were checked line by line instead of popped wholesale. Conclusion: `stash@{0}`≡`{1}` is an early rewrite attempt of the G9 documentation debt, not adopted by main (the only reusable clue); the `IsFinishing` mechanic recorded in `stash@{2}` was deleted along with `2fac67e`, leaving only the intrusion archive; the substantive content of `stash@{3}` **is already in HEAD** (the TODO(balance) comments and value forms at `weighted_endings.go:70/76/113` can all be detected), and the rest is only gofmt alignment drift—note this is a pre-existing state of **42 files across the repo**, gofmt is not checked in the gate, and it is not debt unique to that batch of stashes. See the last line of [HANDOVER §6.1](HANDOVER.md).
 2. Fix outdated docs along the way: [KNOWN_GAPS.md](../KNOWN_GAPS.md) §1.2 still says "remaining countermeasure tiers to do", [docs/features.md](features.md) stops at 11-16, [knowledge/08 §5](../knowledge/08-determinism-known-issues.md) baseline SHA does not match the actual file, [README.md](../README.md) config table lacks the black-box criteria, [20 §4.3.2 status line](research/20-world-countermeasures-design.md) still says "T3-1b／T2-2／T2-4 to do"—code is authoritative in all cases; check against [HANDOVER §6](HANDOVER.md) before changing.
 3. The archive repo `~/Silo40-Backup` (remote `SamuelCheston/Silo40-backup`, main＝`d56b246`) **has only sensitive material and patch archives, zero tags, zero full-source snapshots**—do not expect to roll back 0.01 from there; to reproduce the comparison you can only port manually one by one, rules in [ADR-0021](../knowledge/adr/0021-forgetting-rate-adjudication.md) and the repo's `local-archive/patches/adr-0021-forgetting-0.01-track/README.md`. The archive repo is append-only; force-push is forbidden.
-4. This file and [HANDOVE
+
+[truncated: this shard is capped by the per-file reference budget; the upstream document continues]
 
 ## docs/research/00-index.md
 
