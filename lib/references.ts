@@ -227,9 +227,17 @@ async function markdownFiles(directory: string): Promise<string[]> {
   }
 }
 
+// A translated shard (<project>.<topic>.en.md) is the canonical source. When it
+// exists, the Chinese shard (<project>.<topic>.md) is only the translation
+// basis and must not compete with it in retrieval.
+export function selectCanonicalShardFiles(files: string[]): string[] {
+  const canonical = new Set(files.filter((file) => file.endsWith(".en.md")).map((file) => file.slice(0, -".en.md".length)));
+  return files.filter((file) => file.endsWith(".en.md") || !canonical.has(file.slice(0, -".md".length)));
+}
+
 async function corpusFiles(): Promise<Array<{ relativePath: string; documentId: string }>> {
   const curated = await markdownFiles(REFERENCE_DIR);
-  const generated = await markdownFiles(GENERATED_DIR);
+  const generated = selectCanonicalShardFiles(await markdownFiles(GENERATED_DIR));
   return [
     ...curated.map((file) => ({ relativePath: file, documentId: file.replace(/\.md$/, "") })),
     ...generated.map((file) => ({
