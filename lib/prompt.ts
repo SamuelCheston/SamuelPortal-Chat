@@ -50,3 +50,50 @@ export function buildReferenceContext(chunks: ReferenceChunk[], question: string
 
   return `<reference_set>\n${references || "（检索流程已完成，但没有可用片段）"}\n</reference_set>\n\n<user_question>\n${escapeUntrustedText(question)}\n</user_question>`;
 }
+
+const MAX_TABLE_SECTION_CHARS = 2_400;
+const MAX_TABLE_SECTION_CHUNKS = 4;
+
+function sectionKey(chunk: ReferenceChunk): string {
+  return `${chunk.documentId}\u0000${chunk.locator}`;
+}
+
+// 长表格被切块后，只命中其中一段会丢掉表头和关键行。命中表格片段时补齐
+// 同一小节的全部片段，避免模型拿到残缺表格后误判为“没有资料”。
+export function completeSplitTableSections(chunks: ReferenceChunk[], corpus: ReferenceChunk[]): ReferenceChunk[] {
+  const sections = new Map<string, ReferenceChunk[]>();
+  for (const chunk of corpus) {
+    const key = sectionKey(chunk);
+    const section = sections.get(key);
+    if (section) section.push(chunk);
+    else sections.set(key, [chunk]);
+  }
+
+  const completed: ReferenceChunk[] = [];
+  const seen = new Set<string>();
+  const expanded = new Set<string>();
+  for (const chunk of chunks) {
+    const key = sectionKey(chunk);
+    const section = sections.get(key);
+    const isSplitTable = Boolean(
+      section
+      && section.length > 1
+      && section.length <= MAX_TABLE_SECTION_CHUNKS
+      && section.reduce((sum, item) => sum + item.content.length, 0) <= MAX_TABLE_SECTION_CHARS
+      && /^\s*\|/m.test(chunk.content),
+    );
+    if (isSplitTable && section && !expanded.has(key)) {
+      expanded.add(key);
+      for (const item of section) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        completed.push(item);
+      }
+      continue;
+    }
+    if (seen.has(chunk.id)) continue;
+    seen.add(chunk.id);
+    completed.push(chunk);
+  }
+  return completed;
+}
