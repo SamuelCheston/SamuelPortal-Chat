@@ -2,7 +2,7 @@ import { createChatResponse } from "@/lib/chat-response";
 import { completeSplitTableSections } from "@/lib/prompt";
 import { translateChunksForVisitor } from "@/lib/chunk-translation-cache";
 import { getLocale, getTranslations } from "next-intl/server";
-import { resolveRetrievalQuery } from "@/lib/query-translation";
+import { resolveRetrievalQuery, retrieveReferencesWithMapping } from "@/lib/query-translation";
 import { getModel } from "@/lib/model";
 import { hasCustomModelConfig, sanitizeModelApiConfig } from "@/lib/model-config";
 import { assertPublicModelTarget } from "@/lib/model-target";
@@ -13,7 +13,7 @@ import { researchRemoteReferences } from "@/lib/reference-agent";
 import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { loadFixedSkill } from "@/lib/skills";
 import { filterGenericRemoteChunks, retrieveProactiveReferences, selectLocalEvidence } from "@/lib/proactive-retrieval";
-import { contextualizeQuery, retrieveReferences } from "@/lib/retrieval";
+import { contextualizeQuery } from "@/lib/retrieval";
 import type { ChatUIMessage, ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
 export const maxDuration = 180;
@@ -181,11 +181,15 @@ export async function POST(request: Request): Promise<Response> {
   // Retrieval always resolves against English canonicals; the visitor question
   // itself is preserved for intent detection and for the final answer.
   const routing = await resolveRetrievalQuery(query, { modelConfig });
-  let localChunks = retrieveReferences(routing.query, corpus).chunks;
+  // Keep the original question's project-specific evidence and add the mapped
+  // English canonical as an increment instead of replacing it.
+  let localChunks = retrieveReferencesWithMapping(query, corpus).chunks;
   if (localChunks.length === 0 && routing.query !== query) {
-    localChunks = retrieveReferences(query, corpus).chunks;
+    localChunks = retrieveReferencesWithMapping(routing.query, corpus).chunks;
   }
-  const remoteQuery = routing.source === "fallback" ? query : routing.query;
+  // Remote search gets both the original terms and the English canonical, so
+  // product/project names are not replaced by generic mapping words.
+  const remoteQuery = routing.source === "fallback" ? query : `${query} ${routing.query}`;
 
   const modelEnabled = process.env.MOCK_MODEL !== "true" || hasCustomModelConfig(modelConfig);
   if (modelEnabled) {

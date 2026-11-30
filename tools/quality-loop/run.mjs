@@ -51,11 +51,13 @@ async function buildOne(item) {
   // English canonical first, and falls back to the original query only when
   // the mapped query returns no local evidence.
   const routing = await queryTranslation.resolveRetrievalQuery(query);
-  let localChunks = retrieval.retrieveReferences(routing.query, corpus).chunks;
+  let localChunks = queryTranslation.retrieveReferencesWithMapping(query, corpus).chunks;
   if (localChunks.length === 0 && routing.query !== query) {
-    localChunks = retrieval.retrieveReferences(query, corpus).chunks;
+    localChunks = queryTranslation.retrieveReferencesWithMapping(routing.query, corpus).chunks;
   }
-  const remoteQuery = routing.source === "fallback" ? query : routing.query;
+  // Remote search keeps the original terms and adds the English canonical, so
+  // product/project names are not replaced by generic mapping words.
+  const remoteQuery = routing.source === "fallback" ? query : `${query} ${routing.query}`;
 
   let remoteChunks = [];
   let selectedRemote = [];

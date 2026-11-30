@@ -164,6 +164,32 @@ describe("Chinese query -> English mapping", () => {
     expect(retrieveReferencesWithMapping("火星基地的供电功率是多少？", corpus).chunks).toHaveLength(0);
   });
 
+  it("keeps project-specific evidence and adds mapped chunks as an increment", () => {
+    const project: ReferenceChunk = {
+      id: "projects-deployment",
+      documentId: "projects",
+      title: "Armorial 项目的部署流程",
+      locator: "Armorial 项目的部署流程",
+      content: "这个项目的部署流程是先在测试环境发布，再回滚验证。",
+      lang: "zh",
+      status: "canonical",
+      tokens: tokenize("这个项目 部署 流程 发布 回滚 测试环境"),
+    };
+    const mapped: ReferenceChunk = {
+      id: "generated-deployment",
+      documentId: "generated-deployment",
+      title: "Deployment pipeline",
+      locator: "Deployment pipeline",
+      content: "Deployment pipeline with release, rollback and environment checks.",
+      lang: "en",
+      status: "canonical",
+      tokens: tokenize("deployment pipeline release rollback environment checks"),
+    };
+    const result = retrieveReferencesWithMapping("这个项目的部署流程是怎样的？", [project, mapped]);
+    expect(result.chunks[0].id).toBe("projects-deployment");
+    expect(result.chunks.map((chunk) => chunk.id)).toContain("generated-deployment");
+  });
+
   it("keeps the original question when no mapping rule matches", () => {
     expect(mapQueryToEnglish("火星基地的供电功率是多少？")).toEqual({
       query: "火星基地的供电功率是多少？",
