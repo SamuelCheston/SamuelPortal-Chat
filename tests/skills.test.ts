@@ -46,6 +46,8 @@ describe("fixed skill", () => {
     expect(skill.instructions).not.toContain("用访客的语言作答");
     expect(skill.instructions).not.toContain("needs-translation");
     expect(skill.instructions).toContain("status: temporary");
+    expect(skill.instructions).not.toContain("不要求访客核查");
+    expect(skill.instructions).not.toContain("不把简单问题扩成证据清单");
   });
 
   it("injects the fixed skill into the trusted system prompt", () => {
