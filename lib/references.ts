@@ -6,6 +6,7 @@ import type { ReferenceChunk, ReferenceSource } from "@/lib/types";
 import { tokenize } from "@/lib/text";
 
 const REFERENCE_DIR = path.join(process.cwd(), "content", "references");
+const GENERATED_DIR = path.join(REFERENCE_DIR, "generated");
 const MAX_FILES = 50;
 const MAX_FILE_BYTES = 512_000;
 const MAX_CHUNK_CHARS = 1_200;
@@ -205,23 +206,37 @@ export async function loadReferenceSources(): Promise<ReferenceSource[]> {
   return [...sources.values()];
 }
 
-export async function loadReferenceCorpus(): Promise<ReferenceChunk[]> {
-  let files: string[];
+async function markdownFiles(directory: string): Promise<string[]> {
   try {
-    files = (await readdir(REFERENCE_DIR)).filter((file) => file.endsWith(".md")).sort().slice(0, MAX_FILES);
+    return (await readdir(directory)).filter((file) => file.endsWith(".md")).sort();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
+}
+
+async function corpusFiles(): Promise<Array<{ relativePath: string; documentId: string }>> {
+  const curated = await markdownFiles(REFERENCE_DIR);
+  const generated = await markdownFiles(GENERATED_DIR);
+  return [
+    ...curated.map((file) => ({ relativePath: file, documentId: file.replace(/\.md$/, "") })),
+    ...generated.map((file) => ({
+      relativePath: path.join("generated", file),
+      documentId: `generated-${file.replace(/\.md$/, "")}`,
+    })),
+  ].slice(0, MAX_FILES);
+}
+
+export async function loadReferenceCorpus(): Promise<ReferenceChunk[]> {
+  const files = await corpusFiles();
 
   const corpus: ReferenceChunk[] = [];
-  for (const file of files) {
-    const filePath = path.join(REFERENCE_DIR, file);
+  for (const { relativePath, documentId } of files) {
+    const filePath = path.join(REFERENCE_DIR, relativePath);
     const raw = await readFile(filePath, "utf8");
     if (Buffer.byteLength(raw) > MAX_FILE_BYTES) continue;
     const { metadata, body } = parseFrontmatter(raw);
-    const title = metadata.title || firstHeading(body) || file.replace(/\.md$/, "");
-    const documentId = file.replace(/\.md$/, "");
+    const title = metadata.title || firstHeading(body) || documentId;
     const keywords = [metadata.summary, metadata.tags].filter(Boolean).join(" ");
     corpus.push(...createReferenceChunks(documentId, title, body, {
       url: safeHttpUrl(metadata.url),
