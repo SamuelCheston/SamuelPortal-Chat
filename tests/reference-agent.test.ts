@@ -192,6 +192,18 @@ describe("reference research agent", () => {
     ]);
   });
 
+  it("keeps the project overview when no deep document matches the question", async () => {
+    const overview = chunk("readme", "Armorial identity core.", "Armorial-Core README", "https://github.com/example/armorial");
+    const deep = chunk("adr-2", "The core implements four second factors.", "Decision", "https://raw.githubusercontent.com/example/armorial/main/knowledge/0002-second-factors.md");
+
+    const result = await researchRemoteReferences("Armorial-Core 支持哪几类第二因子？", [], [overview, deep], new AbortController().signal, {
+      cache: null,
+      enabled: false,
+    });
+
+    expect(result.map(({ id }) => id)).toEqual(["readme"]);
+  });
+
   it("falls back when the agent selects no valid evidence", async () => {
     const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
     generateMock.mockResolvedValue(selection("missing"));

@@ -309,13 +309,16 @@ function isIdentityQuery(query: string): boolean {
   return IDENTITY_QUERY.test(query) && !RELATIONSHIP_QUERY.test(query);
 }
 
-function identitySubject(query: string): string {
+export function identitySubject(query: string): string {
+  // Comparison and relationship questions legitimately span several projects;
+  // there is no single subject to scope their sources to.
+  if (isComparisonQuery(query) || RELATIONSHIP_QUERY.test(query)) return "";
   const terms = (query.match(/[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*/g) || [])
     .filter((term) => term.length > 1 && !SEARCH_STOP_WORDS.has(term.toLowerCase()));
   const proper = terms.filter((term) => /[-_]/.test(term) || /[a-z][A-Z]/.test(term) || /^[A-Z]/.test(term));
   // An English question with no proper name ("what is this portal") has no
   // project subject; do not scope its sources to an ordinary word.
-  const candidate = proper[0] || (CJK_TEXT.test(query) ? terms[0] : "");
+  const candidate = proper[0] || (CJK_TEXT.test(query) ? terms[0] || "" : "");
   return candidate.toLowerCase();
 }
 
@@ -323,7 +326,12 @@ function identitySubject(query: string): string {
 // or a nested manifest describes how it works. Definition questions use only
 // the overview so the whole ADR tree does not enter the context.
 function isOverviewSource(source: ReferenceSource): boolean {
-  const location = parseGitHubUrl(source.url);
+  return isOverviewChunk({ url: source.url });
+}
+
+export function isOverviewChunk(chunk: Pick<ReferenceChunk, "url">): boolean {
+  if (!chunk.url) return false;
+  const location = parseGitHubUrl(chunk.url);
   if (!location) return false;
   if (location.kind === "repository") return true;
   if (location.kind !== "blob") return false;
@@ -331,15 +339,11 @@ function isOverviewSource(source: ReferenceSource): boolean {
   return parts.length === 1 && /^readme(?:\.[a-z0-9]+)?$/i.test(parts[0]);
 }
 
-function focusIdentitySources(query: string, sources: ReferenceSource[]): ReferenceSource[] {
-  const subject = identitySubject(query);
-  if (!subject) return sources;
-  const matching = sources.filter((source) => sourceMatchesSubject(source, subject));
-  if (matching.length === 0) return sources;
-  const overview = matching.filter(isOverviewSource);
-  if (overview.length === 0) return matching;
-  // One overview per repository; the repository root is preferred over a
-  // README blob because it also expands linked README translations.
+// Keep one overview per repository; the repository root is preferred over a
+// README blob because it also expands linked README translations.
+function focusOverviewSources(sources: ReferenceSource[]): ReferenceSource[] {
+  const overview = sources.filter(isOverviewSource);
+  if (overview.length === 0) return sources;
   const byRepository = new Map<string, ReferenceSource>();
   for (const source of overview) {
     const location = parseGitHubUrl(source.url);
@@ -908,15 +912,24 @@ export async function retrieveRemoteReferences(
   };
 
   const sources = await loadReferenceSources();
+  const subject = identitySubject(query);
   const identity = isIdentityQuery(query);
-  const identityTerm = identity ? identitySubject(query) : "";
   const selectedAll = selectReferenceSources(query, sources, localChunks);
-  const selected = (identity ? focusIdentitySources(query, selectedAll) : selectedAll).slice(0, MAX_REMOTE_SOURCES);
+  // Scope every single-subject question to that subject's curated sources so a
+  // detail question does not drag in sibling projects. Definition questions
+  // narrow further to the overview; detail questions keep the subject's deep
+  // sources because implementation evidence lives there.
+  const subjectSources = subject ? selectedAll.filter((source) => sourceMatchesSubject(source, subject)) : [];
+  const selectedPool = subjectSources.length > 0
+    ? identity ? focusOverviewSources(subjectSources) : subjectSources
+    : selectedAll;
+  const selected = selectedPool.slice(0, MAX_REMOTE_SOURCES);
+  const scopeDiscovered = subjectSources.length > 0 || identity;
   const fresh = isFreshQuery(query);
   const githubToken = process.env.GITHUB_TOKEN?.trim() || undefined;
-  // A definition question already has its subject's overview from the curated
-  // whitelist; discovering sibling repositories only adds noise.
-  const plans = identityTerm && selected.length > 0 ? [] : buildGitHubSearchPlans(query, localChunks);
+  // When the curated whitelist already covers the subject, discovering sibling
+  // repositories only adds noise.
+  const plans = subjectSources.length > 0 ? [] : buildGitHubSearchPlans(query, localChunks);
 
   const fetchSources = async (targets: ReferenceSource[]): Promise<ReferenceChunk[]> => {
     const groups = await Promise.all(targets.map(async (source) => {
@@ -1014,8 +1027,8 @@ export async function retrieveRemoteReferences(
     }
 
     roundSources = roundSources.filter((source) => !discoveredUrls.has(source.url));
-    if (identityTerm) {
-      roundSources = roundSources.filter((source) => sourceMatchesSubject(source, identityTerm));
+    if (subject && scopeDiscovered) {
+      roundSources = roundSources.filter((source) => sourceMatchesSubject(source, subject));
     }
     for (const source of roundSources) discoveredUrls.add(source.url);
     discovered += roundSources.length;

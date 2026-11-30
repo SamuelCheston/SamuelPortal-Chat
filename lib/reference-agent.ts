@@ -8,7 +8,7 @@ import { recordReferenceAgentUsage, type ReferenceAgentRelevance } from "@/lib/r
 import { referenceAgentCache, type ReferenceCache } from "@/lib/reference-cache";
 import { CONTEXT_BUDGET, estimateTokens, truncateToTokenBudget } from "@/lib/context-budget";
 import { referenceContentQuality } from "@/lib/references";
-import { comparisonSubjects, needsRemoteReferences, retrieveRemoteReferences } from "@/lib/remote-references";
+import { comparisonSubjects, identitySubject, isOverviewChunk, needsRemoteReferences, retrieveRemoteReferences } from "@/lib/remote-references";
 import { tokenize } from "@/lib/text";
 import type { ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
@@ -90,9 +90,41 @@ function fallbackRepositoryKey(chunk: ReferenceChunk): string {
   return chunk.documentId;
 }
 
-function fallbackChunks(candidates: ReferenceChunk[]): ReferenceChunk[] {
+function fallbackQueryTokens(query: string): Set<string> {
+  const tokens = new Set(tokenize(query).filter((token) => !GENERIC_QUERY_TOKENS.has(token)));
+  if (comparisonSubjects(query).length <= 1) {
+    const subject = identitySubject(query);
+    if (subject) {
+      // The subject's own name is not evidence that a deep document is needed.
+      tokens.delete(subject);
+      for (const part of tokenize(subject.replace(/[-_]/g, " "))) tokens.delete(part);
+    }
+  }
+  return tokens;
+}
+
+function fallbackChunks(query: string, candidates: ReferenceChunk[]): ReferenceChunk[] {
+  const overview = candidates.filter(isOverviewChunk);
+  let pool = candidates;
+  if (overview.length > 0) {
+    const tokens = fallbackQueryTokens(query);
+    const overviewIds = new Set(overview.map(({ id }) => id));
+    const matchedDeep = candidates.filter((chunk) =>
+      !overviewIds.has(chunk.id) &&
+      (chunk.tokens.some((token) => tokens.has(token)) ||
+        tokenize(`${chunk.title} ${chunk.locator}`).some((token) => tokens.has(token))));
+    if (matchedDeep.length > 0) {
+      const keep = new Set([...overviewIds, ...matchedDeep.map(({ id }) => id)]);
+      pool = candidates.filter((chunk) => keep.has(chunk.id));
+    } else {
+      // No deep document can be tied to the question (for example a Chinese
+      // question against an English knowledge base). Keep the project overview
+      // instead of injecting the whole tree.
+      pool = overview;
+    }
+  }
   const groups = new Map<string, ReferenceChunk[]>();
-  for (const candidate of candidates) {
+  for (const candidate of pool) {
     const key = fallbackRepositoryKey(candidate);
     const group = groups.get(key) || [];
     group.push(candidate);
@@ -392,7 +424,7 @@ async function runAgent(
     abortSignal: AbortSignal.any([signal, timeout]),
   });
   const selected = selectReferenceChunks(candidates, selectionFromResult(result));
-  return withComparisonCoverage(query, selected.length > 0 ? selected : fallbackChunks(candidates), candidates);
+  return withComparisonCoverage(query, selected.length > 0 ? selected : fallbackChunks(query, candidates), candidates);
 }
 
 export async function researchRemoteReferences(
@@ -406,7 +438,7 @@ export async function researchRemoteReferences(
   const relevance = assessLocalRelevance(query, localChunks);
 
   if (options.enabled === false) {
-    return finalizeSelection(relevance, remoteChunks, withComparisonCoverage(query, fallbackChunks(remoteChunks), remoteChunks), {
+    return finalizeSelection(relevance, remoteChunks, withComparisonCoverage(query, fallbackChunks(query, remoteChunks), remoteChunks), {
       modelInvoked: false,
       forcedRetrieval: false,
     });
@@ -426,7 +458,7 @@ export async function researchRemoteReferences(
     forcedRetrieval = true;
   }
 
-  const fallback = withComparisonCoverage(query, fallbackChunks(candidates), candidates);
+  const fallback = withComparisonCoverage(query, fallbackChunks(query, candidates), candidates);
   if (candidates.length === 0 || (candidates.length === 1 && relevance.level === "strong")) {
     return finalizeSelection(relevance, candidates, fallback, { modelInvoked: false, forcedRetrieval });
   }
@@ -466,7 +498,7 @@ export async function researchRemoteReferences(
       return selected.map(({ id }) => id);
     } catch (error) {
       if (signal.aborted) throw error;
-      const selected = fallbackChunks(candidates);
+      const selected = fallbackChunks(query, candidates);
       await cache?.set(key, selected.map(({ id }) => id), FAILURE_CACHE_TTL_MS);
       return selected.map(({ id }) => id);
     }
