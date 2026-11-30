@@ -31,9 +31,9 @@ describe("prompt boundaries", () => {
   });
 
   it("requires an explicit evidence gap instead of filling it with model knowledge", () => {
-    expect(SYSTEM_PROMPT).toContain("先用一句“我这没有这项资料”点明缺口");
-    expect(SYSTEM_PROMPT).toContain("不要把未检索到说成没有公开");
-    expect(SYSTEM_PROMPT).toContain("不要把它们当依据");
+    expect(SYSTEM_PROMPT).toContain("只有资料完全没有回答所需事实时");
+    expect(SYSTEM_PROMPT).toContain("回答里的每个具体名词和机制");
+    expect(SYSTEM_PROMPT).toContain("不要用常识补全");
     expect(SYSTEM_PROMPT).toContain("只采用明确来自该外部对象的一手资料");
     expect(buildReferenceContext([], "BlessingSkin 是什么？")).toContain("检索流程已完成，但没有可用片段");
   });
