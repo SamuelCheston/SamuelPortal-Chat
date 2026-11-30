@@ -6,14 +6,19 @@ import { ReferenceCache } from "@/lib/reference-cache";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 
-const { generateMock, getModelMock, agentSettings } = vi.hoisted(() => ({
+const { generateMock, getModelMock, retrieveRemoteReferencesMock, agentSettings } = vi.hoisted(() => ({
   generateMock: vi.fn(),
   getModelMock: vi.fn(() => ({ modelId: "agent-model" })),
+  retrieveRemoteReferencesMock: vi.fn(),
   agentSettings: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/model", () => ({ getModel: getModelMock }));
+vi.mock("@/lib/remote-references", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/remote-references")>();
+  return { ...actual, retrieveRemoteReferences: retrieveRemoteReferencesMock };
+});
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
   return {
@@ -27,7 +32,8 @@ vi.mock("ai", async (importOriginal) => {
   };
 });
 
-import { researchRemoteReferences, selectReferenceChunks } from "@/lib/reference-agent";
+import { assessLocalRelevance, researchRemoteReferences, selectReferenceChunks } from "@/lib/reference-agent";
+import { getReferenceAgentHealth } from "@/lib/reference-agent-status";
 
 function chunk(id: string, content: string, title = id, url = `https://github.com/example/repo/blob/main/${id}.md`): ReferenceChunk {
   return {
@@ -48,6 +54,7 @@ function selection(...ids: string[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   agentSettings.length = 0;
+  retrieveRemoteReferencesMock.mockResolvedValue([]);
   vi.stubEnv("OPENAI_MODEL", "agent-model");
   generateMock.mockResolvedValue(selection("remote-2"));
 });
@@ -69,15 +76,31 @@ describe("reference selection validation", () => {
     }).map(({ id }) => id)).toEqual(["remote-2", "remote-1"]);
   });
 
-  it("rejects malformed selections and enforces chunk and total character budgets", () => {
-    const candidates = Array.from({ length: 4 }, (_, index) => chunk(`remote-${index}`, `${index}`.repeat(7_000)));
+  it("rejects malformed selections", () => {
+    const candidates = [chunk("remote-1", "First")];
     expect(selectReferenceChunks(candidates, { references: "invalid" })).toEqual([]);
+  });
+
+  it("keeps every selected chunk instead of stopping at eight chunks or twelve thousand characters", () => {
+    const candidates = Array.from({ length: 12 }, (_, index) => chunk(`remote-${index}`, String.fromCharCode(97 + index).repeat(7_000)));
     const selected = selectReferenceChunks(candidates, {
       references: candidates.map(({ id }) => ({ chunkId: id })),
     });
-    expect(selected.map(({ id }) => id)).toEqual(["remote-0", "remote-1", "remote-2"]);
-    expect(selected.every(({ content }) => content.length === 4_000)).toBe(true);
-    expect(selected.reduce((total, { content }) => total + content.length, 0)).toBe(12_000);
+    expect(selected.map(({ id }) => id)).toEqual(candidates.map(({ id }) => id));
+    expect(selected.every(({ content }) => content.length === 7_000)).toBe(true);
+    expect(selected.reduce((total, { content }) => total + content.length, 0)).toBe(84_000);
+  });
+
+  it("truncates only at the configured context budget, in relevance order", () => {
+    vi.stubEnv("REFERENCE_AGENT_CONTEXT_CHARS", "10000");
+    const candidates = Array.from({ length: 3 }, (_, index) => chunk(`remote-${index}`, `${index}`.repeat(6_000)));
+    const selected = selectReferenceChunks(candidates, {
+      references: candidates.map(({ id }) => ({ chunkId: id })),
+    });
+    expect(selected.map(({ id }) => id)).toEqual(["remote-0", "remote-1"]);
+    expect(selected[0]?.content.length).toBe(6_000);
+    expect(selected[1]?.content.length).toBe(4_000);
+    expect(selected.reduce((total, { content }) => total + content.length, 0)).toBe(10_000);
   });
 });
 
@@ -114,13 +137,13 @@ describe("reference research agent", () => {
     await expect(tools.searchReferences.execute({ query: "OAuth" })).resolves.toEqual({ error: "TOOL_CALL_LIMIT" });
   });
 
-  it("returns bounded deterministic evidence when the agent fails", async () => {
+  it("returns every deterministic fallback candidate when the agent fails", async () => {
     const candidates = Array.from({ length: 10 }, (_, index) => chunk(`remote-${index}`, `Evidence ${index}`));
     generateMock.mockRejectedValue(new Error("provider unavailable"));
 
     const result = await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, { cache: null });
 
-    expect(result).toHaveLength(8);
+    expect(result).toHaveLength(10);
     expect(result[0]?.id).toBe("remote-0");
   });
 
@@ -230,5 +253,79 @@ describe("reference research agent", () => {
     await expect(researchRemoteReferences("Evidence", [], [chunk("remote-1", "First")], controller.signal, { cache: null }))
       .rejects.toThrow("Aborted");
     expect(getModelMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("weak local evidence", () => {
+  it("treats surface-only word matches as weak", () => {
+    const local = [chunk("local-1", "Armorial identity", "Armorial")];
+    const relevance = assessLocalRelevance("Armorial identity", local);
+    expect(relevance.level).toBe("weak");
+    expect(relevance.coverage).toBe(1);
+    expect(relevance.answerBearingChunks).toBe(0);
+  });
+
+  it("forces remote retrieval and an active-search prompt when local evidence is weak", async () => {
+    const local = [chunk("local-1", "Armorial identity", "Armorial")];
+    retrieveRemoteReferencesMock.mockResolvedValue([
+      chunk("remote-1", "Armorial Core provides OAuth identity services for Minecraft players."),
+      chunk("remote-2", "Armorial Core also stores player profiles."),
+    ]);
+    generateMock.mockResolvedValue(selection("remote-1"));
+
+    const result = await researchRemoteReferences("Armorial identity", local, [], new AbortController().signal, { cache: null });
+
+    expect(retrieveRemoteReferencesMock).toHaveBeenCalledOnce();
+    expect(retrieveRemoteReferencesMock.mock.calls[0]?.[0]).toBe("Armorial identity");
+    expect(retrieveRemoteReferencesMock.mock.calls[0]?.[1]).toEqual([]);
+    expect(generateMock).toHaveBeenCalledOnce();
+    const prompt = generateMock.mock.calls[0]?.[0].prompt as string;
+    expect(prompt).toContain("MUST actively search");
+    expect(prompt).toContain("searchReferences");
+    expect(prompt).not.toContain("<local_context>");
+    expect(result.map(({ id }) => id)).toEqual(["remote-1"]);
+    expect(getReferenceAgentHealth().last).toMatchObject({
+      localRelevance: "weak",
+      forcedRetrieval: true,
+      modelInvoked: true,
+      candidates: 2,
+      selectedChunks: 1,
+    });
+  });
+
+  it("hands every retrieved chunk to the agent instead of stopping at eight", async () => {
+    const candidates = Array.from({ length: 20 }, (_, index) => chunk(`remote-${index}`, `Evidence ${index} `.repeat(20)));
+    generateMock.mockResolvedValue(selection(...candidates.map(({ id }) => id)));
+
+    const result = await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, { cache: null });
+
+    expect(result.map(({ id }) => id)).toEqual(candidates.map(({ id }) => id));
+    expect(result).toHaveLength(20);
+  });
+
+  it("records actual chunk and character counts in the log and health state", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const candidates = [
+        chunk("remote-1", "Evidence one ".repeat(50)),
+        chunk("remote-2", "Evidence two ".repeat(50)),
+      ];
+      generateMock.mockResolvedValue(selection("remote-1", "remote-2"));
+
+      const result = await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, { cache: null });
+
+      const selectedChars = result.reduce((total, { content }) => total + content.length, 0);
+      const health = getReferenceAgentHealth();
+      expect(health.last?.candidates).toBe(2);
+      expect(health.last?.selectedChunks).toBe(2);
+      expect(health.last?.selectedChars).toBe(selectedChars);
+      const summary = info.mock.calls
+        .map((args) => args.map((arg) => String(arg)).join(" "))
+        .find((line) => line.includes("\"research_complete\""));
+      expect(summary).toContain("\"selectedChunks\":2");
+      expect(summary).toContain(`"selectedChars":${selectedChars}`);
+    } finally {
+      info.mockRestore();
+    }
   });
 });
