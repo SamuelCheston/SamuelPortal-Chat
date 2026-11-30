@@ -41,9 +41,8 @@ describe("fixed skill", () => {
     expect(skill.instructions).toContain("我这里没有这项资料");
     expect(skill.instructions).not.toContain("不得用一句“我这里还没有公开这方面的介绍”");
     expect(skill.instructions).not.toContain("不得用一句话");
-    expect(skill.instructions).toContain("明确说“我这没有这项资料”");
-    expect(skill.instructions).toContain("外部产品/项目的问题");
-    expect(skill.instructions).toContain("不要从检索结果里挑无关项目来猜");
+    expect(skill.instructions).not.toContain("## 事实边界");
+    expect(skill.instructions).not.toContain("外部产品/项目的问题");
   });
 
   it("injects the fixed skill into the trusted system prompt", () => {
