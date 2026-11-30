@@ -25,11 +25,29 @@
   },
   "Chat": {
     "new": "New chat",
-    "confirmClear": "Confirm clear",
     "newAria": "Start a new chat",
-    "confirmClearAria": "Confirm clearing and start a new chat",
     "export": "Export",
     "exportAria": "Export conversation"
+  },
+  "History": {
+    "label": "Conversation history",
+    "open": "Open conversation history",
+    "title": "Conversation history",
+    "storageNote": "Stored only in this browser",
+    "new": "Start a new chat",
+    "untitled": "Untitled conversation",
+    "questionCount": "{count, plural, one {# question} other {# questions}}",
+    "empty": "No conversations yet. Once you ask something, threads appear here, most recent first.",
+    "deleteAria": "Delete conversation: {title}",
+    "deleteTitle": "Delete this conversation?",
+    "deleteBody": "“{title}” will be removed from this browser and cannot be recovered.",
+    "delete": "Delete",
+    "cancel": "Cancel",
+    "clearAll": "Clear all conversations",
+    "clearAllTitle": "Clear all conversations?",
+    "clearAllBody": "Every conversation will be removed from this browser and cannot be recovered.",
+    "clearAllConfirm": "Clear all",
+    "close": "Close conversation history"
   },
   "Export": {
     "title": "Conversation export",
@@ -159,7 +177,10 @@
     "copyFailed": "Could not copy. Select the answer text manually.",
     "exported": "Conversation exported as {format}.",
     "exportFailed": "Could not export the conversation. Please try again.",
-    "cleared": "The conversation in this browser has been cleared.",
+    "cleared": "All conversations in this browser have been cleared.",
+    "newChat": "New chat started. The previous conversation stays in history.",
+    "switched": "Switched to that conversation.",
+    "deleted": "Conversation deleted.",
     "apiSettingsSaved": "API settings saved in this browser."
   },
   "Markdown": {
@@ -174,6 +195,19 @@
     "customModel": "Your custom OpenAI-compatible API settings stay in this browser. The server relays them for each request without persistence and does not log the API key. A custom endpoint receives no server key when its key field is blank.",
     "sensitive": "Do not enter passwords, ID numbers, contact details, or other sensitive information.",
     "classicPortal": "Return to Classic Portal"
+  },
+  "ErrorPage": {
+    "eyebrow": "Something went wrong",
+    "title": "This page could not load",
+    "description": "The last action did not finish. Try again, or return to the portal home page and start over.",
+    "retry": "Try again",
+    "home": "Back to home"
+  },
+  "NotFound": {
+    "eyebrow": "404",
+    "title": "There is no page here",
+    "description": "The link may have expired, or the address may be mistyped. Head back home to keep browsing.",
+    "home": "Back to home"
   },
   "Server": {
     "tooManyRequests": "Too many requests. Please try again later.",

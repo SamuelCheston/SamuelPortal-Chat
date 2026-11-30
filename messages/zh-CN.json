@@ -25,11 +25,29 @@
   },
   "Chat": {
     "new": "新对话",
-    "confirmClear": "确认清空",
     "newAria": "开始新对话",
-    "confirmClearAria": "确认清空并开始新对话",
     "export": "导出",
     "exportAria": "导出对话记录"
+  },
+  "History": {
+    "label": "对话历史",
+    "open": "打开对话历史",
+    "title": "对话历史",
+    "storageNote": "只保存在此浏览器",
+    "new": "开始新对话",
+    "untitled": "未命名对话",
+    "questionCount": "{count} 个问题",
+    "empty": "还没有对话。开始提问后，这里会按最近活动排列。",
+    "deleteAria": "删除对话：{title}",
+    "deleteTitle": "删除这段对话？",
+    "deleteBody": "「{title}」将从当前浏览器中移除，无法恢复。",
+    "delete": "删除",
+    "cancel": "取消",
+    "clearAll": "清空全部对话",
+    "clearAllTitle": "清空全部对话？",
+    "clearAllBody": "所有对话都会从当前浏览器中移除，无法恢复。",
+    "clearAllConfirm": "全部清空",
+    "close": "关闭对话历史"
   },
   "Export": {
     "title": "对话记录导出",
@@ -134,7 +152,10 @@
     "copyFailed": "复制失败，请手动选择回答内容。",
     "exported": "对话记录已导出为 {format}。",
     "exportFailed": "导出失败，请稍后重试。",
-    "cleared": "此浏览器中的对话已清空。",
+    "cleared": "此浏览器中的全部对话已清空。",
+    "newChat": "已开始新对话，之前的内容保留在历史中。",
+    "switched": "已切换到这段对话。",
+    "deleted": "对话已删除。",
     "apiSettingsSaved": "模型 API 设置已保存在此浏览器中。"
   },
   "Markdown": {
@@ -174,6 +195,19 @@
     "customModel": "你也可以在浏览器中保存自己的 OpenAI 兼容 API 设置。每次提问时，门户服务器会中转这些设置，但不会持久化保存或记录 API 密钥。自定义地址留空密钥时，不会使用服务器密钥。",
     "sensitive": "请勿输入密码、证件号码或联系方式等敏感信息。",
     "classicPortal": "返回传统版门户"
+  },
+  "ErrorPage": {
+    "eyebrow": "出现了一点问题",
+    "title": "这个页面没能加载",
+    "description": "刚才的操作没有完成。你可以重试，或回到门户首页重新开始。",
+    "retry": "重试",
+    "home": "回到首页"
+  },
+  "NotFound": {
+    "eyebrow": "404",
+    "title": "这里没有这个页面",
+    "description": "链接可能已经过期，或者地址拼错了。回到首页继续浏览。",
+    "home": "回到首页"
   },
   "Server": {
     "tooManyRequests": "请求过于频繁，请稍后再试。",
