@@ -34,6 +34,7 @@ describe("prompt boundaries", () => {
     expect(SYSTEM_PROMPT).toContain("只有资料完全没有回答所需事实时");
     expect(SYSTEM_PROMPT).toContain("回答里的每个具体名词和机制");
     expect(SYSTEM_PROMPT).toContain("不要用常识补全");
+    expect(SYSTEM_PROMPT).toContain("只列资料中明确出现的组件名");
     expect(SYSTEM_PROMPT).toContain("只采用明确来自该外部对象的一手资料");
     expect(buildReferenceContext([], "BlessingSkin 是什么？")).toContain("检索流程已完成，但没有可用片段");
   });
