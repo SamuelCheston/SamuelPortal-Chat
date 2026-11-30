@@ -8,6 +8,7 @@ import { hasCustomModelConfig, sanitizeModelApiConfig } from "@/lib/model-config
 import { assertPublicModelTarget } from "@/lib/model-target";
 import { checkRateLimit, pruneRateLimits } from "@/lib/rate-limit";
 import { loadReferenceCorpus } from "@/lib/references";
+import { budgetReferenceChunks } from "@/lib/context-budget";
 import { researchRemoteReferences } from "@/lib/reference-agent";
 import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { loadFixedSkill } from "@/lib/skills";
@@ -224,13 +225,17 @@ export async function POST(request: Request): Promise<Response> {
     // before any evidence is dropped.
     const completedChunks = completeSplitTableSections(mergedChunks, corpus);
     const remoteIds = new Set(remoteEvidence.map((chunk) => chunk.id));
-    const chunks = localChunks.length > 0 && localEvidence.length === 0
+    const evidenceChunks = localChunks.length > 0 && localEvidence.length === 0
       ? completedChunks.filter((chunk) => remoteIds.has(chunk.id))
       : completedChunks;
     const answerChunks = String(locale).startsWith("zh")
-      ? await translateChunksForVisitor(chunks)
-      : chunks;
-    const response = await createChatResponse({ messages, question, chunks: answerChunks, locale, signal, skill, modelConfig });
+      ? await translateChunksForVisitor(evidenceChunks)
+      : evidenceChunks;
+    // Budget is the last step: section completion and translation can both grow
+    // or reshape evidence, and truncating before them would drop fragments the
+    // earlier stages still need. Relevance order is preserved.
+    const { chunks } = budgetReferenceChunks(answerChunks);
+    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);
       clearTimeout(timeout);

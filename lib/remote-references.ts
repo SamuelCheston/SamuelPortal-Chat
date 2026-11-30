@@ -10,6 +10,7 @@ import {
   remoteReferenceErrorMessage,
 } from "@/lib/remote-reference-status";
 import { chunkMarkdownDocuments, rankWithLlamaIndex } from "@/lib/llamaindex-retrieval";
+import { CONTEXT_BUDGET, truncateAtBoundary } from "@/lib/context-budget";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk, ReferenceSource } from "@/lib/types";
 
@@ -860,7 +861,9 @@ export async function retrieveRemoteReferences(
 
   const fetchSources = async (targets: ReferenceSource[]): Promise<ReferenceChunk[]> => {
     const groups = await Promise.all(targets.map(async (source) => {
-      const key = `github-document:v4:${source.url}`;
+      // v5: documents are now capped at assembly time, so cached chunks from
+      // the uncapped version must not be reused.
+      const key = `github-document:v5:${source.url}`;
       const existing = documentRequests.get(key);
       if (existing) {
         try {
@@ -894,7 +897,10 @@ export async function retrieveRemoteReferences(
           id: `web-${createHash("sha256").update(document.url).digest("hex").slice(0, 16)}`,
           title: document.title,
           url: document.url,
-          content: document.content,
+          // A single upstream document is capped here, at assembly time, so one
+          // long page cannot dominate the round. The cut follows paragraph or
+          // sentence boundaries; body filtering below is unchanged.
+          content: truncateAtBoundary(document.content, CONTEXT_BUDGET.remoteDocumentChars).text,
           keywords: document.keywords,
         })));
         const chunks = parsed.filter(hasSubstantiveReferenceBody);
