@@ -1,5 +1,6 @@
 import { createChatResponse } from "@/lib/chat-response";
 import { completeSplitTableSections } from "@/lib/prompt";
+import { translateChunksForVisitor } from "@/lib/chunk-translation-cache";
 import { getLocale, getTranslations } from "next-intl/server";
 import { resolveRetrievalQuery } from "@/lib/query-translation";
 import { getModel } from "@/lib/model";
@@ -226,7 +227,10 @@ export async function POST(request: Request): Promise<Response> {
     const chunks = localChunks.length > 0 && localEvidence.length === 0
       ? completedChunks.filter((chunk) => remoteIds.has(chunk.id))
       : completedChunks;
-    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
+    const answerChunks = String(locale).startsWith("zh")
+      ? await translateChunksForVisitor(chunks)
+      : chunks;
+    const response = await createChatResponse({ messages, question, chunks: answerChunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);
       clearTimeout(timeout);

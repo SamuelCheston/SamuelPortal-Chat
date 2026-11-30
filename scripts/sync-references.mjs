@@ -15,7 +15,8 @@
  * - 中文分片可由人工译文 <project>.<topic>.en.md 转为 canonical，中文原文保留并标 superseded；
  * - 译文存在时不再重复拉取该主题，避免覆盖人工正本。
  */
-import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { access, mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -1341,10 +1342,44 @@ async function main() {
   log(`translation queue: ${translationQueue.length} pending -> ${path.relative(ROOT, queuePath)}`);
 
   log(`reference sync done: ${okCount} shards ok, ${missingCount} missing, ${translationQueue.length} needs-translation, ${failedTopics.length} failed, lastSuccessAt=${nextState.lastSuccessAt || "never"}, lastFullSuccessAt=${nextState.lastFullSuccessAt || "never"}`);
+  await scheduleTranslationPrewarm();
   if (missingTopics.length > 0) log(`missing topics: ${missingTopics.join(", ")}`);
   if (failedTopics.length > 0) fail(`failed topics: ${failedTopics.join(", ")}`);
   if (failedProjects.length > 0) fail(`failed projects: ${failedProjects.join(", ")}`);
   if (failedTopics.length > 0 || failedProjects.length > 0) process.exitCode = 1;
+}
+
+// Translation prewarm runs after the sync has already been written. It is
+// fire-and-forget: a missing key, a crash or a slow model must never change the
+// sync result. Cost accounting is written by the prewarm script itself.
+async function scheduleTranslationPrewarm() {
+  if (process.env.CHUNK_TRANSLATION === "false") {
+    log("translation prewarm: skipped (CHUNK_TRANSLATION=false)");
+    return;
+  }
+  try {
+    const script = path.join(ROOT, "scripts", "prewarm-translations.mjs");
+    const logDirectory = path.join(ROOT, ".cache");
+    const logPath = path.join(logDirectory, "translation-prewarm.log");
+    await mkdir(logDirectory, { recursive: true });
+    const handle = await open(logPath, "a");
+    try {
+      const child = spawn(process.execPath, [script], {
+        detached: true,
+        stdio: ["ignore", handle.fd, handle.fd],
+        env: process.env,
+      });
+      child.on("error", (error) => {
+        log(`translation prewarm: spawn failed (sync unaffected): ${error instanceof Error ? error.message : String(error)}`);
+      });
+      child.unref();
+      log(`translation prewarm: started in background -> ${path.relative(ROOT, logPath)}`);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    log(`translation prewarm: unavailable (sync unaffected): ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
