@@ -13,7 +13,7 @@ const MAX_FILE_BYTES = 512_000;
 const MAX_CHUNK_CHARS = 1_200;
 // Identity and licensing questions ("who are you", "is this open source")
 // need this profile even though its file sorts late in the generated shards.
-const PINNED_GENERATED_FILES = new Set(["samuelcheston.readme.md", "samuelcheston.license.md"]);
+const PINNED_GENERATED_FILES = new Set(["samuelcheston.readme.md", "samuelcheston.license.md", "samuelportal-chat.docs.en.md"]);
 
 type Frontmatter = {
   title?: string;
