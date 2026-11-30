@@ -11,6 +11,11 @@ const MAX_SINGLE_PROJECT_RESULTS = 3;
 const MAX_ECOSYSTEM_SUPPLEMENTS = 1;
 const MAX_PORTFOLIO_RESULTS = 4;
 const MAX_STACK_RESULTS = 6;
+const MAX_FRONTEND_RESULTS = 7;
+const FRONTEND_COMPONENT_QUERY = /前端|桌面端|桌面客户端|客户端|界面|webui|web ui|front[- ]?end|desktop|client|launcher|启动器/i;
+const FRONTEND_TECH_QUERY = /技术|用什么|什么技术|框架|语言|栈|实现|写的|built|stack|tech|有没有|支持|提供/i;
+const FRONTEND_FURTHER_PROJECTS = ["ha-ui", "ha-assets", "MatchCoreArena-MaintenanceView"];
+const FRONTEND_STACK_PROJECTS = ["Armorial-WebUI", "MatchCoreArena-Client", "SamuelClient"];
 const STRUCTURAL_LOCATORS = new Set([
   "完整项目清单", "项目文档入口", "Complete project list", "Project documentation entry",
 ]);
@@ -196,13 +201,19 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   const conceptQuery = /生态|组合|配合|怎么|如何|哪些|哪个|make up|fit together|work with/i.test(query);
   const timelineIntent = timeline.length > 0;
   const stackProjects = !siteInfo && !timelineIntent ? namedProjects(query) : [];
-  const stackIntent = !siteInfo && !timelineIntent &&
+  // Component-position words make this a front-end/desktop question even when
+  // it also matches the generic stack pattern. No project is named, so keep it
+  // out of the named-stack path and route it to the design/front-end evidence.
+  const frontendQuery = !siteInfo && !timelineIntent && details.length === 0 && stackProjects.length === 0 &&
+    FRONTEND_COMPONENT_QUERY.test(query) && FRONTEND_TECH_QUERY.test(query);
+  const stackIntent = !siteInfo && !timelineIntent && !frontendQuery &&
     (STRONG_STACK_QUERY.test(query) || (stackProjects.length > 0 && isStackQuery(query)));
   const singleProject = !siteInfo && !timelineIntent && !stackIntent && details.length === 1 && !conceptQuery;
-  const route = !siteInfo && !timelineIntent && !stackIntent && !singleProject ? ecosystemRoute(query) : undefined;
-  const portfolio = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !route && details.length === 0 && isPortfolioQuery(query);
-  const detailsIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !route && !portfolio && details.length > 0;
-  const navigation = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !route && !portfolio && !detailsIntent && isNavigationQuery(query);
+  const frontendIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && frontendQuery;
+  const route = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent ? ecosystemRoute(query) : undefined;
+  const portfolio = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && details.length === 0 && isPortfolioQuery(query);
+  const detailsIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !portfolio && details.length > 0;
+  const navigation = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !portfolio && !detailsIntent && isNavigationQuery(query);
   const listRequested = portfolio && /全部|完整|所有|清单|列出|\bevery\b|\ball\b|full list/i.test(query);
 
   const expandedQuery = [
@@ -250,6 +261,16 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   } else if (singleProject) {
     add(details[0]);
     limit = MAX_SINGLE_PROJECT_RESULTS;
+  } else if (frontendIntent) {
+    add(fromDocument("ecosystems", "设计系统与前端装配"));
+    for (const project of FRONTEND_FURTHER_PROJECTS) add(fromProjectDocument(project));
+    for (const project of FRONTEND_STACK_PROJECTS) {
+      const documentId = stackDocumentId(project);
+      const stackChunks = corpus.filter((candidate) => candidate.documentId === documentId);
+      const evidence = stackChunks.filter(isStackEvidenceChunk);
+      add(evidence.length > 0 ? evidence[0] : stackChunks[0]);
+    }
+    limit = MAX_FRONTEND_RESULTS;
   } else if (detailsIntent) {
     for (const chunk of details) add(chunk);
     limit = MAX_SINGLE_PROJECT_RESULTS;
@@ -288,7 +309,7 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   const ordered = stackIntent
     ? [...ranked.filter(priorityStack), ...ranked.filter((chunk) => !priorityStack(chunk))]
     : ranked;
-  const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !detailsIntent && !route && !portfolio && !navigation;
+  const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !detailsIntent && !route && !portfolio && !navigation;
   if (defaultIntent && ranked.length > 0 && queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE) {
     return { chunks: [] };
   }
