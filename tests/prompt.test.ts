@@ -22,18 +22,20 @@ describe("prompt boundaries", () => {
 
   it("states the first-person portal voice and fact boundaries", () => {
     expect(SYSTEM_PROMPT).toContain("以 Samuel 的第一人称");
-    expect(SYSTEM_PROMPT).toContain("事实性内容只能使用下方提供的资料");
-    expect(SYSTEM_PROMPT).toContain("不输出引用编号、来源清单、依据段落或核查要求");
+    expect(SYSTEM_PROMPT).toContain("具体事实只能来自下方资料");
+    expect(SYSTEM_PROMPT).toContain("不输出引用编号、来源清单、依据段落、核查要求");
     expect(SYSTEM_PROMPT).toContain("资料以英文为源");
     expect(SYSTEM_PROMPT).toContain("使用访客的语言");
     expect(SYSTEM_PROMPT).toContain("needs-translation");
     expect(SYSTEM_PROMPT).not.toContain("不是 Samuel 本人");
   });
 
-  it("requires using available evidence instead of stopping at a public-information disclaimer", () => {
-    expect(SYSTEM_PROMPT).toContain("资料缺口不是结束回答的理由");
-    expect(SYSTEM_PROMPT).toContain("先利用已检索资料回答能确认的内容");
-    expect(SYSTEM_PROMPT).toContain("不要把资料缺失推断成外部项目没有公开资料");
+  it("requires an explicit evidence gap instead of filling it with model knowledge", () => {
+    expect(SYSTEM_PROMPT).toContain("只有资料完全没有回答所需事实时");
+    expect(SYSTEM_PROMPT).toContain("回答里的每个具体名词和机制");
+    expect(SYSTEM_PROMPT).toContain("不要用常识补全");
+    expect(SYSTEM_PROMPT).toContain("只列资料中明确出现的组件名");
+    expect(SYSTEM_PROMPT).toContain("只采用明确来自该外部对象的一手资料");
     expect(buildReferenceContext([], "BlessingSkin 是什么？")).toContain("检索流程已完成，但没有可用片段");
   });
 

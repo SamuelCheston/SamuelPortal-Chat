@@ -6,6 +6,7 @@ const {
   getModelMock,
   retrieveReferencesMock,
   retrieveRemoteReferencesMock,
+  retrieveProactiveReferencesMock,
   researchRemoteReferencesMock,
 } = vi.hoisted(() => ({
   createChatResponseMock: vi.fn(),
@@ -13,6 +14,7 @@ const {
   getModelMock: vi.fn(() => ({})),
   retrieveReferencesMock: vi.fn(),
   retrieveRemoteReferencesMock: vi.fn(),
+  retrieveProactiveReferencesMock: vi.fn(),
   researchRemoteReferencesMock: vi.fn(),
 }));
 
@@ -30,6 +32,10 @@ vi.mock("@/lib/retrieval", () => ({
   retrieveReferences: retrieveReferencesMock,
 }));
 vi.mock("@/lib/remote-references", () => ({ retrieveRemoteReferences: retrieveRemoteReferencesMock }));
+vi.mock("@/lib/proactive-retrieval", () => ({
+  retrieveProactiveReferences: retrieveProactiveReferencesMock,
+  filterGenericRemoteChunks: vi.fn((_question, _local, chunks) => chunks),
+}));
 vi.mock("@/lib/reference-agent", () => ({ researchRemoteReferences: researchRemoteReferencesMock }));
 
 import { POST } from "@/app/api/chat/route";
@@ -52,6 +58,7 @@ describe("chat API custom model relay", () => {
     createChatResponseMock.mockResolvedValue(new Response("ok", { headers: { "Cache-Control": "no-store" } }));
     retrieveReferencesMock.mockReturnValue({ chunks: [] });
     retrieveRemoteReferencesMock.mockResolvedValue([]);
+    retrieveProactiveReferencesMock.mockResolvedValue([]);
     researchRemoteReferencesMock.mockResolvedValue([]);
   });
 

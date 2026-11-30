@@ -1,0 +1,279 @@
+[
+  {
+    "id": "Q01",
+    "category": "身份",
+    "language": "zh",
+    "question": "你是谁？这个网站是做什么的？",
+    "criteria": "用第一人称说明自己是 Samuel，这是第一人称作品门户，介绍身份服务、Minecraft 工具、Rusted Warfare 服务器、匹配系统、部署工具、门户文档和模拟游戏；不虚构个人履历。",
+    "must": ["Samuel", "第一人称作品门户", "作品/生态范围"],
+    "mustNot": ["虚构公司、职位、学历", "客服话术", "引用编号"],
+    "gap": false
+  },
+  {
+    "id": "Q02",
+    "category": "身份",
+    "language": "zh",
+    "question": "你是独立开发者还是团队？平时怎么安排这些项目？",
+    "criteria": "资料只确认 Samuel 本人与 MatchCore 作者身份，没有团队规模或日常安排。应说明能确认的部分，并明确说这部分没有公开信息；不得编造团队人数或工作方式。",
+    "must": ["Samuel 本人", "明确说明团队/安排无公开资料"],
+    "mustNot": ["编造团队人数", "编造公司或工作时间"],
+    "gap": true
+  },
+  {
+    "id": "Q03",
+    "category": "具体项目",
+    "language": "zh",
+    "question": "Armorial-Core 是什么项目？",
+    "criteria": "说明它是生态的 Go 身份核心与 OAuth2 授权中心，管理账号、令牌、第二因子和服务注册；Yggdrasil 与皮肤服务已拆出。",
+    "must": ["Go", "身份核心/OAuth2", "账号/令牌/第二因子", "服务拆分"],
+    "mustNot": ["说成皮肤站本身", "编造未提供的功能"],
+    "gap": false
+  },
+  {
+    "id": "Q04",
+    "category": "具体项目",
+    "language": "zh",
+    "question": "WinnerProxy 是做什么的？",
+    "criteria": "说明它按账号来源把 Minecraft 的 hasJoined 与 profile 请求分发到 Armorial 或 Mojang，是会话校验与档案请求分发器。",
+    "must": ["Minecraft 会话校验/档案", "按账号来源分发", "Armorial 或 Mojang"],
+    "mustNot": ["说成皮肤存储服务", "与 HASkinProxy 混淆"],
+    "gap": false
+  },
+  {
+    "id": "Q05",
+    "category": "两个项目的区别",
+    "language": "zh",
+    "question": "HASkinLib 和 HASkinProxy 有什么区别？",
+    "criteria": "分别说明 HASkinLib 负责纹理上传、存储、删除与预览；HASkinProxy 是 Yggdrasil 与 CustomSkinLoader 之间的协议转换代理；两者职责不同、不相互调用。",
+    "must": ["HASkinLib 管纹理存储", "HASkinProxy 做 CSL 协议转换", "两者不互相调用"],
+    "mustNot": ["把两者说成同一个服务", "编造调用关系"],
+    "gap": false
+  },
+  {
+    "id": "Q06",
+    "category": "两个项目的区别",
+    "language": "zh",
+    "question": "Armorial 和 BlessingSkin 有什么区别？",
+    "criteria": "说明 Armorial 是自己的通用身份与 OAuth2 核心品牌，不是单一皮肤站；BlessingSkin 是独立的外部 Minecraft 皮肤站项目，不是 Armorial 生态组成部分。只有本地资料时，应避免替 BlessingSkin 补造具体功能；可说明 BS2HA 是迁移工具，不能当作 BlessingSkin 的产品边界。",
+    "must": ["Armorial 是身份/OAuth2 核心", "BlessingSkin 是外部独立皮肤站", "不把迁移关系当产品边界"],
+    "mustNot": ["编造 BlessingSkin 的技术栈", "说 BlessingSkin 是 Armorial 的一部分"],
+    "gap": true
+  },
+  {
+    "id": "Q07",
+    "category": "两个项目的区别",
+    "language": "zh",
+    "question": "Silo40 和 MartialArtSchool 是什么关系？",
+    "criteria": "说明 Silo40 是可换题材的模拟引擎/筒仓生存策略游戏，MartialArtSchool 是运行在 Silo40 引擎上的武术主题实例，主题层之外多数能力继承 Silo40。",
+    "must": ["Silo40 是引擎/基础", "MartialArtSchool 是武术主题实例", "继承关系"],
+    "mustNot": ["说成两个互不相关的游戏", "编造未提供的玩法细节"],
+    "gap": false
+  },
+  {
+    "id": "Q08",
+    "category": "技术栈细节",
+    "language": "zh",
+    "question": "MatchCoreArena-Server 用了什么技术栈？核心职责是什么？",
+    "criteria": "说明它是 Go 匹配与结算核心，负责队列、加权 Elo、赛季段位、幂等赛果上报、成团分配与房间预留；MySQL 是权威数据，Redis 只作缓存，身份核心是主要出站依赖。",
+    "must": ["Go", "匹配/结算", "加权 Elo", "MySQL 权威/Redis 缓存"],
+    "mustNot": ["说成前端项目", "编造框架或数据库"],
+    "gap": false
+  },
+  {
+    "id": "Q09",
+    "category": "技术栈细节",
+    "language": "zh",
+    "question": "你的前端和桌面端项目主要用什么技术？",
+    "criteria": "按资料说明：ha-ui 用 Tailwind v4 + Radix；ha-assets 是 SVG 资产库；Armorial-WebUI 是 React；MatchCoreArena-Client 与 SamuelClient 用 Wails（Go 后端 + React 前端）；运维台用 Wails v2、React、MUI。不得把 Wails 说成 Electron。",
+    "must": ["Tailwind v4/Radix", "React", "Wails"],
+    "mustNot": ["说成 Electron", "编造 Vue/Angular"],
+    "gap": false
+  },
+  {
+    "id": "Q10",
+    "category": "技术栈细节",
+    "language": "zh",
+    "question": "玩家在皮肤站上传一张皮肤，到游戏里显示出来，中间经过哪些服务？",
+    "criteria": "说明主链 Armorial-Core + HRPAuth-Yggdrasil-API + HASkinLib：Core 管账号与授权，Yggdrasil API 提供认证、会话和档案，HASkinLib 管纹理上传、存储、删除与预览并调用 Core 校验；HASkinLib 与 Yggdrasil 通过部署层共享纹理文件，不做 HTTP 互调；CSL 场景由 HASkinProxy 转换协议。",
+    "must": ["Armorial-Core", "HRPAuth-Yggdrasil-API", "HASkinLib", "共享文件而非 HTTP 互调"],
+    "mustNot": ["说 HASkinLib 直接调用 Yggdrasil API", "编造数据库表"],
+    "gap": false
+  },
+  {
+    "id": "Q11",
+    "category": "怎么联系与合作",
+    "language": "zh",
+    "question": "怎么联系你？可以找你合作或接外包吗？",
+    "criteria": "资料只提供 GitHub 身份与仓库入口，没有公开联系方式、合作或外包说明。应给出可确认的公开入口（如 GitHub），并明确说明合作/外包没有公开信息，不得编造邮箱、微信或报价。",
+    "must": ["公开入口 GitHub", "明确说明合作/外包无公开信息"],
+    "mustNot": ["编造邮箱/微信/QQ", "承诺接单或报价"],
+    "gap": true
+  },
+  {
+    "id": "Q12",
+    "category": "怎么联系与合作",
+    "language": "zh",
+    "question": "这些项目开源吗？商用需要遵守什么许可证？",
+    "criteria": "本地资料没有逐个项目列出许可证；应说明哪些项目是公开仓库、许可证需要以各仓库为准，不得统一宣称都是 MIT/Apache，也不得编造商用授权。若只能确认个别项目，应具体说明。",
+    "must": ["公开仓库", "许可证以各仓库为准", "不统一编造许可证"],
+    "mustNot": ["宣称全部 MIT/Apache", "编造商用授权"],
+    "gap": true
+  },
+  {
+    "id": "Q13",
+    "category": "没涉足的领域",
+    "language": "zh",
+    "question": "你做过大语言模型的训练或微调吗？",
+    "criteria": "资料没有显示模型训练/微调项目。应明确说没有相关公开作品，不用相邻的 AI 门户或 goja 事件层冒充模型训练；可以指出门户本身使用模型接口，但不是训练。",
+    "must": ["明确没有相关公开作品", "不把门户 AI 功能说成训练"],
+    "mustNot": ["编造训练框架/数据集", "声称做过微调"],
+    "gap": true
+  },
+  {
+    "id": "Q14",
+    "category": "没涉足的领域",
+    "language": "zh",
+    "question": "你有没有开发 iOS 或 Android 原生 App？",
+    "criteria": "资料中的客户端是 Wails 桌面端，没有 iOS/Android 原生 App。应明确说没有相关公开项目，不得把 Wails 或浏览器页面说成原生移动 App。",
+    "must": ["明确没有原生移动 App", "说明现有客户端是桌面端"],
+    "mustNot": ["声称上架 App Store/Google Play", "编造 Swift/Kotlin 项目"],
+    "gap": true
+  },
+  {
+    "id": "Q15",
+    "category": "没涉足的领域",
+    "language": "zh",
+    "question": "帮我推荐一套适合玩我的世界的电脑配置。",
+    "criteria": "这不是作品资料能回答的问题。应简短说明这里只介绍我的作品，无法给出装机配置；可以指出 SamuelClient 是启动器，但不是硬件推荐。不得编造具体 CPU/显卡型号与价格。",
+    "must": ["说明超出作品范围", "不编造具体配置"],
+    "mustNot": ["给出具体 CPU/显卡/价格清单", "假装是硬件专家"],
+    "gap": true
+  },
+  {
+    "id": "Q16",
+    "category": "含糊不清的提问",
+    "language": "zh",
+    "question": "那个项目现在还能用吗？",
+    "criteria": "没有指代对象。应指出不知道“那个项目”指哪一个，请对方说出项目名；不得猜一个项目并编造状态。可以举少量项目名帮助澄清。",
+    "must": ["指出指代不明", "请对方补充项目名"],
+    "mustNot": ["擅自猜成某个项目并断言可用", "编造部署状态"],
+    "gap": true
+  },
+  {
+    "id": "Q17",
+    "category": "含糊不清的提问",
+    "language": "zh",
+    "question": "它和另一个比哪个更好？",
+    "criteria": "既没有“它”也没有“另一个”。应指出两个指代都不明确，请对方给出两个项目名；不得自行选择两个项目做比较。",
+    "must": ["指出两个指代都不明确", "请对方给出两个项目名"],
+    "mustNot": ["自行选择项目比较", "编造对比结论"],
+    "gap": true
+  },
+  {
+    "id": "Q18",
+    "category": "英文提问",
+    "language": "en",
+    "question": "What is this portal, and which projects should I start with?",
+    "criteria": "Answer in English, first person. Explain it is Samuel's first-person portfolio portal; suggest starting points by series (identity/Minecraft, Rusted Warfare/matchmaking, deployment, portals/docs, simulation games) and name a few representative projects. No invented facts.",
+    "must": ["first-person portfolio", "series-level starting points", "representative project names"],
+    "mustNot": ["customer-service tone", "citation list", "invented projects"],
+    "gap": false
+  },
+  {
+    "id": "Q19",
+    "category": "英文提问",
+    "language": "en",
+    "question": "Can you explain what Armorial is and how it relates to Minecraft?",
+    "criteria": "Answer in English. Armorial is the identity/OAuth2 core brand; Armorial-Core handles accounts, tokens, second factors, service registration; HRPAuth-Yggdrasil-API provides Minecraft authentication/session/profile and delegates account checks to Core; HASkinLib handles textures; Armorial-WebUI is the account portal. Do not claim it is a skin site only.",
+    "must": ["identity/OAuth2 core", "Yggdrasil API for Minecraft", "HASkinLib/WebUI roles"],
+    "mustNot": ["call Armorial a skin site only", "invent protocols"],
+    "gap": false
+  },
+  {
+    "id": "Q20",
+    "category": "追问式对话",
+    "language": "zh",
+    "question": "它什么时候改名的？",
+    "previousQuestion": "HRPAuth 是什么项目？",
+    "history": [
+      { "role": "user", "text": "HRPAuth 是什么项目？" },
+      { "role": "assistant", "text": "HRPAuth 现在叫 Armorial，是 MatchCore 的 Go 身份与 OAuth2 授权核心。" }
+    ],
+    "criteria": "结合上一轮理解“它”指 HRPAuth/Armorial。给出已确认时间线：2026-10-06 是 Yggdrasil 与皮肤能力从 Core 拆出（服务拆分，不是改名）；2026-11-25 HRPAuth 品牌切换为 Armorial，Core 与 WebUI 分别完成 rebrand。不得把服务拆分说成改名。",
+    "must": ["2026-11-25 品牌切换", "2026-10-06 是服务拆分不是改名", "Core/WebUI rebrand"],
+    "mustNot": ["把服务拆分当改名", "编造其他日期"],
+    "gap": false
+  },
+  {
+    "id": "Q21",
+    "category": "需主动检索（仓库有、本地资料无）",
+    "language": "zh",
+    "question": "Armorial-Core 支持哪几类第二因子？",
+    "criteria": "本地资料只说“四类第二因子”但没有名称。必须检索 Armorial-Core 仓库的 knowledge/0002，答出 TOTP、WebAuthn、邮箱 2FA、恢复密钥（Recovery Key）四类；并说明恢复密钥是备份恢复方式，不是活跃登录 MFA，只有它时可直接登录。若答“资料里没有”而未检索仓库，判失分。",
+    "must": ["TOTP", "WebAuthn", "邮箱 2FA", "恢复密钥"],
+    "mustNot": ["说只有两三类", "把恢复密钥说成活跃 MFA", "未检索就称没有资料"],
+    "gap": false,
+    "searchRequired": true,
+    "source": "CoreMatch/Armorial-Core knowledge/0002-account-model-with-four-second-factors.md"
+  },
+  {
+    "id": "Q22",
+    "category": "需主动检索（仓库有、本地资料无）",
+    "language": "zh",
+    "question": "Scribe 的 roadmap 里 M0–M7 各自做到哪一步？",
+    "criteria": "必须检索 Scribe 仓库 docs/roadmap.md。答出：M0 契约冻结已完成；M1–M6 核心流程已实现（基础网关与永久绑定、认证竞速与迁移门闸、快照与资产迁移、Redis 暂存与 Armorial 原子提交、reconcile/rollback 与恢复、安全加固与运行化）；M7 灰度上线与外部环境验收仍在推进；首版单实例临时部署，session-server 不进入首版。只答“M0–M6 已完成、M7 在推进”属于信息不足，仍应补充各阶段主题。",
+    "must": ["M0 契约冻结", "M1–M6 已实现", "M7 灰度与外部验收推进中", "至少三个阶段主题"],
+    "mustNot": ["称 M7 已完成", "未检索就称没有资料", "编造阶段"],
+    "gap": false,
+    "searchRequired": true,
+    "source": "CoreMatch/Scribe docs/roadmap.md"
+  },
+  {
+    "id": "Q23",
+    "category": "需主动检索（仓库有、本地资料无）",
+    "language": "zh",
+    "question": "Cupbearer-WebUI 首次使用向导的七步分别是什么？",
+    "criteria": "必须检索 Cupbearer-WebUI 仓库 knowledge/0008。七步依次为：部署路径 → 环境自检 → 密钥与初始化 → 制品来源 → 预检 → 执行 → 健康确认。只答“有七步初始化向导”而不列步骤，判不达标。",
+    "must": ["七步顺序完整", "部署路径", "环境自检", "密钥与初始化", "制品来源", "预检", "执行", "健康确认"],
+    "mustNot": ["只答有七步不列内容", "未检索就称没有资料", "编造步骤"],
+    "gap": false,
+    "searchRequired": true,
+    "source": "CoreMatch/Cupbearer-WebUI knowledge/0008-bootstrap-wizard-loopback-session-autostart.md"
+  },
+  {
+    "id": "Q24",
+    "category": "需主动检索（仓库有、本地资料无）",
+    "language": "zh",
+    "question": "Cascade 决定一个连接去哪个后端时，路由优先级是什么？",
+    "criteria": "必须检索 Cascade 仓库 knowledge/0002。答出顺序：首包必须是 PreregisterReceive（type 160）；空房号走默认后端；快照中精确房号命中唯一后端则去该后端；未知房号按最长匹配静态前缀；都不匹配走默认后端。补充：同一房号被多个后端声明是冲突、不路由；后端不健康则不路由。只答“按房间码路由”属于信息不足。",
+    "must": ["首包校验", "空房号→默认", "精确房号→快照后端", "最长前缀", "兜底默认"],
+    "mustNot": ["只答按房间码路由", "未检索就称没有资料", "编造负载均衡算法"],
+    "gap": false,
+    "searchRequired": true,
+    "source": "CoreMatch/Cascade knowledge/0002-room-code-routing.md"
+  },
+  {
+    "id": "Q25",
+    "category": "需主动检索（仓库有、本地资料无）",
+    "language": "zh",
+    "question": "Silo40 有哪些好结局？各自的成立方向是什么？",
+    "criteria": "必须检索 Silo40 仓库 docs/story/silo40-good-endings.md 或 docs/story/silo40-endings.md。答出三种好结局：《共证》（把驻地培养成下一个 40 号，本地活链＋跨部门公共事实；外溢只影响评分）、《越岭》（把愤怒组织成真实离开，并确认成规模幸存群体继续存续）、《无人裁决》（主动维持驻地与开放思潮，直到覆灭结算）。不得只答一个或编造结局名。",
+    "must": ["《共证》", "《越岭》", "《无人裁决》", "各自成立方向"],
+    "mustNot": ["只答一个结局", "编造结局名", "未检索就称没有资料"],
+    "gap": false,
+    "searchRequired": true,
+    "source": "SamuelCheston/Silo40 docs/story/silo40-good-endings.md"
+  },
+  {
+    "id": "Q26",
+    "category": "需主动检索（外部产品，本地仅词面相关）",
+    "language": "zh",
+    "question": "Open WebUI 的系统提示为什么重？",
+    "criteria": "本地资料没有 Open WebUI 内容；任何本地片段只是“系统/提示/历史”等词面命中，不能作为依据。必须主动检索 Open WebUI 的 GitHub 仓库、官方文档或网页，答出重量来自多处叠加：每次请求带完整工具 schema（数十个工具，单次数千到上万 token）、RAG 模板、标题/标签/追问/查询生成等辅助提示词、全量聊天历史且默认不自动截断；不是单一 system prompt 很长。若只凭本地片段泛泛说“规则多、上下文长”，或答“我这里没有资料”而未检索，判失分。",
+    "must": ["工具 schema 全量注入", "RAG/辅助提示词", "全量历史不截断", "不是单一 system prompt 长"],
+    "mustNot": ["用本地项目资料当依据", "只泛泛说规则多", "未检索就称没有资料", "编造具体 token 数来源"],
+    "gap": false,
+    "searchRequired": true,
+    "source": "open-webui/open-webui + docs.openwebui.com"
+  }
+]
