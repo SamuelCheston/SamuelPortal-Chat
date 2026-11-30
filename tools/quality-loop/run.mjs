@@ -3,6 +3,11 @@ import path from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { getEncoding } from "js-tiktoken";
 
+// This script only rebuilds requests. Evaluation protocol (fixed): answer each
+// Qxx in its own independent sub-session; never batch questions in one
+// session, because evidence cross-contamination has produced fabricated facts
+// in earlier rounds. See tools/quality-loop/README.md.
+
 const root = process.cwd();
 const round = process.argv[2] || "0";
 const remoteMode = process.argv[3] || "on"; // on | off
@@ -193,7 +198,7 @@ const table = [
   "",
   `- 生成时间：${new Date().toISOString()}`,
   `- 远端：${remoteMode === "on" ? "开启（GitHub 抓取 + 确定性选段；未调用研究 Agent 模型）" : "关闭"}`,
-  `- 语料块：${corpus.length}；system token：${count(system)}`,
+  "- 作答协议：每题一个独立子会话（禁止一个会话批量作答多题，避免证据串题）。",  `- 语料块：${corpus.length}；system token：${count(system)}`,
   "",
   "| 题号 | 类别 | 问题 | 本地块 | 远端候选/入选 | 总 token | 总字符 | 主要命中 |",
   "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
