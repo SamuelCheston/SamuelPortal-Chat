@@ -160,10 +160,22 @@ function stackManifestRank(chunk: ReferenceChunk): number {
   return index === -1 ? STACK_MANIFEST_ORDER.length : index;
 }
 
-// Stable sort: equal depth and manifest kind keep the incoming relevance order.
+// A root manifest can be a stub (a Wails launcher's root package.json often
+// declares nothing) while go.mod carries the runtime, language and framework.
+// Rank by how much the section actually declares, then prefer the shallower
+// manifest, then the conventional manifest order.
+function stackManifestInformation(chunk: ReferenceChunk): number {
+  return chunk.content.split("\n").filter((line) =>
+    /^\s*-\s*(?:Runtime|Language|Frameworks|Key dependencies|Build tooling):/i.test(line) &&
+    !/not declared/i.test(line)).length;
+}
+
+// Stable sort: equal information, depth and manifest kind keep relevance order.
 function primaryStackChunk(chunks: ReferenceChunk[]): ReferenceChunk | undefined {
   return [...chunks].sort((left, right) =>
-    stackManifestDepth(left) - stackManifestDepth(right) || stackManifestRank(left) - stackManifestRank(right))[0];
+    stackManifestInformation(right) - stackManifestInformation(left) ||
+    stackManifestDepth(left) - stackManifestDepth(right) ||
+    stackManifestRank(left) - stackManifestRank(right))[0];
 }
 
 function licenseFamily(chunk: ReferenceChunk): string {
@@ -390,7 +402,7 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
       const documentId = stackDocumentId(project);
       const stackChunks = corpus.filter((candidate) => candidate.documentId === documentId);
       const evidence = stackChunks.filter(isStackEvidenceChunk);
-      add(evidence.length > 0 ? evidence[0] : stackChunks[0]);
+      add((evidence.length > 0 ? primaryStackChunk(evidence) : undefined) ?? stackChunks[0]);
     }
     limit = MAX_FRONTEND_RESULTS;
   } else if (contactIntent) {
@@ -458,13 +470,17 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
     // stand in for the project's own stack.
     const byProject = new Map<string, ReferenceChunk[]>();
     const projectOrder: string[] = [];
+    // Relevance decides which projects enter the answer and in what order, but
+    // every manifest of those projects is a candidate. Ranking can drop a root
+    // go.mod whose words do not match a front-end/desktop question, which would
+    // otherwise hide Wails/Go evidence behind a stub package.json.
     for (const chunk of ranked.filter(isStackEvidenceChunk)) {
+      if (!projectOrder.includes(chunk.documentId)) projectOrder.push(chunk.documentId);
+    }
+    for (const chunk of corpus.filter(isStackEvidenceChunk)) {
       const known = byProject.get(chunk.documentId);
       if (known) known.push(chunk);
-      else {
-        byProject.set(chunk.documentId, [chunk]);
-        projectOrder.push(chunk.documentId);
-      }
+      else byProject.set(chunk.documentId, [chunk]);
     }
     const primary = projectOrder
       .slice(0, limit)
@@ -512,6 +528,30 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   for (const chunk of ordered) {
     if (selected.length >= limit) break;
     add(chunk);
+  }
+  // A front-end/desktop question can be translated into a component-only query
+  // ("frontend interface ui web desktop client") that no longer trips the
+  // front-end intent. If ranking then surfaces a stub package.json, swap in the
+  // project's informative manifest so Wails/Go evidence is not lost.
+  if (FRONTEND_COMPONENT_QUERY.test(query)) {
+    const primaryByDocument = new Map<string, ReferenceChunk>();
+    for (const project of FRONTEND_STACK_PROJECTS) {
+      const documentId = stackDocumentId(project);
+      const evidence = corpus.filter((candidate) => candidate.documentId === documentId && isStackEvidenceChunk(candidate));
+      const primary = evidence.length > 0 ? primaryStackChunk(evidence) : undefined;
+      if (primary) primaryByDocument.set(documentId, primary);
+    }
+    if (primaryByDocument.size > 0) {
+      const normalized: ReferenceChunk[] = [];
+      const normalizedIds = new Set<string>();
+      for (const chunk of selected) {
+        const replacement = primaryByDocument.get(chunk.documentId) ?? chunk;
+        if (normalizedIds.has(replacement.id)) continue;
+        normalizedIds.add(replacement.id);
+        normalized.push(replacement);
+      }
+      return { chunks: normalized };
+    }
   }
   return { chunks: selected };
 }

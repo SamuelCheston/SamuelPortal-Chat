@@ -55,4 +55,29 @@ describe("front-end / desktop retrieval intent", () => {
   it("does not treat an ordinary client question as a stack question", () => {
     expect(retrieveReferences("桌面客户端怎么登录？", corpus).chunks).toHaveLength(0);
   });
+
+  it("prefers the informative root manifest over a stub package.json", () => {
+    const stackCorpus = [
+      makeChunk("generated-matchcorearena-client.stack", "package.json", "- Runtime: not declared (from package.json)\n- Language: JavaScript (from package.json)\n- Frameworks: not declared (from package.json)\n- Key dependencies: not declared (from package.json)\n- Build tooling: npm scripts (from package.json)"),
+      makeChunk("generated-matchcorearena-client.stack", "go.mod", "- Runtime: Go 1.26.10 (from go.mod)\n- Language: Go (from go.mod)\n- Frameworks: not declared (from go.mod)\n- Key dependencies: github.com/wailsapp/wails/v2 v2.17.1 (from go.mod)\n- Build tooling: Go modules (from go.mod)"),
+      makeChunk("generated-matchcorearena-client.stack", "frontend/package.json", "- Runtime: not declared (from frontend/package.json)\n- Language: TypeScript (from frontend/package.json)\n- Frameworks: React (from frontend/package.json)\n- Key dependencies: vite (from frontend/package.json)\n- Build tooling: Vite (from frontend/package.json)"),
+    ];
+    const { chunks } = retrieveReferences("你的前端和桌面端项目主要用什么技术？", stackCorpus);
+    const stack = chunks.find((entry) => entry.documentId === "generated-matchcorearena-client.stack");
+    expect(stack?.locator).toBe("go.mod");
+    expect(stack?.content).toContain("wails");
+  });
+
+  it("restores the informative manifest when a translated component query loses its tech word", () => {
+    const stackCorpus = [
+      makeChunk("ecosystems", "Design system and front-end assembly", "Frontend and desktop client UI uses React, TypeScript and Wails across the launcher and arena client."),
+      makeChunk("generated-matchcorearena-client.stack", "package.json", "- Runtime: not declared (from package.json)\n- Language: JavaScript (from package.json)\n- Frameworks: not declared (from package.json)\n- Key dependencies: not declared (from package.json)\n- Build tooling: npm scripts (from package.json)"),
+      makeChunk("generated-matchcorearena-client.stack", "go.mod", "- Runtime: Go 1.26.10 (from go.mod)\n- Language: Go (from go.mod)\n- Frameworks: not declared (from go.mod)\n- Key dependencies: github.com/wailsapp/wails/v2 v2.17.1 (from go.mod)\n- Build tooling: Go modules (from go.mod)"),
+      makeChunk("generated-matchcorearena-client.stack", "frontend/package.json", "- Runtime: not declared (from frontend/package.json)\n- Language: TypeScript (from frontend/package.json)\n- Frameworks: React (from frontend/package.json)\n- Key dependencies: vite (from frontend/package.json)\n- Build tooling: Vite (from frontend/package.json)"),
+    ];
+    const { chunks } = retrieveReferences("frontend interface ui web desktop client", stackCorpus);
+    const stack = chunks.find((entry) => entry.documentId === "generated-matchcorearena-client.stack");
+    expect(stack?.locator).toBe("go.mod");
+    expect(stack?.content).toContain("wails");
+  });
 });
