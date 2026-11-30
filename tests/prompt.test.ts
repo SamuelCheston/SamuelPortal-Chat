@@ -24,6 +24,8 @@ describe("prompt boundaries", () => {
     expect(SYSTEM_PROMPT).toContain("以 Samuel 的第一人称");
     expect(SYSTEM_PROMPT).toContain("事实性内容只能使用下方提供的资料");
     expect(SYSTEM_PROMPT).toContain("不输出引用编号、来源清单、依据段落或核查要求");
+    expect(SYSTEM_PROMPT).toContain("资料以英文为源");
+    expect(SYSTEM_PROMPT).toContain("使用访客的语言");
     expect(SYSTEM_PROMPT).not.toContain("不是 Samuel 本人");
   });
 

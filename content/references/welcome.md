@@ -3,6 +3,8 @@ title: Samuel 的第一人称作品门户
 publishedAt: 2026-11-25
 summary: 我的第一人称作品门户，介绍 MatchCore、Minecraft、Rusted Warfare、部署工具、门户文档与模拟游戏，并支持直接提问和浏览器本地历史。
 tags: 个人门户, 作品集, MatchCore, Armorial, 游戏, AI 对话
+lang: zh
+status: temporary
 ---
 
 # 关于我的作品门户

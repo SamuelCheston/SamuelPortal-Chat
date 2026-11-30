@@ -4,6 +4,8 @@ url: https://github.com/SamuelCheston/SamuelPortal-Chat/blob/main/content/refere
 publishedAt: 2026-11-29
 summary: 我的 MatchCore、Armorial、Minecraft、Rusted Warfare、部署运维与游戏门户生态，逐项说明项目职责、组合方式和当前主线。
 tags: MatchCore, Armorial, 生态, Minecraft, Rusted Warfare, MatchCoreArena, 部署运维, 模拟游戏
+lang: zh
+status: temporary
 ---
 
 # MatchCore 生态全景
