@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildReferenceContext, completeSplitTableSections, SYSTEM_PROMPT } from "@/lib/prompt";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { getEncoding } from "js-tiktoken";
+import { buildReferenceContext, buildSystemPrompt, completeSplitTableSections, SYSTEM_PROMPT } from "@/lib/prompt";
+import { parseFixedSkill } from "@/lib/skill";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 
@@ -74,6 +78,13 @@ describe("prompt boundaries", () => {
 
     expect(completeSplitTableSections([corpus[1]], corpus).map((chunk) => chunk.id)).toEqual(["doc-1", "doc-2"]);
     expect(completeSplitTableSections([corpus[2]], corpus).map((chunk) => chunk.id)).toEqual(["doc-3"]);
+  });
+
+  it("keeps the fixed prompt within the token budget", async () => {
+    const raw = await readFile(path.join(process.cwd(), "content", "skills", "portal-fixed", "SKILL.md"), "utf8");
+    const prompt = buildSystemPrompt(parseFixedSkill(raw));
+    const tokens = getEncoding("cl100k_base").encode(prompt).length;
+    expect(tokens).toBeLessThanOrEqual(1_934);
   });
 
   it("marks needs-translation references so answers do not present them as English canonical sources", () => {

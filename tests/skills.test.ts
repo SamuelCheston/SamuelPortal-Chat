@@ -36,14 +36,17 @@ describe("fixed skill", () => {
     const raw = await readFile(path.join(process.cwd(), "content", "skills", "portal-fixed", "SKILL.md"), "utf8");
     const skill = parseFixedSkill(raw);
     expect(skill.name).toBe("portal-fixed");
-    expect(skill.instructions).toContain("多轮检索");
-    expect(skill.instructions).toContain("换语言");
-    expect(skill.instructions).toContain("我这里没有这项资料");
+    expect(skill.instructions).not.toContain("多轮检索");
+    expect(skill.instructions).not.toContain("直接给仓库或文档链接");
     expect(skill.instructions).not.toContain("不得用一句“我这里还没有公开这方面的介绍”");
     expect(skill.instructions).not.toContain("不得用一句话");
-    expect(skill.instructions).toContain("明确说“我这没有这项资料”");
-    expect(skill.instructions).toContain("外部产品/项目的问题");
-    expect(skill.instructions).toContain("不要从检索结果里挑无关项目来猜");
+    expect(skill.instructions).not.toContain("## 事实边界");
+    expect(skill.instructions).not.toContain("外部产品/项目的问题");
+    expect(skill.instructions).not.toContain("用访客的语言作答");
+    expect(skill.instructions).not.toContain("needs-translation");
+    expect(skill.instructions).toContain("status: temporary");
+    expect(skill.instructions).not.toContain("不要求访客核查");
+    expect(skill.instructions).not.toContain("不把简单问题扩成证据清单");
   });
 
   it("injects the fixed skill into the trusted system prompt", () => {
@@ -53,5 +56,7 @@ describe("fixed skill", () => {
     expect(prompt).toContain("<fixed_skill>");
     expect(prompt).toContain(skill.instructions);
     expect(prompt).toContain("每次回答都必须遵循它");
+    expect(prompt).not.toContain("name: portal-fixed");
+    expect(prompt).not.toContain("description: 固定技能测试");
   });
 });

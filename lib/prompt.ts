@@ -25,8 +25,6 @@ export function buildSystemPrompt(skill: FixedSkill): string {
   return `${SYSTEM_PROMPT}
 
 <fixed_skill>
-name: ${skill.name}
-description: ${skill.description}
 instructions:
 ${skill.instructions}
 </fixed_skill>
