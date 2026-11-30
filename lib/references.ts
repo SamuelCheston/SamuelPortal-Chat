@@ -64,20 +64,24 @@ function flushChunk(
   const content = buffer.join("\n").trim();
   if (!content) return;
   const prefix = heading ? `## ${heading}\n\n` : "";
-  const combined = `${prefix}${content}`;
-  if (combined.length <= MAX_CHUNK_CHARS) {
-    chunks.push(combined);
+  if (prefix.length + content.length <= MAX_CHUNK_CHARS) {
+    chunks.push(`${prefix}${content}`);
     return;
   }
 
-  let remaining = combined;
-  while (remaining.length > MAX_CHUNK_CHARS) {
-    let splitAt = remaining.lastIndexOf("\n", MAX_CHUNK_CHARS);
-    if (splitAt < MAX_CHUNK_CHARS * 0.5) splitAt = MAX_CHUNK_CHARS;
-    chunks.push(remaining.slice(0, splitAt).trim());
+  // Keep the heading on every split part so locators do not collapse to the
+  // document title, which previously turned fragments of long sections into
+  // anonymous "directory" chunks that polluted retrieval.
+  const budget = Math.max(MAX_CHUNK_CHARS - prefix.length, MAX_CHUNK_CHARS * 0.5);
+  let remaining = content;
+  while (remaining.length > budget) {
+    let splitAt = remaining.lastIndexOf("\n", budget);
+    if (splitAt < budget * 0.5) splitAt = budget;
+    const piece = remaining.slice(0, splitAt).trim();
+    if (piece) chunks.push(`${prefix}${piece}`);
     remaining = remaining.slice(splitAt).trim();
   }
-  if (remaining) chunks.push(remaining);
+  if (remaining) chunks.push(`${prefix}${remaining}`);
 }
 
 function chunkMarkdown(body: string): string[] {
