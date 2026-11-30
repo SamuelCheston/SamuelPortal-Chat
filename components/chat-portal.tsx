@@ -51,16 +51,23 @@ import {
 } from "@mui/material";
 import { PortalMark } from "@/components/icons";
 import { ApiSettingsDialog, PrivacyDialog } from "@/components/dialogs";
+import { ChatHistoryDrawer } from "@/components/chat-history-drawer";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MarkdownMessage } from "@/components/markdown-message";
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import { emptyModelApiConfig, hasCustomModelConfig } from "@/lib/model-config";
 import { loadBrowserModelApiConfig, saveBrowserModelApiConfig } from "@/lib/model-config-storage";
 import {
-  clearBrowserChat,
-  loadBrowserChat,
+  clearChatHistory,
+  createConversation,
+  createConversationId,
+  emptyChatHistory,
+  loadChatHistory,
   messageText,
-  saveBrowserChat,
+  saveChatHistory,
+  titleFromMessages,
+  type ChatConversation,
+  type ChatHistory,
 } from "@/lib/chat-storage";
 import type { ChatUIMessage, ModelApiConfig } from "@/lib/types";
 
@@ -83,7 +90,9 @@ export function ChatPortal() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
   const [modelConfig, setModelConfig] = useState<ModelApiConfig>(emptyModelApiConfig);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [conversations, setConversations] = useState<ChatConversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState("");
   const [exportAnchorEl, setExportAnchorEl] = useState<HTMLElement | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
@@ -93,6 +102,8 @@ export function ChatPortal() {
   const followOutputRef = useRef(true);
   const interruptedRef = useRef(false);
   const messagesRef = useRef<ChatUIMessage[]>([]);
+  const conversationsRef = useRef<ChatConversation[]>([]);
+  const activeConversationIdRef = useRef("");
   const refreshHealth = useCallback(() => {
     fetch("/api/health", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
@@ -131,14 +142,30 @@ export function ChatPortal() {
   }, [messages]);
 
   useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+
+  useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
+      let loaded: ChatHistory;
       try {
-        setMessages(loadBrowserChat(window.localStorage));
+        loaded = loadChatHistory(window.localStorage);
       } catch {
+        loaded = emptyChatHistory();
         setStorageWarning(true);
       }
+      conversationsRef.current = loaded.conversations;
+      activeConversationIdRef.current = loaded.activeId;
+      setConversations(loaded.conversations);
+      setActiveConversationId(loaded.activeId);
+      const active = loaded.conversations.find((conversation) => conversation.id === loaded.activeId);
+      setMessages(active?.messages ?? []);
       try {
         setModelConfig(loadBrowserModelApiConfig(window.localStorage));
       } catch {
@@ -165,30 +192,52 @@ export function ChatPortal() {
     });
   }, [status, setMessages]);
 
+  const commitActiveConversation = useCallback((nextMessages: ChatUIMessage[]) => {
+    const activeId = activeConversationIdRef.current;
+    if (!activeId) return;
+    conversationsRef.current = conversationsRef.current.map((conversation) =>
+      conversation.id === activeId
+        ? {
+            ...conversation,
+            messages: nextMessages,
+            updatedAt: nextMessages.length ? Date.now() : conversation.updatedAt,
+            title: conversation.title || titleFromMessages(nextMessages),
+          }
+        : conversation,
+    );
+    setConversations(conversationsRef.current);
+  }, []);
+
+  const persistChat = useCallback(() => {
+    const activeId = activeConversationIdRef.current;
+    if (!activeId) return;
+    try {
+      if (!saveChatHistory(window.localStorage, { activeId, conversations: conversationsRef.current })) {
+        setStorageWarning(true);
+      }
+    } catch {
+      setStorageWarning(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (!hydrated || busy) return;
     const timer = window.setTimeout(() => {
-      try {
-        if (!saveBrowserChat(window.localStorage, messages)) setStorageWarning(true);
-      } catch {
-        setStorageWarning(true);
-      }
+      commitActiveConversation(messages);
+      persistChat();
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [messages, status, hydrated, busy]);
+  }, [messages, status, hydrated, busy, commitActiveConversation, persistChat]);
 
   useEffect(() => {
     if (!hydrated) return;
     const persist = () => {
-      try {
-        saveBrowserChat(window.localStorage, messagesRef.current);
-      } catch {
-        // The current page remains usable when browser storage is blocked.
-      }
+      commitActiveConversation(messagesRef.current);
+      persistChat();
     };
     window.addEventListener("pagehide", persist);
     return () => window.removeEventListener("pagehide", persist);
-  }, [hydrated]);
+  }, [hydrated, commitActiveConversation, persistChat]);
 
   useEffect(() => {
     refreshHealth();
@@ -338,21 +387,87 @@ export function ChatPortal() {
     }
   };
 
-  const clearChat = () => {
-    if (!confirmClear) {
-      setConfirmClear(true);
+  const startNewChat = () => {
+    if (busy) return;
+    setHistoryOpen(false);
+    setCopiedMessageId(null);
+    if (messagesRef.current.length === 0) {
+      textareaRef.current?.focus();
       return;
     }
-    if (busy) stop();
-    clearError();
+    commitActiveConversation(messagesRef.current);
+    const conversation = createConversation(createConversationId());
+    conversationsRef.current = [conversation, ...conversationsRef.current];
+    activeConversationIdRef.current = conversation.id;
+    setConversations(conversationsRef.current);
+    setActiveConversationId(conversation.id);
     setMessages([]);
+    clearError();
+    persistChat();
+    setAnnouncement(t("Announcement.newChat"));
+    textareaRef.current?.focus();
+  };
+
+  const switchConversation = (id: string) => {
+    if (busy) return;
+    setHistoryOpen(false);
+    if (id === activeConversationIdRef.current) {
+      textareaRef.current?.focus();
+      return;
+    }
+    commitActiveConversation(messagesRef.current);
+    persistChat();
+    const next = conversationsRef.current.find((conversation) => conversation.id === id);
+    if (!next) return;
+    activeConversationIdRef.current = next.id;
+    setActiveConversationId(next.id);
+    setMessages(next.messages);
+    setCopiedMessageId(null);
+    setAnnouncement(t("Announcement.switched"));
+    textareaRef.current?.focus();
+  };
+
+  const deleteConversation = (id: string) => {
+    if (busy) return;
+    const removingActive = id === activeConversationIdRef.current;
+    const remaining = conversationsRef.current.filter((conversation) => conversation.id !== id);
+    let nextActiveId = activeConversationIdRef.current;
+    if (removingActive) {
+      const next = [...remaining].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      if (next) {
+        nextActiveId = next.id;
+        setMessages(next.messages);
+      } else {
+        const conversation = createConversation(createConversationId());
+        remaining.push(conversation);
+        nextActiveId = conversation.id;
+        setMessages([]);
+      }
+    }
+    conversationsRef.current = remaining;
+    activeConversationIdRef.current = nextActiveId;
+    setConversations(remaining);
+    setActiveConversationId(nextActiveId);
+    persistChat();
+    setAnnouncement(t("Announcement.deleted"));
+  };
+
+  const clearAllConversations = () => {
+    if (busy) return;
     try {
-      clearBrowserChat(window.localStorage);
+      clearChatHistory(window.localStorage);
     } catch {
       setStorageWarning(true);
     }
-    setConfirmClear(false);
+    const conversation = createConversation(createConversationId());
+    conversationsRef.current = [conversation];
+    activeConversationIdRef.current = conversation.id;
+    setConversations([conversation]);
+    setActiveConversationId(conversation.id);
+    setMessages([]);
     setCopiedMessageId(null);
+    clearError();
+    setHistoryOpen(false);
     setAnnouncement(t("Announcement.cleared"));
     textareaRef.current?.focus();
   };
@@ -415,6 +530,16 @@ export function ChatPortal() {
           </MuiLink>
 
           <Stack direction="row" sx={{ alignItems: "center", gap: { xs: 0.25, sm: 1 } }}>
+            <Tooltip title={t("History.open")}>
+              <IconButton
+                onClick={() => setHistoryOpen(true)}
+                disabled={!hydrated}
+                aria-label={t("History.open")}
+                sx={{ width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: conversations.length > 1 ? "primary.main" : "text.secondary" }}
+              >
+                <HistoryRounded />
+              </IconButton>
+            </Tooltip>
             <LanguageSwitcher />
             <Tooltip title={healthDetail}>
               <Box
@@ -451,7 +576,7 @@ export function ChatPortal() {
                 aria-haspopup="menu"
                 aria-expanded={Boolean(exportAnchorEl)}
                 aria-controls={exportAnchorEl ? "chat-export-menu" : undefined}
-                sx={{ display: { xs: confirmClear ? "none" : "inline-flex", sm: "inline-flex" }, minWidth: { xs: 36, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.5 } }}
+                sx={{ display: "inline-flex", minWidth: { xs: 36, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.5 } }}
               >
                 <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
                   {t("Chat.export")}
@@ -463,15 +588,15 @@ export function ChatPortal() {
               <Button
                 type="button"
                 variant="text"
-                color={confirmClear ? "error" : "primary"}
+                color="primary"
                 startIcon={<AddCommentRounded />}
-                onClick={clearChat}
+                onClick={startNewChat}
                 disabled={busy}
-                aria-label={confirmClear ? t("Chat.confirmClearAria") : t("Chat.newAria")}
+                aria-label={t("Chat.newAria")}
                 sx={{ minWidth: { xs: 40, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.75 } }}
               >
-                <Box component="span" sx={{ display: { xs: confirmClear ? "inline" : "none", sm: "inline" } }}>
-                  {confirmClear ? t("Chat.confirmClear") : t("Chat.new")}
+                <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+                  {t("Chat.new")}
                 </Box>
               </Button>
             )}
@@ -761,6 +886,17 @@ export function ChatPortal() {
       </Box>
 
       <Box component="p" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</Box>
+      <ChatHistoryDrawer
+        open={historyOpen}
+        conversations={conversations}
+        activeId={activeConversationId}
+        busy={busy}
+        onClose={() => setHistoryOpen(false)}
+        onSelect={switchConversation}
+        onNew={startNewChat}
+        onDelete={deleteConversation}
+        onClearAll={clearAllConversations}
+      />
       <PrivacyDialog open={privacyOpen} onClose={closePrivacy} />
       {apiSettingsOpen && (
         <ApiSettingsDialog open onClose={() => setApiSettingsOpen(false)} value={modelConfig} onSave={saveApiSettings} />

@@ -5,7 +5,7 @@ Samuel 的第一人称作品门户对话应用。访客可以直接提问，门�
 - 框架：Next.js 16（App Router）+ React 19 + TypeScript
 - 模型：任意 OpenAI 兼容接口（服务端环境变量，或访客在浏览器里自带的配置）
 - 资料：`content/references/*.md` 与定时同步生成的 `content/references/generated/*.md` 本地检索；英文为源，中文仅作翻译与过渡；本地资料不足时，按白名单从 GitHub 抓取公开资料，并由一个受限的检索 Agent 挑选证据
-- 会话：只在访问者浏览器本地保存，可导出 Markdown / JSON
+- 会话：多段对话只在访问者浏览器本地保存，可切换、删除或导出 Markdown / JSON
 - 语言：简体中文 / English
 
 ## 目录结构
@@ -253,10 +253,10 @@ Skill 内容会追加到系统提示词之后，属于“主人预先配置的�
 
 以下是已发现但本次未修复的问题，按现状记录：
 
-- **没有 CI**：仓库没有 `.github/workflows`，`lint`、`typecheck`、`test` 都需要手动执行，合并前没有自动化门禁。
 - **没有组件测试**：`tests/` 只覆盖 `lib/` 纯函数与路由逻辑，Vitest 使用 `node` 环境，没有页面/组件级测试。
 - **限流是进程内 Map**：见 [lib/rate-limit.ts](lib/rate-limit.ts) 与 [app/api/chat/route.ts](app/api/chat/route.ts)。多进程/多实例之间不共享，重启即清零；并且客户端 Key 直接取 `x-forwarded-for`/`x-real-ip`，默认信任该头，代理未清洗时可被伪造绕过。
-- **缺少基础静态资源与安全头**：`public/` 为空，没有 favicon，也没有 `robots.txt`；`next.config.ts` 只设置了 4 个安全头，没有 CSP。
+- **缺少 CSP**：`next.config.ts` 设置了 4 个安全头，但没有 CSP；favicon、manifest、`robots.txt` 与 Open Graph 图片已由 `app/icon.svg`、`app/manifest.ts`、`app/robots.ts`、`app/opengraph-image.tsx` 提供。
+- **开发模式存在 MUI/Emotion 水合警告**：开发服务器下可观察到一次 hydration 警告，原因是 MUI 全局样式节点与客户端树顺序不一致，页面会由客户端重新生成；当前未接入 `AppRouterCacheProvider`，生产构建与功能不受影响。
 - **语言 Cookie 没有 `Secure`**：见 [components/language-switcher.tsx](components/language-switcher.tsx)，只写了 `Path=/; Max-Age=...; SameSite=Lax`，HTTPS 站点上也不会带 `Secure`。
 - **私有地址判断有两份实现且规则不一致**：[lib/model-config.ts](lib/model-config.ts) 的 `isPrivateAddress`/`isPrivateHostname` 覆盖 `.lan`、更多 IPv4 保留段和较完整的 IPv6 映射；[lib/remote-references.ts](lib/remote-references.ts) 内的 `isPrivateHostname` 只处理 `localhost`/`.local`/`.internal` 和少量 IPv4/IPv6 规则，两处对同一地址可能给出不同结论。
 

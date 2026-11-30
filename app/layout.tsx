@@ -6,11 +6,30 @@ import "./globals.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Metadata");
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000";
+  const title = t("title");
+  const description = t("description");
 
   return {
-    title: t("title"),
-    description: t("description"),
+    metadataBase: new URL(siteUrl),
+    title,
+    description,
+    applicationName: title,
+    alternates: { canonical: "/" },
     robots: { index: true, follow: true },
+    openGraph: {
+      type: "website",
+      siteName: title,
+      title,
+      description,
+      locale: "en_US",
+      alternateLocale: ["zh_CN"],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+    },
   };
 }
 

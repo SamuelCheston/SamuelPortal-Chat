@@ -1,14 +1,33 @@
 import type { ChatUIMessage } from "@/lib/types";
 
 export const CHAT_STORAGE_KEY = "samuel-portal-chat-v1";
+const MAX_CONVERSATIONS = 30;
 const MAX_MESSAGES = 80;
-const MAX_STORAGE_CHARS = 400_000;
+const MAX_STORAGE_CHARS = 1_000_000;
+const MAX_TITLE_CHARS = 48;
+
+export type ChatConversation = {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: ChatUIMessage[];
+};
+
+export type ChatHistory = {
+  activeId: string;
+  conversations: ChatConversation[];
+};
 
 export function messageText(message: ChatUIMessage): string {
   return message.parts
     .filter((part) => part.type === "text")
     .map((part) => part.text)
     .join("\n");
+}
+
+function cleanText(text: string): string {
+  return text.replace(/\[S\d+\]/g, "").trimEnd();
 }
 
 function parseMessage(value: unknown): ChatUIMessage | null {
@@ -26,7 +45,7 @@ function parseMessage(value: unknown): ChatUIMessage | null {
   const parts: ChatUIMessage["parts"] = [];
   for (const part of candidate.parts) {
     if (part.type === "text" && typeof part.text === "string") {
-      parts.push({ type: "text", text: part.text.slice(0, 50_000).replace(/\[S\d+\]/g, "").trimEnd() });
+      parts.push({ type: "text", text: cleanText(part.text.slice(0, 50_000)) });
     }
   }
   if (parts.length === 0) return null;
@@ -43,24 +62,140 @@ function parseMessage(value: unknown): ChatUIMessage | null {
   };
 }
 
-export function loadBrowserChat(storage: Storage): ChatUIMessage[] {
+function parseMessages(value: unknown): ChatUIMessage[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map(parseMessage)
+    .filter((message): message is ChatUIMessage => message !== null)
+    .slice(-MAX_MESSAGES);
+}
+
+export function createConversationId(): string {
+  const random = globalThis.crypto?.randomUUID?.();
+  return random || `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function titleFromMessages(messages: ChatUIMessage[], fallback = ""): string {
+  const question = messages.find((message) => message.role === "user");
+  const text = question ? messageText(question).replace(/\s+/g, " ").trim() : "";
+  if (!text) return fallback;
+  return text.length > MAX_TITLE_CHARS ? `${text.slice(0, MAX_TITLE_CHARS - 1)}…` : text;
+}
+
+export function createConversation(id: string, now = Date.now()): ChatConversation {
+  return { id, title: "", createdAt: now, updatedAt: now, messages: [] };
+}
+
+function parseConversation(value: unknown): ChatConversation | null {
+  if (!value || typeof value !== "object") return null;
+  const candidate = value as Partial<ChatConversation>;
+  if (typeof candidate.id !== "string" || !candidate.id) return null;
+  const messages = parseMessages(candidate.messages);
+  const createdAt =
+    typeof candidate.createdAt === "number" && Number.isFinite(candidate.createdAt)
+      ? candidate.createdAt
+      : Date.now();
+  const updatedAt =
+    typeof candidate.updatedAt === "number" && Number.isFinite(candidate.updatedAt)
+      ? candidate.updatedAt
+      : createdAt;
+  const title = typeof candidate.title === "string" ? candidate.title.trim() : "";
+  return {
+    id: candidate.id.slice(0, 128),
+    title: title ? title.slice(0, 120) : titleFromMessages(messages),
+    createdAt,
+    updatedAt,
+    messages,
+  };
+}
+
+export function emptyChatHistory(): ChatHistory {
+  const conversation = createConversation(createConversationId());
+  return { activeId: conversation.id, conversations: [conversation] };
+}
+
+export function loadChatHistory(storage: Storage): ChatHistory {
   const raw = storage.getItem(CHAT_STORAGE_KEY);
-  if (!raw || raw.length > MAX_STORAGE_CHARS) return [];
+  if (!raw) return emptyChatHistory();
   try {
-    const parsed = JSON.parse(raw) as { version?: unknown; messages?: unknown };
-    if (parsed.version !== 1 || !Array.isArray(parsed.messages)) return [];
-    return parsed.messages
-      .slice(-MAX_MESSAGES)
-      .map(parseMessage)
-      .filter((message): message is ChatUIMessage => message !== null);
+    const parsed = JSON.parse(raw) as {
+      version?: unknown;
+      messages?: unknown;
+      activeId?: unknown;
+      conversations?: unknown;
+    };
+
+    // Version 1 stored a single conversation. Promote it instead of dropping it.
+    if (parsed.version === 1) {
+      const messages = parseMessages(parsed.messages);
+      if (messages.length === 0) return emptyChatHistory();
+      const now = Date.now();
+      const conversation: ChatConversation = {
+        id: createConversationId(),
+        title: titleFromMessages(messages),
+        createdAt: now,
+        updatedAt: now,
+        messages,
+      };
+      return { activeId: conversation.id, conversations: [conversation] };
+    }
+
+    if (parsed.version !== 2 || !Array.isArray(parsed.conversations)) {
+      return emptyChatHistory();
+    }
+
+    const conversations = parsed.conversations
+      .map(parseConversation)
+      .filter((conversation): conversation is ChatConversation => conversation !== null)
+      .slice(0, MAX_CONVERSATIONS);
+    if (conversations.length === 0) return emptyChatHistory();
+
+    const activeId = conversations.some((conversation) => conversation.id === parsed.activeId)
+      ? String(parsed.activeId)
+      : conversations[0].id;
+    return { activeId, conversations };
   } catch {
-    return [];
+    return emptyChatHistory();
   }
 }
 
-export function saveBrowserChat(storage: Storage, messages: ChatUIMessage[]): boolean {
-  const payload = JSON.stringify({ version: 1, messages: messages.slice(-MAX_MESSAGES) });
+export function saveChatHistory(storage: Storage, history: ChatHistory): boolean {
+  const all = history.conversations
+    .filter((conversation) => conversation.messages.length > 0 || conversation.id === history.activeId)
+    .map((conversation) => ({
+      ...conversation,
+      messages: conversation.messages.slice(-MAX_MESSAGES),
+    }))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+
+  let conversations = all.slice(0, MAX_CONVERSATIONS);
+  const active = all.find((conversation) => conversation.id === history.activeId);
+  if (active && !conversations.some((conversation) => conversation.id === active.id)) {
+    conversations = [...conversations.slice(0, MAX_CONVERSATIONS - 1), active];
+  }
+
+  const activeId = active ? active.id : conversations[0]?.id ?? "";
+  if (!activeId) return false;
+
+  let payload = JSON.stringify({ version: 2, activeId, conversations });
+
+  // Drop the least recently used conversation first, never the active one.
+  while (payload.length > MAX_STORAGE_CHARS && conversations.length > 1) {
+    let oldestIndex = -1;
+    let oldestAt = Number.POSITIVE_INFINITY;
+    conversations.forEach((conversation, index) => {
+      if (conversation.id !== activeId && conversation.updatedAt < oldestAt) {
+        oldestAt = conversation.updatedAt;
+        oldestIndex = index;
+      }
+    });
+    if (oldestIndex === -1) break;
+    conversations.splice(oldestIndex, 1);
+    payload = JSON.stringify({ version: 2, activeId, conversations });
+  }
+
   if (payload.length > MAX_STORAGE_CHARS) return false;
+
   try {
     storage.setItem(CHAT_STORAGE_KEY, payload);
     return true;
@@ -69,7 +204,7 @@ export function saveBrowserChat(storage: Storage, messages: ChatUIMessage[]): bo
   }
 }
 
-export function clearBrowserChat(storage: Storage): void {
+export function clearChatHistory(storage: Storage): void {
   try {
     storage.removeItem(CHAT_STORAGE_KEY);
   } catch {

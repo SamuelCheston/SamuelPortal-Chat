@@ -55,3 +55,99 @@
     forced-color-adjust: none;
   }
 }
+
+.fallback-page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 32px 20px;
+  background: #f4f1ea;
+  color: #17211d;
+  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+.fallback-card {
+  width: min(560px, 100%);
+}
+
+.fallback-eyebrow {
+  margin: 0 0 8px;
+  color: #1f6b4f;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.17em;
+}
+
+.fallback-title {
+  margin: 0 0 14px;
+  font-family: "Iowan Old Style", "Palatino Linotype", "Noto Serif SC", "Songti SC", Georgia, serif;
+  font-size: clamp(30px, 6vw, 44px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+}
+
+.fallback-text {
+  margin: 0 0 24px;
+  color: #65716a;
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+.fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.fallback-primary,
+.fallback-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 20px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.fallback-primary {
+  background: #1f6b4f;
+  color: #ffffff;
+}
+
+.fallback-secondary {
+  border-color: #dcded5;
+  background: transparent;
+  color: inherit;
+}
+
+@media (prefers-color-scheme: dark) {
+  .fallback-page {
+    background: #111713;
+    color: #eef3ed;
+  }
+
+  .fallback-eyebrow {
+    color: #83c7a4;
+  }
+
+  .fallback-text {
+    color: #a7b3aa;
+  }
+
+  .fallback-primary {
+    background: #83c7a4;
+    color: #111713;
+  }
+
+  .fallback-secondary {
+    border-color: #334038;
+  }
+}
+
