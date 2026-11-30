@@ -88,9 +88,11 @@ function externalEntity(question: string, localChunks: ReferenceChunk[]): string
 }
 
 export function needsProactiveReferences(question: string, localChunks: ReferenceChunk[]): boolean {
-  if (AMBIGUOUS_ONLY.test(question.trim()) && latinTerms(question).length === 0) return false;
-  if (localChunks.length === 0) return true;
-  if (externalEntity(question, localChunks)) return true;
+  if (AMBIGUOUS_ONLY.test(question.trim())) return false;
+  const projects = mentionedProjects(question, localChunks);
+  const external = externalEntity(question, localChunks);
+  if (projects.length === 0 && !external) return false;
+  if (external) return true;
   if (STRONG_DETAIL_INTENT.test(question)) return true;
   if (!DETAIL_INTENT.test(question)) return false;
   const queryTokens = unique(tokenize(question));
