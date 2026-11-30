@@ -83,6 +83,27 @@ describe("reference retrieval", () => {
       expect.arrayContaining(["generated-scribe.stack", "generated-silo40.stack"]),
     );
   });
+
+  it("uses a project's root manifest instead of a nested helper module for a generic stack question", () => {
+    const stackChunk = (documentId: string, locator: string, content: string): ReferenceChunk => ({
+      id: `${documentId}:${locator}`,
+      documentId,
+      title: `${documentId} technology stack`,
+      locator,
+      content,
+      tokens: [...tokenize(locator), ...tokenize(content)],
+    });
+    const stackCorpus = [
+      stackChunk("generated-samuelclient.stack", "tools/e2e-handoff-sender/go.mod", "Technology stack: Go (from tools/e2e-handoff-sender/go.mod). Projects use Go."),
+      stackChunk("generated-samuelclient.stack", "go.mod", "Technology stack: Go 1.26 (from go.mod). Projects use Go."),
+      stackChunk("generated-scribe.stack", "Makefile", "Technology stack: not declared; GNU Make (from Makefile). Projects use Go."),
+      stackChunk("generated-scribe.stack", "go.mod", "Technology stack: Go 1.26.11 (from go.mod). Projects use Go."),
+    ];
+    const result = retrieveReferences("Which technology stack do these projects use?", stackCorpus);
+    const locatorFor = (documentId: string) => result.chunks.find((entry) => entry.documentId === documentId)?.locator;
+    expect(locatorFor("generated-samuelclient.stack")).toBe("go.mod");
+    expect(locatorFor("generated-scribe.stack")).toBe("go.mod");
+  });
 });
 
 describe("published portal references", () => {
