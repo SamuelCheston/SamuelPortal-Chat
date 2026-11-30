@@ -1,0 +1,360 @@
+import "server-only";
+
+import { createReferenceChunks, loadReferenceSources, referenceContentQuality } from "@/lib/references";
+import { retrieveRemoteReferences } from "@/lib/remote-references";
+import { tokenize } from "@/lib/text";
+import type { ReferenceChunk } from "@/lib/types";
+
+const MAX_QUERY_VARIANTS = 3;
+const MAX_SELECTED_CHUNKS = 8;
+const MAX_CHUNKS_PER_DOCUMENT = 2;
+const MAX_CHUNKS_PER_REPOSITORY = 4;
+const MIN_SCORE = 0.18;
+
+const DETAIL_INTENT = /哪几|哪些|分别|各自|哪一步|具体|步骤|流程|优先级|机制|原理|细节|怎么|如何|技术栈|用什么|roadmap|结局|第二因子|清单|名单|入口|架构|配置/i;
+const STRONG_DETAIL_INTENT = /哪几|哪些|分别|各自|哪一步|步骤|清单|名单|优先级|结局|roadmap|阶段|第二因子|七步|几步/i;
+const AMBIGUOUS_ONLY = /^(它|他们|她们|这个|那个|其|另一个)|另一个比|这俩|那两个/i;
+
+const TOPIC_HINTS: Array<[RegExp, string]> = [
+  [/第二因子|二步验证|2fa|多因子|mfa|totp|webauthn/i, "second factors TOTP WebAuthn email 2FA recovery key"],
+  [/roadmap|里程碑|阶段|m0|m1|m2|m3|m4|m5|m6|m7|做到哪/i, "roadmap milestones M0 M1 M2 M3 M4 M5 M6 M7"],
+  [/七步|向导|初始化|bootstrap|wizard|首次使用/i, "bootstrap wizard seven steps deployment path environment self-check secrets initialization artifact sources preflight execute health confirmation"],
+  [/路由|优先级|房号|后端|routing|prefix/i, "routing priority room code PreregisterReceive default backend longest prefix"],
+  [/结局|好结局|ending/i, "story endings INFORMATION REBELLION TIME good endings"],
+  [/技术栈|架构|实现|怎么|如何|原理|stack/i, "architecture implementation stack"],
+  [/部署|发布|回滚|制品|deploy|release|rollback/i, "deployment release rollback artifacts"],
+  [/皮肤|纹理|skin|texture/i, "skin texture upload storage preview"],
+  [/认证|账号|登录|令牌|oauth|auth|token|session/i, "authentication account OAuth2 token session"],
+];
+
+function unique<T>(values: T[]): T[] {
+  return [...new Set(values)];
+}
+
+function latinTerms(text: string): string[] {
+  return unique((text.match(/[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*/g) || [])
+    .filter((term) => term.length > 1));
+}
+
+function projectNames(localChunks: ReferenceChunk[]): string[] {
+  return unique(localChunks
+    .filter((chunk) => chunk.documentId === "project-further")
+    .map((chunk) => chunk.locator.replace(/（原 .*$/, "").trim())
+    .filter(Boolean));
+}
+
+function mentionedProjects(question: string, localChunks: ReferenceChunk[]): string[] {
+  const names = projectNames(localChunks);
+  const lower = question.toLowerCase();
+  return names.filter((name) => lower.includes(name.toLowerCase()));
+}
+
+function topicHints(question: string): string {
+  const hints = TOPIC_HINTS
+    .filter(([pattern]) => pattern.test(question))
+    .map(([, hint]) => hint);
+  return hints.length > 0 ? hints.join(" ") : "knowledge docs architecture";
+}
+
+const COMMON_ENGLISH_WORDS = new Set([
+  "what", "which", "this", "that", "these", "those", "portal", "project", "projects",
+  "explain", "english", "can", "you", "your", "start", "with", "should", "please",
+  "tell", "about", "and", "the", "for", "how", "why", "is", "are", "was", "were",
+  "does", "did", "have", "has", "from", "into", "they", "them", "there", "here",
+]);
+
+function properTerms(terms: string[]): string[] {
+  return terms.filter((term) =>
+    /[-_]/.test(term)
+    || /[a-z][A-Z]/.test(term)
+    || (term[0] === term[0].toUpperCase() && !COMMON_ENGLISH_WORDS.has(term.toLowerCase())));
+}
+
+function externalEntity(question: string, localChunks: ReferenceChunk[]): string {
+  const corpusTokens = new Set(localChunks.flatMap((chunk) => chunk.tokens));
+  const terms = properTerms(latinTerms(question));
+  if (terms.length === 0) return "";
+  const projects = mentionedProjects(question, localChunks).map((name) => name.toLowerCase());
+  const normalizedProjects = projects.map((name) => name.replace(/[^a-z0-9]/g, ""));
+  if (projects.length > 0 && terms.some((term) => normalizedProjects.some((project) => project.includes(term.toLowerCase().replace(/[^a-z0-9]/g, ""))))) {
+    return "";
+  }
+  const unknown = terms.filter((term) => !corpusTokens.has(term.toLowerCase()));
+  if (unknown.length === 0) return "";
+  return terms.join("-").toLowerCase();
+}
+
+export function needsProactiveReferences(question: string, localChunks: ReferenceChunk[]): boolean {
+  if (AMBIGUOUS_ONLY.test(question.trim()) && latinTerms(question).length === 0) return false;
+  if (localChunks.length === 0) return true;
+  if (externalEntity(question, localChunks)) return true;
+  if (STRONG_DETAIL_INTENT.test(question)) return true;
+  if (!DETAIL_INTENT.test(question)) return false;
+  const queryTokens = unique(tokenize(question));
+  const evidence = new Set(localChunks.flatMap((chunk) => chunk.tokens));
+  const coverage = queryTokens.filter((token) => evidence.has(token)).length / Math.max(1, queryTokens.length);
+  return coverage < 0.75;
+}
+
+export function buildProactiveQueries(question: string, localChunks: ReferenceChunk[]): string[] {
+  const variants = [question];
+  const projects = mentionedProjects(question, localChunks);
+  const hints = topicHints(question);
+  for (const project of projects.slice(0, 2)) {
+    variants.push(`${project} knowledge 知识库 docs ${hints} latest current`);
+  }
+  const external = externalEntity(question, localChunks);
+  if (external) {
+    variants.push(`${external} docs system prompt tools schema RAG context window token history latest current`);
+  }
+  return unique(variants).slice(0, MAX_QUERY_VARIANTS);
+}
+
+function repositoryKey(chunk: ReferenceChunk): string {
+  if (!chunk.url) return chunk.documentId;
+  try {
+    const url = new URL(chunk.url);
+    if (url.hostname === "github.com" || url.hostname === "raw.githubusercontent.com") {
+      return url.pathname.split("/").filter(Boolean).slice(0, 2).join("/").toLowerCase();
+    }
+  } catch {
+    return chunk.documentId;
+  }
+  return chunk.documentId;
+}
+
+const SCORE_STOP_WORDS = new Set([
+  "knowledge", "docs", "doc", "latest", "current", "system", "prompt", "prompts", "tools",
+  "tool", "schema", "schemas", "rag", "context", "window", "token", "tokens", "history",
+  "architecture", "implementation", "stack", "如何", "怎么", "什么", "哪些", "问题",
+]);
+
+export function selectProactiveChunks(
+  question: string,
+  localChunks: ReferenceChunk[],
+  candidates: ReferenceChunk[],
+): ReferenceChunk[] {
+  const projects = mentionedProjects(question, localChunks).map((name) => name.toLowerCase());
+  const external = externalEntity(question, localChunks);
+  const externalKey = external.replace(/[^a-z0-9]/g, "");
+  const evidenceTerms = topicTerms(question);
+  const queryTokens = unique(tokenize(question))
+    .filter((token) => token.length > 1 && !SCORE_STOP_WORDS.has(token));
+  if (queryTokens.length === 0) return [];
+
+  const uniqueCandidates = [...new Map(candidates.map((chunk) => [chunk.id, chunk])).values()];
+  const scored = uniqueCandidates.map((chunk, index) => {
+    const identity = `${chunk.url || ""} ${chunk.title} ${chunk.locator}`.toLowerCase();
+    const identityKey = identity.replace(/[^a-z0-9]/g, "");
+    const contentKey = Boolean(externalKey) && chunk.content.toLowerCase().replace(/[^a-z0-9]/g, "").includes(externalKey);
+    const externalMatch = !externalKey || identityKey.includes(externalKey) || contentKey;
+    const matched = queryTokens.filter((token) => chunk.tokens.includes(token)).length;
+    const coverage = matched / queryTokens.length;
+    const topicMatches = evidenceTerms.filter((term) => chunk.tokens.includes(term)).length;
+    const projectMatch = projects.some((project) => identity.includes(project));
+    const sourceMatch = projects.length === 0 || projectMatch || !chunk.url;
+    return {
+      chunk,
+      index,
+      coverage,
+      projectMatch,
+      sourceMatch,
+      externalMatch,
+      score: coverage + (projectMatch ? 0.75 : 0) + Math.min(1, topicMatches * 0.15),
+    };
+  }).filter(({ coverage, projectMatch, sourceMatch, externalMatch }) =>
+    sourceMatch && externalMatch && (projectMatch || coverage >= MIN_SCORE));
+
+  scored.sort((a, b) => b.score - a.score || a.index - b.index);
+
+  const selected: ReferenceChunk[] = [];
+  const perDocument = new Map<string, number>();
+  const perRepository = new Map<string, number>();
+  for (const { chunk } of scored) {
+    if (selected.length >= MAX_SELECTED_CHUNKS) break;
+    const documentCount = perDocument.get(chunk.documentId) || 0;
+    if (documentCount >= MAX_CHUNKS_PER_DOCUMENT) continue;
+    const repositoryCount = perRepository.get(repositoryKey(chunk)) || 0;
+    if (repositoryCount >= MAX_CHUNKS_PER_REPOSITORY) continue;
+    perDocument.set(chunk.documentId, documentCount + 1);
+    perRepository.set(repositoryKey(chunk), repositoryCount + 1);
+    selected.push(chunk);
+  }
+  return selected;
+}
+
+const DOCUMENT_PATH = /\.(?:md|mdx|txt)$/i;
+const MAX_DOC_FILES = 12;
+const MAX_DOC_BYTES = 40_000;
+
+let sourceListPromise: ReturnType<typeof loadReferenceSources> | null = null;
+
+function allReferenceSources() {
+  sourceListPromise ||= loadReferenceSources();
+  return sourceListPromise;
+}
+
+function repoFromUrl(value: string | undefined): string {
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    if (url.hostname !== "github.com" && url.hostname !== "raw.githubusercontent.com") return "";
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (parts.length < 2) return "";
+    const repo = parts[0] === "repos" ? parts.slice(1, 3) : parts.slice(0, 2);
+    if (repo.length < 2) return "";
+    return `${repo[0]}/${repo[1].replace(/\.git$/, "")}`;
+  } catch {
+    return "";
+  }
+}
+
+async function repositoriesForQuestion(
+  question: string,
+  localChunks: ReferenceChunk[],
+  candidates: ReferenceChunk[],
+): Promise<string[]> {
+  const repositories: string[] = [];
+  const projects = mentionedProjects(question, localChunks);
+  if (projects.length > 0) {
+    const sources = await allReferenceSources();
+    for (const project of projects) {
+      const source = sources.find((item) =>
+        `${item.title} ${item.context}`.includes(project) && repoFromUrl(item.url));
+      if (source) repositories.push(repoFromUrl(source.url));
+    }
+  }
+
+  const external = externalEntity(question, localChunks);
+  if (external) {
+    const key = external.replace(/[^a-z0-9]/g, "");
+    const matches = candidates
+      .map((chunk) => ({ chunk, repo: repoFromUrl(chunk.url) }))
+      .filter(({ chunk, repo }) => repo && `${chunk.url || ""} ${chunk.title}`.toLowerCase().replace(/[^a-z0-9]/g, "").includes(key));
+    matches.sort((a, b) => Number(/docs/i.test(b.repo)) - Number(/docs/i.test(a.repo)));
+    for (const match of matches) repositories.push(match.repo);
+  }
+
+  return unique(repositories.filter(Boolean)).slice(0, 2);
+}
+
+function documentPathPatterns(question: string): RegExp[] {
+  const patterns: RegExp[] = [];
+  if (/结局|ending/i.test(question)) patterns.push(/story|ending|good-end/i);
+  if (/系统提示|上下文|工具|context|token|prompt|tool|schema/i.test(question)) {
+    patterns.push(/context|token|prompt|tool|config|troubleshoot|feature/i);
+  }
+  if (/七步|向导|初始化|bootstrap|wizard|setup/i.test(question)) patterns.push(/wizard|bootstrap|setup|init|config/i);
+  if (/路由|优先级|房号|routing|priority/i.test(question)) patterns.push(/routing|room|code|route/i);
+  if (/roadmap|里程碑|阶段/i.test(question)) patterns.push(/roadmap|milestone/i);
+  if (/第二因子|认证|账号|auth|factor|2fa|security/i.test(question)) patterns.push(/account|auth|factor|second|security/i);
+  return patterns;
+}
+
+function topicTerms(question: string): string[] {
+  const terms: string[] = [];
+  if (/系统提示|上下文|工具|context|token|prompt|tool|schema/i.test(question)) {
+    terms.push("context", "token", "prompt", "tool", "schema", "history", "system");
+  }
+  if (/结局|ending/i.test(question)) {
+    terms.push("ending", "good", "information", "rebellion", "time", "共证", "越岭", "无人裁决");
+  }
+  if (/七步|向导|初始化|bootstrap|wizard|setup/i.test(question)) {
+    terms.push("wizard", "bootstrap", "setup", "initialization", "preflight");
+  }
+  if (/路由|优先级|routing|priority/i.test(question)) {
+    terms.push("routing", "priority", "prefix", "default", "preregister");
+  }
+  if (/roadmap|里程碑|阶段/i.test(question)) terms.push("roadmap", "milestone", "m0", "m7");
+  if (/第二因子|认证|账号|auth|factor|2fa/i.test(question)) {
+    terms.push("second", "factor", "totp", "webauthn", "recovery", "email");
+  }
+  return unique(terms);
+}
+
+async function fetchRepositoryDocs(
+  repository: string,
+  question: string,
+  signal: AbortSignal,
+): Promise<ReferenceChunk[]> {
+  const token = process.env.GITHUB_TOKEN?.trim();
+  const headers: HeadersInit = {
+    Accept: "application/vnd.github+json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+  const treeResponse = await fetch(`https://api.github.com/repos/${repository}/git/trees/HEAD?recursive=1`, {
+    headers,
+    signal,
+    cache: "no-store",
+  });
+  if (!treeResponse.ok) return [];
+  const tree = await treeResponse.json() as { tree?: Array<{ path?: string; type?: string }> };
+  const patterns = documentPathPatterns(question);
+  const paths = (tree.tree || [])
+    .filter((entry) => entry.type === "blob" && entry.path && DOCUMENT_PATH.test(entry.path))
+    .map((entry) => {
+      const path = entry.path as string;
+      const lower = path.toLowerCase();
+      const matches = patterns.filter((pattern) => pattern.test(lower)).length;
+      const exact = /good-endings|silo40-endings|context-window|follow-up-prompts/.test(lower) ? 3 : 0;
+      const score = matches * 2 + exact + (/readme/i.test(path) ? 0.5 : 0) - path.split("/").length * 0.05;
+      return { path, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_DOC_FILES);
+
+  const chunks = await Promise.all(paths.map(async ({ path }) => {
+    const url = `https://raw.githubusercontent.com/${repository}/HEAD/${path.split("/").map(encodeURIComponent).join("/")}`;
+    try {
+      const response = await fetch(url, { signal, cache: "no-store" });
+      if (!response.ok) return [];
+      const text = (await response.text()).slice(0, MAX_DOC_BYTES);
+      if (!text.trim()) return [];
+      return createReferenceChunks(`${repository}/${path}`, `${repository}/${path}`, text, {
+        url: `https://github.com/${repository}/blob/HEAD/${path}`,
+      });
+    } catch {
+      return [];
+    }
+  }));
+
+  return chunks.flat().filter((chunk) => referenceContentQuality(chunk) > 0);
+}
+
+async function fetchDocsForQuestion(
+  question: string,
+  localChunks: ReferenceChunk[],
+  candidates: ReferenceChunk[],
+  signal: AbortSignal,
+): Promise<ReferenceChunk[]> {
+  const repositories = await repositoriesForQuestion(question, localChunks, candidates);
+  if (repositories.length === 0) return [];
+  const groups = await Promise.all(repositories.map((repository) => {
+    try {
+      return fetchRepositoryDocs(repository, question, signal);
+    } catch {
+      return [];
+    }
+  }));
+  return groups.flat();
+}
+
+export async function retrieveProactiveReferences(
+  question: string,
+  localChunks: ReferenceChunk[],
+  signal: AbortSignal,
+): Promise<ReferenceChunk[]> {
+  if (!needsProactiveReferences(question, localChunks)) return [];
+  const variants = buildProactiveQueries(question, localChunks);
+  const groups = await Promise.all(variants.map(async (variant) => {
+    try {
+      return await retrieveRemoteReferences(variant, localChunks, signal);
+    } catch {
+      return [];
+    }
+  }));
+  const candidates = groups.flat();
+  const docs = await fetchDocsForQuestion(question, localChunks, candidates, signal);
+  return selectProactiveChunks(question, localChunks, [...candidates, ...docs]);
+}

@@ -8,8 +8,9 @@ import { loadReferenceCorpus } from "@/lib/references";
 import { researchRemoteReferences } from "@/lib/reference-agent";
 import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { loadFixedSkill } from "@/lib/skills";
+import { retrieveProactiveReferences } from "@/lib/proactive-retrieval";
 import { contextualizeQuery, retrieveReferences } from "@/lib/retrieval";
-import type { ChatUIMessage, ModelApiConfig } from "@/lib/types";
+import type { ChatUIMessage, ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
 export const maxDuration = 180;
 export const runtime = "nodejs";
@@ -189,6 +190,9 @@ export async function POST(request: Request): Promise<Response> {
   const signal = AbortSignal.any([request.signal, timeoutController.signal]);
   activeRequests += 1;
   try {
+    const proactiveChunks = modelEnabled
+      ? await retrieveProactiveReferences(query, localChunks, signal)
+      : [];
     const remoteChunks = modelEnabled
       ? await retrieveRemoteReferences(query, localChunks, signal)
       : [];
@@ -196,7 +200,13 @@ export async function POST(request: Request): Promise<Response> {
       enabled: modelEnabled,
       modelConfig,
     });
-    const chunks = [...localChunks, ...researchedChunks];
+    const chunks: ReferenceChunk[] = [];
+    const seen = new Set<string>();
+    for (const chunk of [...localChunks, ...proactiveChunks, ...researchedChunks]) {
+      if (seen.has(chunk.id)) continue;
+      seen.add(chunk.id);
+      chunks.push(chunk);
+    }
     const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);
