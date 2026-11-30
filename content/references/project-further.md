@@ -6,7 +6,7 @@ summary: 我的单个项目进一步参考，用简洁段落说明职责、上�
 tags: 项目进一步参考, ADR, 知识库, Wiki, API 契约, roadmap, runbook
 lang: zh
 status: temporary
-canonical: projects.en.md
+canonical: project-further.en.md
 ---
 
 # Samuel 项目进一步参考

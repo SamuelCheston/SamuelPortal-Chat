@@ -39,8 +39,8 @@ function latinTerms(text: string): string[] {
 function projectNames(localChunks: ReferenceChunk[]): string[] {
   return unique(localChunks
     .filter((chunk) => chunk.documentId === "project-further")
-    .map((chunk) => chunk.locator.replace(/（原 .*$/, "").trim())
-    .filter(Boolean));
+    .map((chunk) => chunk.locator.replace(/（原 .*$/, "").replace(/\s*\([^)]*\)\s*$/, "").trim())
+    .filter((name) => name && name !== "Samuel 项目进一步参考" && name !== "Samuel's projects: further reference"));
 }
 
 function mentionedProjects(question: string, localChunks: ReferenceChunk[]): string[] {

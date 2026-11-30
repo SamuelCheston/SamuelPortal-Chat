@@ -343,7 +343,7 @@
     {
       "id": "operations",
       "section": "部署、制品与运维",
-      "pattern": "部署生态|制品分发|运维生态|发布体系|ci/cd",
+      "pattern": "部署生态|部署|制品分发|制品|运维生态|发布体系|ci/cd",
       "projects": ["MC-Contract", "Cupbearer", "Cupbearer-WebUI", "Tinyvisor", "Grail", "SamuelClient-releaser", "BS2HA"],
       "required": []
     },

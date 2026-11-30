@@ -3,6 +3,7 @@ title: MatchCore ecosystem: how the projects fit together
 publishedAt: 2026-11-30
 summary: English source notes for the MatchCore ecosystem: identity and skins, Minecraft authentication and migration, Rusted Warfare matchmaking, deployment and release, portals, games and comparisons.
 tags: MatchCore, Armorial, ecosystem, Minecraft, Rusted Warfare, deployment
+lang: en
 ---
 
 # MatchCore ecosystem: how the projects fit together
@@ -12,6 +13,9 @@ MatchCore is a connected portfolio that spans Minecraft and Rusted Warfare, not 
 
 ## Identity and skin chain
 The mainline is Armorial-Core, Armorial-WebUI, HA-WebUI-SDKHandler, HRPAuth-Yggdrasil-API and HASkinLib. Armorial-Core owns accounts, token lifecycles, second factors and service registration; Armorial-WebUI is the login, account-security and skin-management surface; HA-WebUI-SDKHandler injects service SDKs into that interface at build time; HRPAuth-Yggdrasil-API turns the account layer into Yggdrasil authentication, session and profile endpoints; HASkinLib stores and serves skin textures and validates users through the core API. HASkinLib and the Yggdrasil service share texture files at the deployment layer and do not call each other over HTTP. Around that mainline, HASkinProxy serves CustomSkinLoader clients, WinnerProxy handles mixed Armorial/Mojang session checks, Scribe migrates legacy accounts, HRPAuth-Velocity binds in-game identities and SamuelClient is the launcher. The two PHP repositories are historical archives, not current services; MC-Contract defines the API boundary rather than running as a service.
+
+## Design system and front-end assembly
+ha-ui is my source-level design system for desktop tools: Tailwind v4 `--ha-*` tokens, Radix components and a dark arena style keep MatchCoreArena-Client, SamuelClient and the operations interfaces consistent. ha-assets provides themed SVGs, mapping icons, states, flows, ranks and brand assets to stable IDs shared by MatchCoreArena-Client and SamuelClient. Armorial-WebUI hosts the ecosystem pages, and HA-WebUI-SDKHandler injects service SDKs at build time; MatchCoreArena-Client, MatchCoreArena-MaintenanceView and Cupbearer-WebUI each use the interface technology that fits their desktop or operations context. Together they form the current shared front-end toolchain; the design system, the assets and the SDK build tool are not standalone business services.
 
 ## Minecraft authentication and migration
 For everyday sign-in, the active path is Armorial-Core with HRPAuth-Yggdrasil-API: the core validates accounts while the Yggdrasil service exposes authentication, session and profile endpoints to Minecraft clients. Server-side checks can go through WinnerProxy when a player base mixes Armorial and Mojang accounts. Scribe is for old Yggdrasil users: it proxies to the legacy upstream, fixes a permanent upstream binding on first authentication, never stores passwords and blocks further operations until the migration result is known; its core milestones are done and canary rollout is still pending. BS2HA is the earlier one-off path for BlessingSkin data: it converts a database dump and textures offline and is still usable, but new migration work should use Scribe. HRPAuth-Velocity handles in-game registration and binding, and SamuelClient uses the same account layer for launcher login. The PHP mock and debugger were early development tools and are not protocol authorities.

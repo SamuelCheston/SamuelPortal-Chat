@@ -10,7 +10,53 @@ const MAX_TIMELINE_RESULTS = 2;
 const MAX_SINGLE_PROJECT_RESULTS = 3;
 const MAX_ECOSYSTEM_SUPPLEMENTS = 1;
 const MAX_PORTFOLIO_RESULTS = 4;
-const STRUCTURAL_LOCATORS = new Set(["完整项目清单", "项目文档入口"]);
+const STRUCTURAL_LOCATORS = new Set([
+  "完整项目清单", "项目文档入口", "Complete project list", "Project documentation entry",
+]);
+
+// Root references are English-first; Chinese headings survive only as the
+// fallback for a document without an English canonical yet. Each lookup
+// resolves the English heading first and keeps the Chinese one as backup.
+const SECTION_ALIASES: Record<string, Array<[english: string, chinese: string]>> = {
+  welcome: [
+    ["Privacy and conversation history", "隐私与对话历史"],
+  ],
+  history: [
+    ["Armorial rename timeline", "Armorial 品牌时间线"],
+    ["Renamed projects", "其他名称沿革"],
+  ],
+  projects: [
+    ["Project map", "作品总览"],
+    ["Complete project list", "完整项目清单"],
+    ["Project documentation entry", "项目文档入口"],
+    ["Samuel's projects: per-project notes", "Samuel 的项目目录"],
+  ],
+  ecosystems: [
+    ["What MatchCore is", "MatchCore 全景"],
+    ["What MatchCore is", "MatchCore 生态全景"],
+    ["Identity and skin chain", "Armorial 身份生态"],
+    ["Identity and skin chain", "Minecraft 皮肤站"],
+    ["Design system and front-end assembly", "设计系统与前端装配"],
+    ["Minecraft authentication and migration", "Minecraft 认证与账号迁移"],
+    ["Rusted Warfare and matchmaking chain", "MatchCoreArena 与 Rusted Warfare"],
+    ["Deployment, contracts and release chain", "部署、制品与运维"],
+    ["Portals, documentation and games", "门户、文档与模拟游戏"],
+  ],
+};
+
+function sectionNames(documentId: string, locator: string): string[] {
+  const alias = SECTION_ALIASES[documentId]?.find(([english, chinese]) => english === locator || chinese === locator);
+  return alias ? [alias[0], alias[1]] : [locator];
+}
+
+function projectEntryName(locator: string): string {
+  return locator.replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
+}
+
+function projectEntryNames(locator: string): string[] {
+  const legacy = locator.match(/[（(](?:原|formerly)\s*([^）)]+)[）)]/i)?.[1]?.trim();
+  return legacy ? [projectEntryName(locator), legacy] : [projectEntryName(locator)];
+}
 
 export type RetrievalResult = {
   chunks: ReferenceChunk[];
@@ -49,17 +95,17 @@ function ecosystemRoute(query: string): EcosystemRoute | undefined {
 
 function historySections(query: string): string[] {
   if (!/改名|更名|何时|什么时候|历史|rename|rebrand|when/i.test(query)) return [];
-  if (/hrpauth|armorial/i.test(query)) return ["Armorial 品牌时间线"];
-  if (/ha-contract|ha-services|hrpauth-spigot|rw-hps|samuelportal/i.test(query)) return ["其他名称沿革"];
+  if (/hrpauth|armorial/i.test(query)) return ["Armorial rename timeline"];
+  if (/ha-contract|ha-services|hrpauth-spigot|rw-hps|samuelportal/i.test(query)) return ["Renamed projects"];
   return [];
 }
 
 function projectDetails(query: string, corpus: ReferenceChunk[]): ReferenceChunk[] {
   return corpus.filter(({ documentId, locator }) => {
-    if (documentId !== "project-further" || locator === "Samuel 项目进一步参考") return false;
-    const names = locator.split(/（原 /);
-    return names.some((name) => {
-      const projectName = name.replace(/）$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (documentId !== "project-further") return false;
+    if (locator === "Samuel 项目进一步参考" || locator === "Samuel's projects: further reference") return false;
+    return projectEntryNames(locator).some((name) => {
+      const projectName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       return new RegExp(`(^|[^a-z0-9])${projectName}([^a-z0-9]|$)`, "i").test(query);
     });
   });
@@ -126,7 +172,7 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
 
   const expandedQuery = [
     query,
-    route?.section,
+    ...(route ? sectionNames("ecosystems", route.section) : []),
     ...(route?.projects || []),
     ...timeline,
   ].filter(Boolean).join(" ");
@@ -138,9 +184,18 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
     seen.add(chunk.id);
     selected.push(chunk);
   };
-  const fromDocument = (documentId: string, locator: string) => corpus.find(
-    (chunk) => chunk.documentId === documentId && chunk.locator === locator,
-  );
+  const fromDocument = (documentId: string, locator: string) => {
+    for (const section of sectionNames(documentId, locator)) {
+      const found = corpus.find((chunk) => chunk.documentId === documentId && chunk.locator === section);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const fromProjectDocument = (displayName: string) => {
+    const target = projectEntryName(displayName).toLowerCase();
+    return corpus.find((chunk) =>
+      chunk.documentId === "project-further" && projectEntryName(chunk.locator).toLowerCase() === target);
+  };
 
   let limit = MAX_RESULTS;
   if (siteInfo) {
@@ -157,7 +212,7 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
     limit = MAX_SINGLE_PROJECT_RESULTS;
   } else if (route) {
     add(fromDocument("ecosystems", route.section));
-    for (const project of route.required || []) add(fromDocument("project-further", project));
+    for (const project of route.required || []) add(fromProjectDocument(project));
     limit = (route.required?.length || 0) + 1 + MAX_ECOSYSTEM_SUPPLEMENTS;
   } else if (portfolio) {
     add(fromDocument("projects", "作品总览"));

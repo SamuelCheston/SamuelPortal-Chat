@@ -3,6 +3,7 @@ title: Samuel's projects: name history
 publishedAt: 2026-11-30
 summary: Confirmed rename dates for Armorial, plus old-name mappings for MC-Contract, HRPAuth-Velocity, Cupbearer, SamuelPortal and Avalon-Helper.
 tags: Armorial, HRPAuth, rename, rebrand, history
+lang: en
 ---
 
 # Samuel's projects: name history

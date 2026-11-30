@@ -78,6 +78,16 @@
       "title": "我的世界皮肤站",
       "description": "看一套身份与皮肤服务如何组合",
       "prompt": "我的世界皮肤站由哪些项目组成？它们各自负责什么？"
+    },
+    "identity": {
+      "title": "Armorial 身份生态",
+      "description": "看身份核心如何连接各服务",
+      "prompt": "Armorial 身份生态由哪些项目组成？它们如何配合？"
+    },
+    "history": {
+      "title": "项目改名与沿革",
+      "description": "查已确认的改名节点与旧名",
+      "prompt": "HRPAuth 是什么时候改名为 Armorial 的？"
     }
   },
   "Messages": {
