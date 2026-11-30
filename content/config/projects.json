@@ -1,0 +1,372 @@
+{
+  "version": 1,
+  "sourceLanguage": "en",
+  "projects": [
+    {
+      "name": "ha-ui",
+      "displayName": "ha-ui",
+      "repository": "https://github.com/CoreMatch/ha-ui",
+      "aliases": [],
+      "ecosystems": ["design-system"]
+    },
+    {
+      "name": "ha-assets",
+      "displayName": "ha-assets",
+      "repository": "https://github.com/SamuelCheston/ha-assets",
+      "aliases": [],
+      "ecosystems": ["design-system"]
+    },
+    {
+      "name": "Armorial-WebUI",
+      "displayName": "Armorial-WebUI（原 HRPAuth-WebUI）",
+      "repository": "https://github.com/CoreMatch/Armorial-WebUI",
+      "aliases": ["HRPAuth-WebUI"],
+      "ecosystems": ["minecraft-skin", "armorial", "design-system"]
+    },
+    {
+      "name": "Armorial-Core",
+      "displayName": "Armorial-Core（原 HRPAuth）",
+      "repository": "https://github.com/CoreMatch/Armorial-Core",
+      "aliases": ["HRPAuth", "HRPAuth-Core"],
+      "ecosystems": ["minecraft-skin", "armorial", "minecraft-auth", "matchcore-overview"]
+    },
+    {
+      "name": "HA-WebUI-SDKHandler",
+      "displayName": "HA-WebUI-SDKHandler",
+      "repository": "https://github.com/CoreMatch/HA-WebUI-SDKHandler",
+      "aliases": [],
+      "ecosystems": ["minecraft-skin", "armorial", "design-system"]
+    },
+    {
+      "name": "HRPAuth-Backend-PHP",
+      "displayName": "HRPAuth-Backend-PHP",
+      "repository": "https://github.com/CoreMatch/HRPAuth-Backend-PHP",
+      "aliases": [],
+      "ecosystems": ["armorial"]
+    },
+    {
+      "name": "HRPAuth-Legacy",
+      "displayName": "HRPAuth-Legacy",
+      "repository": "https://github.com/CoreMatch/HRPAuth-Legacy",
+      "aliases": [],
+      "ecosystems": ["armorial"]
+    },
+    {
+      "name": "HRPAuth-Yggdrasil-API",
+      "displayName": "HRPAuth-Yggdrasil-API",
+      "repository": "https://github.com/CoreMatch/HRPAuth-Yggdrasil-API",
+      "aliases": ["Yggdrasil-API"],
+      "ecosystems": ["minecraft-skin", "minecraft-auth"]
+    },
+    {
+      "name": "Scribe",
+      "displayName": "Scribe",
+      "repository": "https://github.com/CoreMatch/Scribe",
+      "aliases": [],
+      "ecosystems": ["minecraft-skin", "minecraft-auth"]
+    },
+    {
+      "name": "WinnerProxy",
+      "displayName": "WinnerProxy",
+      "repository": "https://github.com/CoreMatch/WinnerProxy",
+      "aliases": [],
+      "ecosystems": ["minecraft-skin", "minecraft-auth"]
+    },
+    {
+      "name": "HASkinLib",
+      "displayName": "HASkinLib",
+      "repository": "https://github.com/CoreMatch/HASkinLib",
+      "aliases": [],
+      "ecosystems": ["minecraft-skin", "minecraft-auth"]
+    },
+    {
+      "name": "HASkinProxy",
+      "displayName": "HASkinProxy",
+      "repository": "https://github.com/CoreMatch/HASkinProxy",
+      "aliases": [],
+      "ecosystems": ["minecraft-skin", "minecraft-auth"]
+    },
+    {
+      "name": "SamuelClient",
+      "displayName": "SamuelClient",
+      "repository": "https://github.com/CoreMatch/SamuelClient",
+      "aliases": [],
+      "ecosystems": ["minecraft-skin", "minecraft-auth"]
+    },
+    {
+      "name": "HRPAuth-Velocity",
+      "displayName": "HRPAuth-Velocity（原 HRPAuth-Spigot）",
+      "repository": "https://github.com/CoreMatch/HRPAuth-Velocity",
+      "aliases": ["HRPAuth-Spigot"],
+      "ecosystems": ["minecraft-skin", "minecraft-auth"]
+    },
+    {
+      "name": "PHP-zggdrasil-mock",
+      "displayName": "PHP-zggdrasil-mock",
+      "repository": "https://github.com/CoreMatch/PHP-zggdrasil-mock",
+      "aliases": [],
+      "ecosystems": []
+    },
+    {
+      "name": "PHP-yggdrasil-api-debugger",
+      "displayName": "PHP-yggdrasil-api-debugger",
+      "repository": "https://github.com/CoreMatch/PHP-yggdrasil-api-debugger",
+      "aliases": [],
+      "ecosystems": []
+    },
+    {
+      "name": "Avalon",
+      "displayName": "Avalon",
+      "repository": "https://github.com/CoreMatch/Avalon",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena"]
+    },
+    {
+      "name": "Avalon-Helper",
+      "displayName": "Avalon-Helper",
+      "repository": "https://github.com/CoreMatch/Avalon-Helper",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena"]
+    },
+    {
+      "name": "Cascade",
+      "displayName": "Cascade",
+      "repository": "https://github.com/CoreMatch/Cascade",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena"]
+    },
+    {
+      "name": "MCA-Cascade",
+      "displayName": "MCA-Cascade",
+      "repository": "https://github.com/CoreMatch/MCA-Cascade",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena"]
+    },
+    {
+      "name": "RW-Mod-Injector",
+      "displayName": "RW-Mod-Injector",
+      "repository": "https://github.com/CoreMatch/RW-Mod-Injector",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena"]
+    },
+    {
+      "name": "MatchCoreArena-Server",
+      "displayName": "MatchCoreArena-Server",
+      "repository": "https://github.com/CoreMatch/MatchCoreArena-Server",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena", "matchcore-overview"]
+    },
+    {
+      "name": "BedwarsRel-MCA",
+      "displayName": "BedwarsRel-MCA",
+      "repository": "https://github.com/CoreMatch/BedwarsRel-MCA",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena"]
+    },
+    {
+      "name": "MatchCoreArena-Client",
+      "displayName": "MatchCoreArena-Client",
+      "repository": "https://github.com/CoreMatch/MatchCoreArena-Client",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena"]
+    },
+    {
+      "name": "MatchCoreArena-VelocityGate",
+      "displayName": "MatchCoreArena-VelocityGate",
+      "repository": "https://github.com/CoreMatch/MatchCoreArena-VelocityGate",
+      "aliases": [],
+      "ecosystems": ["matchcore-arena"]
+    },
+    {
+      "name": "MC-Contract",
+      "displayName": "MC-Contract（原 HA-Contract）",
+      "repository": "https://github.com/CoreMatch/MC-Contract",
+      "aliases": ["HA-Contract"],
+      "ecosystems": ["operations"]
+    },
+    {
+      "name": "Tinyvisor",
+      "displayName": "Tinyvisor",
+      "repository": "https://github.com/SamuelCheston/Tinyvisor",
+      "aliases": [],
+      "ecosystems": ["operations"]
+    },
+    {
+      "name": "MatchCoreArena-MaintenanceView",
+      "displayName": "MatchCoreArena-MaintenanceView",
+      "repository": "https://github.com/CoreMatch/MatchCoreArena-MaintenanceView",
+      "aliases": [],
+      "ecosystems": []
+    },
+    {
+      "name": "BS2HA",
+      "displayName": "BS2HA",
+      "repository": "https://github.com/CoreMatch/BS2HA",
+      "aliases": [],
+      "ecosystems": ["operations"]
+    },
+    {
+      "name": "Cupbearer",
+      "displayName": "Cupbearer（原 HA-Services-Deployer）",
+      "repository": "https://github.com/CoreMatch/Cupbearer",
+      "aliases": ["HA-Services-Deployer"],
+      "ecosystems": ["operations", "matchcore-overview"]
+    },
+    {
+      "name": "Cupbearer-WebUI",
+      "displayName": "Cupbearer-WebUI（原 HA-Services-MaintenanceView）",
+      "repository": "https://github.com/CoreMatch/Cupbearer-WebUI",
+      "aliases": ["HA-Services-MaintenanceView"],
+      "ecosystems": ["operations"]
+    },
+    {
+      "name": "Grail",
+      "displayName": "Grail",
+      "repository": "https://github.com/CoreMatch/Grail",
+      "aliases": [],
+      "ecosystems": ["operations"]
+    },
+    {
+      "name": "SamuelClient-releaser",
+      "displayName": "SamuelClient-releaser",
+      "repository": "https://github.com/CoreMatch/SamuelClient-releaser",
+      "aliases": [],
+      "ecosystems": ["operations"]
+    },
+    {
+      "name": "SamuelWiki",
+      "displayName": "SamuelWiki",
+      "repository": "https://github.com/SamuelCheston/SamuelWiki",
+      "aliases": [],
+      "ecosystems": ["simulation-games", "portal-docs", "matchcore-overview"]
+    },
+    {
+      "name": "SamuelPortal-Classic",
+      "displayName": "SamuelPortal-Classic（原 SamuelPortal）",
+      "repository": "https://github.com/SamuelCheston/SamuelPortal-Classic",
+      "aliases": ["SamuelPortal"],
+      "ecosystems": ["portal-docs"]
+    },
+    {
+      "name": "SamuelPortal-Chat",
+      "displayName": "SamuelPortal-Chat",
+      "repository": "https://github.com/SamuelCheston/SamuelPortal-Chat",
+      "aliases": [],
+      "ecosystems": ["simulation-games", "portal-docs"]
+    },
+    {
+      "name": "MatchCore-Portal",
+      "displayName": "MatchCore-Portal",
+      "repository": "https://github.com/CoreMatch/MatchCore-Portal",
+      "aliases": [],
+      "ecosystems": ["portal-docs"]
+    },
+    {
+      "name": "SamuelCheston",
+      "displayName": "SamuelCheston",
+      "repository": "https://github.com/SamuelCheston/SamuelCheston",
+      "aliases": [],
+      "ecosystems": ["portal-docs"]
+    },
+    {
+      "name": "HRPAuth-Wiki",
+      "displayName": "HRPAuth-Wiki",
+      "repository": "https://github.com/CoreMatch/HRPAuth-Wiki",
+      "aliases": [],
+      "ecosystems": ["portal-docs"]
+    },
+    {
+      "name": "AccessibilitiesCore",
+      "displayName": "AccessibilitiesCore",
+      "repository": "https://github.com/SamuelCheston/AccessibilitiesCore",
+      "aliases": [],
+      "ecosystems": []
+    },
+    {
+      "name": "Sexual-Repression-Calculator",
+      "displayName": "Sexual-Repression-Calculator",
+      "repository": "https://github.com/SamuelCheston/Sexual-Repression-Calculator",
+      "aliases": [],
+      "ecosystems": []
+    },
+    {
+      "name": "Silo40",
+      "displayName": "Silo40",
+      "repository": "https://github.com/SamuelCheston/Silo40",
+      "aliases": [],
+      "ecosystems": ["simulation-games"]
+    },
+    {
+      "name": "MartialArtSchool",
+      "displayName": "MartialArtSchool",
+      "repository": "https://github.com/SamuelCheston/MartialArtSchool",
+      "aliases": [],
+      "ecosystems": ["simulation-games"]
+    }
+  ],
+  "ecosystems": [
+    {
+      "id": "minecraft-skin",
+      "section": "Minecraft 皮肤站",
+      "pattern": "皮肤站|皮肤服务|皮肤生态|minecraft skin|skin (station|site)",
+      "projects": ["Armorial-Core", "HRPAuth-Yggdrasil-API", "HASkinLib", "Armorial-WebUI", "HA-WebUI-SDKHandler", "HASkinProxy", "WinnerProxy", "Scribe", "HRPAuth-Velocity", "SamuelClient"],
+      "required": ["Armorial-Core", "HRPAuth-Yggdrasil-API", "HASkinLib", "Armorial-WebUI", "HA-WebUI-SDKHandler"]
+    },
+    {
+      "id": "armorial",
+      "section": "Armorial 身份生态",
+      "pattern": "armorial|hrpauth|身份生态|认证生态|账号生态|oauth",
+      "projects": ["Armorial-Core", "Armorial-WebUI", "HA-WebUI-SDKHandler", "HRPAuth-Legacy", "HRPAuth-Backend-PHP"],
+      "required": ["Armorial-Core", "Armorial-WebUI"]
+    },
+    {
+      "id": "design-system",
+      "section": "设计系统与前端装配",
+      "pattern": "设计系统|前端装配|sdkhandler|ha-ui|ha-assets",
+      "projects": ["ha-ui", "ha-assets", "HA-WebUI-SDKHandler", "Armorial-WebUI"],
+      "required": ["ha-ui", "ha-assets", "HA-WebUI-SDKHandler"]
+    },
+    {
+      "id": "minecraft-auth",
+      "section": "Minecraft 认证与账号迁移",
+      "pattern": "我的世界|minecraft|yggdrasil|启动器生态",
+      "projects": ["Armorial-Core", "HRPAuth-Yggdrasil-API", "Scribe", "WinnerProxy", "SamuelClient", "HRPAuth-Velocity", "HASkinLib", "HASkinProxy"],
+      "required": []
+    },
+    {
+      "id": "matchcore-arena",
+      "section": "MatchCoreArena 与 Rusted Warfare",
+      "pattern": "rusted warfare|匹配生态|比赛匹配|评级生态|房间路由",
+      "projects": ["Avalon", "Avalon-Helper", "Cascade", "MCA-Cascade", "RW-Mod-Injector", "MatchCoreArena-Server", "BedwarsRel-MCA", "MatchCoreArena-Client", "MatchCoreArena-VelocityGate"],
+      "required": []
+    },
+    {
+      "id": "operations",
+      "section": "部署、制品与运维",
+      "pattern": "部署生态|制品分发|运维生态|发布体系|ci/cd",
+      "projects": ["MC-Contract", "Cupbearer", "Cupbearer-WebUI", "Tinyvisor", "Grail", "SamuelClient-releaser", "BS2HA"],
+      "required": []
+    },
+    {
+      "id": "simulation-games",
+      "section": "门户、文档与模拟游戏",
+      "pattern": "模拟游戏生态|游戏引擎|题材框架",
+      "projects": ["Silo40", "MartialArtSchool", "SamuelWiki", "SamuelPortal-Chat"],
+      "required": []
+    },
+    {
+      "id": "portal-docs",
+      "section": "门户、文档与模拟游戏",
+      "pattern": "门户生态|文档体系|知识库生态",
+      "projects": ["SamuelWiki", "HRPAuth-Wiki", "SamuelPortal-Classic", "SamuelPortal-Chat", "MatchCore-Portal", "SamuelCheston"],
+      "required": []
+    },
+    {
+      "id": "matchcore-overview",
+      "section": "MatchCore 全景",
+      "pattern": "matchcore(?![a-z-])|互联生态|生态全景",
+      "projects": ["Armorial-Core", "MatchCoreArena-Server", "Cupbearer", "SamuelWiki"],
+      "required": []
+    }
+  ]
+}
