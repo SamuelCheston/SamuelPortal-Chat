@@ -32,6 +32,7 @@ const prompt = await server.ssrLoadModule("/lib/prompt.ts");
 const skills = await server.ssrLoadModule("/lib/skills.ts");
 const remote = await server.ssrLoadModule("/lib/remote-references.ts");
 const agent = await server.ssrLoadModule("/lib/reference-agent.ts");
+const proactive = await server.ssrLoadModule("/lib/proactive-retrieval.ts");
 
 const questions = JSON.parse(await readFile(path.join(root, "tools/quality-loop/questions.json"), "utf8"));
 const corpus = await references.loadReferenceCorpus();
@@ -47,10 +48,12 @@ async function buildOne(item) {
 
   let remoteChunks = [];
   let selectedRemote = [];
+  let proactiveChunks = [];
   let remoteError = "";
   if (remoteMode === "on") {
     try {
-      const signal = AbortSignal.timeout(120_000);
+      const signal = AbortSignal.timeout(180_000);
+      proactiveChunks = await proactive.retrieveProactiveReferences(query, localChunks, signal);
       remoteChunks = await remote.retrieveRemoteReferences(query, localChunks, signal);
       selectedRemote = await agent.researchRemoteReferences(query, localChunks, remoteChunks, signal, { enabled: false });
     } catch (error) {
@@ -58,7 +61,13 @@ async function buildOne(item) {
     }
   }
 
-  const chunks = [...localChunks, ...selectedRemote];
+  const seen = new Set();
+  const chunks = [];
+  for (const chunk of [...localChunks, ...proactiveChunks, ...selectedRemote]) {
+    if (seen.has(chunk.id)) continue;
+    seen.add(chunk.id);
+    chunks.push(chunk);
+  }
   const context = prompt.buildReferenceContext(chunks, item.question);
   const history = item.history || [];
   const historyText = history.length
@@ -109,6 +118,7 @@ async function buildOne(item) {
     totalChars: full.length,
     totalTokens: count(full) + 8,
     localCount: localChunks.length,
+    proactiveCount: proactiveChunks.length,
     remoteCandidateCount: remoteChunks.length,
     remoteSelectedCount: selectedRemote.length,
     remoteError,
