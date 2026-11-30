@@ -20,7 +20,8 @@
     "mock": "Mock 模式",
     "live": "模型已连接",
     "custom": "自定义 API",
-    "unconfigured": "模型未配置"
+    "unconfigured": "模型未配置",
+    "remoteDegraded": "部分外部资料未能获取"
   },
   "Chat": {
     "new": "新对话",

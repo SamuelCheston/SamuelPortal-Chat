@@ -4,6 +4,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadReferenceSources } from "@/lib/references";
 import { ReferenceCache } from "@/lib/reference-cache";
+import { getRemoteReferenceHealth } from "@/lib/remote-reference-status";
 import {
   buildGitHubSearchQueries,
   htmlToText,
@@ -673,5 +674,55 @@ describe("whitelist document fetching", () => {
 describe("HTML conversion", () => {
   it("keeps readable text and decodes entities", () => {
     expect(htmlToText("<h1>Portal</h1><p>First &amp; second</p><style>.hide{}</style>")).toBe("Portal\nFirst & second");
+  });
+});
+
+describe("remote retrieval observability", () => {
+  it("records and logs search failures without echoing the raw question", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetcher = vi.fn<typeof fetch>(async () => new Response("rate limited", { status: 403 }));
+    try {
+      const chunks = await retrieveRemoteReferences("Tell me about BlessingSkin", [], new AbortController().signal, fetcher, null);
+
+      expect(chunks).toEqual([]);
+      const health = getRemoteReferenceHealth();
+      expect(health.outcome).toBe("failed");
+      expect(health.failures).toBeGreaterThan(0);
+      expect(health.lastError).toBeTruthy();
+      expect(health.githubTokenConfigured).toBe(false);
+
+      const logs = warn.mock.calls.map(([line]) => String(line));
+      expect(logs.some((line) => line.includes('"event":"search_failed"'))).toBe(true);
+      expect(logs.some((line) => line.includes("Tell me about BlessingSkin"))).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("reports partial source failures as degraded instead of silent emptiness", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([
+      source("https://github.com/example/armorial/blob/main/docs/good.md"),
+      source("https://github.com/example/armorial/blob/main/docs/missing.md"),
+    ]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      if (isGitHubSearch(input)) return searchResponse();
+      return String(input).endsWith("good.md")
+        ? response("# Armorial-Core database\n\nAvailable schema.")
+        : new Response("missing", { status: 404 });
+    });
+    try {
+      const chunks = await retrieveRemoteReferences("Armorial-Core database", [], new AbortController().signal, fetcher, null);
+
+      expect(chunks.length).toBeGreaterThan(0);
+      const health = getRemoteReferenceHealth();
+      expect(health.outcome).toBe("degraded");
+      expect(health.failures).toBeGreaterThan(0);
+      expect(health.chunks).toBe(chunks.length);
+      expect(warn.mock.calls.some(([line]) => String(line).includes('"event":"retrieval_degraded"'))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

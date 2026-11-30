@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
@@ -66,7 +66,10 @@ import type { ChatUIMessage, ModelApiConfig } from "@/lib/types";
 const SUGGESTION_IDS = ["portal", "topics", "guide", "ecosystem"] as const;
 const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRounded];
 
-type Health = { modelMode: "mock" | "live" | "unconfigured" };
+type Health = {
+  modelMode: "mock" | "live" | "unconfigured";
+  remoteReferences?: { outcome: "never" | "ok" | "empty" | "degraded" | "failed" };
+};
 
 export function ChatPortal() {
   const t = useTranslations();
@@ -89,6 +92,12 @@ export function ChatPortal() {
   const followOutputRef = useRef(true);
   const interruptedRef = useRef(false);
   const messagesRef = useRef<ChatUIMessage[]>([]);
+  const refreshHealth = useCallback(() => {
+    fetch("/api/health", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: Health | null) => setHealth(data))
+      .catch(() => setHealth(null));
+  }, []);
   const transport = useMemo(() => new DefaultChatTransport<ChatUIMessage>({
     body: { modelConfig },
   }), [modelConfig]);
@@ -108,6 +117,7 @@ export function ChatPortal() {
     onFinish: ({ isAbort, isDisconnect, isError }) => {
       if (isAbort || isDisconnect || isError) interruptedRef.current = true;
       if (!isAbort && !isDisconnect && !isError) setAnnouncement(t("Announcement.completed"));
+      refreshHealth();
     },
     onError: () => setAnnouncement(t("Announcement.failed")),
   });
@@ -180,13 +190,8 @@ export function ChatPortal() {
   }, [hydrated]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/health", { signal: controller.signal, cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: Health | null) => setHealth(data))
-      .catch(() => setHealth(null));
-    return () => controller.abort();
-  }, []);
+    refreshHealth();
+  }, [refreshHealth]);
 
   useEffect(() => {
     const updateOnline = () => setOnline(navigator.onLine);
@@ -352,7 +357,10 @@ export function ChatPortal() {
   };
 
   const customApi = hydrated && hasCustomModelConfig(modelConfig);
-  const healthLabel = customApi ? t("Health.custom") : health ? t(`Health.${health.modelMode}`) : t("Health.checking");
+  const remoteDegraded = health?.remoteReferences?.outcome === "degraded" || health?.remoteReferences?.outcome === "failed";
+  const modelLabel = customApi ? t("Health.custom") : health ? t(`Health.${health.modelMode}`) : t("Health.checking");
+  const healthLabel = remoteDegraded ? t("Health.remoteDegraded") : modelLabel;
+  const healthDetail = remoteDegraded ? `${modelLabel} · ${healthLabel}` : healthLabel;
 
   return (
     <Box
@@ -407,7 +415,7 @@ export function ChatPortal() {
 
           <Stack direction="row" sx={{ alignItems: "center", gap: { xs: 0.25, sm: 1 } }}>
             <LanguageSwitcher />
-            <Tooltip title={healthLabel}>
+            <Tooltip title={healthDetail}>
               <Box
                 component="span"
                 role="status"
@@ -421,7 +429,9 @@ export function ChatPortal() {
                     height: 7,
                     flex: "none",
                     borderRadius: "50%",
-                    bgcolor: health?.modelMode === "unconfigured" && !customApi ? "error.main" : "primary.main",
+                    bgcolor: health?.modelMode === "unconfigured" && !customApi
+                      ? "error.main"
+                      : remoteDegraded ? "warning.main" : "primary.main",
                   }}
                 />
                 <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>{healthLabel}</Box>
