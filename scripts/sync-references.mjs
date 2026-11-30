@@ -633,14 +633,16 @@ async function main() {
     .map(([topic]) => `${result.project.name}/${topic}`));
   const failedProjects = results.filter((result) => result.status === "failed").map((result) => result.project.name);
   const noFailures = failedTopics.length === 0 && failedProjects.length === 0;
+  const wroteShard = results.some((result) => Object.values(result.state.topics).some((topic) => topic.status === "ok"));
   const nextState = {
     lastRunAt: fetchedAt,
+    lastSuccessAt: wroteShard ? fetchedAt : previous.lastSuccessAt || null,
     lastFullSuccessAt: noFailures ? fetchedAt : previous.lastFullSuccessAt || null,
     projects: projectStates,
   };
   await writeAtomic(STATE_PATH, `${JSON.stringify(nextState, null, 2)}\n`);
 
-  log(`reference sync done: ${results.length} projects, ${okCount} shards ok, ${missingCount} missing, ${failedTopics.length} failed, lastFullSuccessAt=${nextState.lastFullSuccessAt || "never"}`);
+  log(`reference sync done: ${results.length} projects, ${okCount} shards ok, ${missingCount} missing, ${failedTopics.length} failed, lastSuccessAt=${nextState.lastSuccessAt || "never"}, lastFullSuccessAt=${nextState.lastFullSuccessAt || "never"}`);
   if (missingTopics.length > 0) log(`missing topics: ${missingTopics.join(", ")}`);
   if (failedTopics.length > 0) fail(`failed topics: ${failedTopics.join(", ")}`);
   if (failedProjects.length > 0) fail(`failed projects: ${failedProjects.join(", ")}`);

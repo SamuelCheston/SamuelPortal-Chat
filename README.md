@@ -139,7 +139,7 @@ tags: 项目, 作品集, MatchCore
 - 有内容才生成；没有对应文件记为 `missing`，不用同类项目推测技术栈；
 - 正文清洗掉徽章、贡献指南、License / 致谢等段落；README、docs、api 只接受英文正文；
 - 单仓、单主题失败互相隔离：失败项在输出中列出，不覆盖旧分片；有失败时退出码为 1；
-- 状态写入 `generated/.sync-state.json`，其中 `lastFullSuccessAt` 是全部仓库无失败时最近一次成功的时间，单主题的 `lastSuccessAt` 在失败时保留。
+- 状态写入 `generated/.sync-state.json`，其中 `lastSuccessAt` 是最近一次写出分片的时间，`lastFullSuccessAt` 是全部仓库无失败时最近一次成功的时间，单主题的 `lastSuccessAt` 在失败时保留。
 
 生成物只写 `generated/`，不会改写根目录的人工英文正本 `portal.en.md`、`projects.en.md`、`ecosystems.en.md`、`history.en.md`；人工正本负责定位与叙事，生成物负责仓库事实，两者不互相覆盖、不重复生成。
 
