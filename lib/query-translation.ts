@@ -250,13 +250,23 @@ export async function resolveRetrievalQuery(
   return { query: question, source: "fallback", matched: [] };
 }
 
-// Synchronous local retrieval helper: when the mapping hits, prefer the English
-// canonical query, but never return less evidence than the original query.
+// Synchronous local retrieval helper: the original question stays the primary
+// retrieval and its chunks keep their order; the mapped English canonical only
+// contributes additional chunks. This keeps project-specific evidence that the
+// generic mapping words would otherwise replace.
 export function retrieveReferencesWithMapping(question: string, corpus: ReferenceChunk[]): RetrievalResult {
+  const original = retrieveReferences(question, corpus);
   const mapping = mapQueryToEnglish(question);
-  if (mapping.matched.length > 0) {
-    const mapped = retrieveReferences(mapping.query, corpus);
-    if (mapped.chunks.length > 0) return mapped;
+  if (mapping.matched.length === 0 || mapping.query === question) return original;
+  const mapped = retrieveReferences(mapping.query, corpus);
+  if (mapped.chunks.length === 0) return original;
+
+  const merged: ReferenceChunk[] = [];
+  const seen = new Set<string>();
+  for (const chunk of [...original.chunks, ...mapped.chunks]) {
+    if (seen.has(chunk.id)) continue;
+    seen.add(chunk.id);
+    merged.push(chunk);
   }
-  return retrieveReferences(question, corpus);
+  return { chunks: merged };
 }

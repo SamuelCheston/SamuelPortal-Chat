@@ -28,6 +28,8 @@ const server = await createServer({
 
 const references = await server.ssrLoadModule("/lib/references.ts");
 const retrieval = await server.ssrLoadModule("/lib/retrieval.ts");
+const queryTranslation = await server.ssrLoadModule("/lib/query-translation.ts");
+const chunkTranslation = await server.ssrLoadModule("/lib/chunk-translation-cache.ts");
 const prompt = await server.ssrLoadModule("/lib/prompt.ts");
 const skills = await server.ssrLoadModule("/lib/skills.ts");
 const remote = await server.ssrLoadModule("/lib/remote-references.ts");
@@ -45,7 +47,17 @@ async function buildOne(item) {
     || [...(item.history || [])].reverse().find((message) => message.role === "user")?.text
     || "";
   const query = retrieval.contextualizeQuery(item.question, previousQuestion);
-  const localChunks = retrieval.retrieveReferences(query, corpus).chunks;
+  // Match the production route: retrieval resolves Chinese questions to their
+  // English canonical first, and falls back to the original query only when
+  // the mapped query returns no local evidence.
+  const routing = await queryTranslation.resolveRetrievalQuery(query);
+  let localChunks = queryTranslation.retrieveReferencesWithMapping(query, corpus).chunks;
+  if (localChunks.length === 0 && routing.query !== query) {
+    localChunks = queryTranslation.retrieveReferencesWithMapping(routing.query, corpus).chunks;
+  }
+  // Remote search keeps the original terms and adds the English canonical, so
+  // product/project names are not replaced by generic mapping words.
+  const remoteQuery = routing.source === "fallback" ? query : `${query} ${routing.query}`;
 
   let remoteChunks = [];
   let selectedRemote = [];
@@ -55,7 +67,7 @@ async function buildOne(item) {
     try {
       const signal = AbortSignal.timeout(180_000);
       proactiveChunks = await proactive.retrieveProactiveReferences(query, localChunks, signal);
-      remoteChunks = await remote.retrieveRemoteReferences(query, localChunks, signal);
+      remoteChunks = await remote.retrieveRemoteReferences(remoteQuery, localChunks, signal);
       selectedRemote = await agent.researchRemoteReferences(query, localChunks, remoteChunks, signal, { enabled: false });
     } catch (error) {
       remoteError = String(error?.message || error);
@@ -77,8 +89,15 @@ async function buildOne(item) {
   const evidenceChunks = localChunks.length > 0 && localEvidence.length === 0
     ? completedChunks.filter((chunk) => remoteIds.has(chunk.id))
     : completedChunks;
-  // Budget is applied last: section completion may add missing fragments.
-  const { chunks, stats: evidenceBudget } = budget.budgetReferenceChunks(evidenceChunks);
+  // Chinese visitors see cached translations of the evidence; run the same
+  // translation cache before the budget so evaluation token counts match the
+  // production request shape.
+  const visitorChunks = /^zh/i.test(item.language || "") || /[\u4e00-\u9fff]/.test(item.question)
+    ? await chunkTranslation.translateChunksForVisitor(evidenceChunks)
+    : evidenceChunks;
+  // Budget is applied last: section completion and translation may add missing
+  // fragments.
+  const { chunks, stats: evidenceBudget } = budget.budgetReferenceChunks(visitorChunks);
   const context = prompt.buildReferenceContext(chunks, item.question);
   const history = (item.history || []).map((message) => ({
     role: message.role,
@@ -117,6 +136,10 @@ async function buildOne(item) {
     question: item.question,
     previousQuestion,
     query,
+    retrievalQuery: routing.query,
+    queryRouting: routing.source,
+    queryMappingMatched: routing.matched,
+    translatedForVisitor: visitorChunks !== evidenceChunks,
     criteria: item.criteria,
     must: item.must,
     mustNot: item.mustNot,
