@@ -35,7 +35,10 @@ describe("prompt boundaries", () => {
   });
 
   it("requires an explicit evidence gap instead of filling it with model knowledge", () => {
-    expect(SYSTEM_PROMPT).toContain("只有资料完全没有回答所需事实时");
+    expect(SYSTEM_PROMPT).toContain("有资料时，即使整体答不全，也先给能确证的结论或部分答案");
+    expect(SYSTEM_PROMPT).toContain("reference_set 为空时，只用一句明确否定");
+    expect(SYSTEM_PROMPT).toContain("禁止补作品构成、技术栈、许可证、经历等先验内容");
+    expect(SYSTEM_PROMPT).toContain("禁止用“仓库里没有”“资料里没有”“我这没有”开场");
     expect(SYSTEM_PROMPT).toContain("回答里的每个具体名词和机制");
     expect(SYSTEM_PROMPT).toContain("不要用常识补全");
     expect(SYSTEM_PROMPT).toContain("只列资料中明确出现的组件名");
