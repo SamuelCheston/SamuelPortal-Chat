@@ -1,3 +1,5 @@
+import { getChunkTranslationCacheHealth, getTranslationPrewarmStats } from "@/lib/chunk-translation-cache";
+import { getQueryRoutingHealth } from "@/lib/query-routing-status";
 import { getReferenceAgentHealth } from "@/lib/reference-agent-status";
 import { getReferenceLanguageStatus, loadReferenceCorpus } from "@/lib/references";
 import { getReferenceSyncHealth } from "@/lib/reference-sync-status";
@@ -19,6 +21,11 @@ export async function GET(): Promise<Response> {
         referenceSync,
         referenceAgent: getReferenceAgentHealth(),
         referenceLanguage: getReferenceLanguageStatus(),
+        queryRouting: getQueryRoutingHealth(),
+        translationCache: {
+          ...getChunkTranslationCacheHealth(),
+          prewarm: await getTranslationPrewarmStats(),
+        },
       },
       { headers: { "Cache-Control": "no-store" } },
     );
@@ -32,6 +39,11 @@ export async function GET(): Promise<Response> {
         referenceSync,
         referenceAgent: getReferenceAgentHealth(),
         referenceLanguage: getReferenceLanguageStatus(),
+        queryRouting: getQueryRoutingHealth(),
+        translationCache: {
+          ...getChunkTranslationCacheHealth(),
+          prewarm: await getTranslationPrewarmStats(),
+        },
       },
       { status: 500 },
     );

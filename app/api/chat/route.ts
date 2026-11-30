@@ -1,6 +1,8 @@
 import { createChatResponse } from "@/lib/chat-response";
 import { completeSplitTableSections } from "@/lib/prompt";
+import { translateChunksForVisitor } from "@/lib/chunk-translation-cache";
 import { getLocale, getTranslations } from "next-intl/server";
+import { resolveRetrievalQuery } from "@/lib/query-translation";
 import { getModel } from "@/lib/model";
 import { hasCustomModelConfig, sanitizeModelApiConfig } from "@/lib/model-config";
 import { assertPublicModelTarget } from "@/lib/model-target";
@@ -175,7 +177,14 @@ export async function POST(request: Request): Promise<Response> {
   const previousQuestion = messages.slice(0, -1).reverse().find((message) => message.role === "user")
     ?.parts.find((part) => part.type === "text")?.text || "";
   const query = contextualizeQuery(question, previousQuestion);
-  const { chunks: localChunks } = retrieveReferences(query, corpus);
+  // Retrieval always resolves against English canonicals; the visitor question
+  // itself is preserved for intent detection and for the final answer.
+  const routing = await resolveRetrievalQuery(query, { modelConfig });
+  let localChunks = retrieveReferences(routing.query, corpus).chunks;
+  if (localChunks.length === 0 && routing.query !== query) {
+    localChunks = retrieveReferences(query, corpus).chunks;
+  }
+  const remoteQuery = routing.source === "fallback" ? query : routing.query;
 
   const modelEnabled = process.env.MOCK_MODEL !== "true" || hasCustomModelConfig(modelConfig);
   if (modelEnabled) {
@@ -195,7 +204,7 @@ export async function POST(request: Request): Promise<Response> {
       ? await retrieveProactiveReferences(query, localChunks, signal)
       : [];
     const remoteChunks = modelEnabled
-      ? await retrieveRemoteReferences(query, localChunks, signal)
+      ? await retrieveRemoteReferences(remoteQuery, localChunks, signal)
       : [];
     const researchedChunks = await researchRemoteReferences(query, localChunks, remoteChunks, signal, {
       enabled: modelEnabled,
@@ -218,7 +227,10 @@ export async function POST(request: Request): Promise<Response> {
     const chunks = localChunks.length > 0 && localEvidence.length === 0
       ? completedChunks.filter((chunk) => remoteIds.has(chunk.id))
       : completedChunks;
-    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
+    const answerChunks = String(locale).startsWith("zh")
+      ? await translateChunksForVisitor(chunks)
+      : chunks;
+    const response = await createChatResponse({ messages, question, chunks: answerChunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);
       clearTimeout(timeout);
