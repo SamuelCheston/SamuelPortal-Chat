@@ -208,3 +208,63 @@ describe("local evidence selection", () => {
     expect(selectLocalEvidence("Minecraft 登录请求是怎么分给 Mojang 或自建身份服务的？", local)).toEqual(local);
   });
 });
+
+describe("lowercase external entities", () => {
+  const noise = [
+    chunk({
+      id: "projects",
+      documentId: "projects",
+      locator: "Project map",
+      content: "Minecraft clients and servers.",
+    }),
+  ];
+
+  it("recognizes lower-case infrastructure names as external subjects", () => {
+    expect(selectLocalEvidence("k8s 调度器是怎么工作的？", noise)).toEqual([]);
+    expect(selectLocalEvidence("redis 的 rdb 和 aof 有什么区别？", noise)).toEqual([]);
+    expect(selectLocalEvidence("docker 容器网络是怎么工作的？", noise)).toEqual([]);
+  });
+
+  it("keeps ordinary lower-case English words as query words", () => {
+    const welcome = [
+      chunk({
+        id: "welcome",
+        documentId: "welcome",
+        locator: "Privacy and conversation history",
+        content: "Conversation history stays in the browser.",
+      }),
+    ];
+    expect(selectLocalEvidence("session 存在哪？", welcome)).toEqual(welcome);
+    expect(selectLocalEvidence("皮肤 upload 流程是什么？", welcome)).toEqual(welcome);
+  });
+
+  it("matches remote repositories for lower-case entities, including the k8s alias", () => {
+    const kubernetes = chunk({
+      id: "kubernetes",
+      locator: "Kubernetes README",
+      url: "https://github.com/kubernetes/kubernetes",
+      content: "Kubernetes documentation.",
+    });
+    const redis = chunk({
+      id: "redis",
+      locator: "redis README",
+      url: "https://github.com/redis/redis",
+      content: "Redis documentation.",
+    });
+    const docker = chunk({
+      id: "docker",
+      locator: "docker compose README",
+      url: "https://github.com/docker/compose",
+      content: "Docker Compose documentation.",
+    });
+    const unrelated = chunk({
+      id: "noise",
+      locator: "Why Cascade",
+      url: "https://github.com/CoreMatch/Cascade",
+      content: "Cascade routes connections.",
+    });
+    expect(filterGenericRemoteChunks("k8s 调度器是怎么工作的？", noise, [kubernetes, unrelated]).map(({ id }) => id)).toEqual(["kubernetes"]);
+    expect(filterGenericRemoteChunks("redis 的 rdb 和 aof 有什么区别？", noise, [redis, unrelated]).map(({ id }) => id)).toEqual(["redis"]);
+    expect(filterGenericRemoteChunks("docker 容器网络是怎么工作的？", noise, [docker, unrelated]).map(({ id }) => id)).toEqual(["docker"]);
+  });
+});

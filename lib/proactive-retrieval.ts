@@ -79,9 +79,51 @@ function properTerms(terms: string[]): string[] {
     || (term[0] === term[0].toUpperCase() && !COMMON_ENGLISH_WORDS.has(term.toLowerCase())));
 }
 
+// Common external products are often written in lower case in Chinese
+// questions ("k8s", "redis", "docker"). Only these known names are treated as
+// external entities; arbitrary lower-case English words ("session", "upload")
+// stay ordinary query words so local evidence is not discarded.
+const LOWERCASE_EXTERNAL_ENTITIES = new Map<string, string>([
+  ["k8s", "kubernetes"],
+  ["kubernetes", "kubernetes"],
+  ["redis", "redis"],
+  ["docker", "docker"],
+  ["postgres", "postgresql"],
+  ["postgresql", "postgresql"],
+  ["mysql", "mysql"],
+  ["mongodb", "mongodb"],
+  ["sqlite", "sqlite"],
+  ["nginx", "nginx"],
+  ["kafka", "kafka"],
+  ["rabbitmq", "rabbitmq"],
+  ["elasticsearch", "elasticsearch"],
+  ["prometheus", "prometheus"],
+  ["grafana", "grafana"],
+  ["memcached", "memcached"],
+  ["linux", "linux"],
+  ["ubuntu", "ubuntu"],
+  ["debian", "debian"],
+  ["centos", "centos"],
+  ["terraform", "terraform"],
+  ["ansible", "ansible"],
+  ["helm", "helm"],
+  ["istio", "istio"],
+  ["github", "github"],
+  ["gitlab", "gitlab"],
+  ["jenkins", "jenkins"],
+]);
+
 function externalEntity(question: string, localChunks: ReferenceChunk[]): string {
   const corpusTokens = new Set(localChunks.flatMap((chunk) => chunk.tokens));
-  const terms = properTerms(latinTerms(question));
+  const rawTerms = latinTerms(question);
+  const canonical = (term: string) => LOWERCASE_EXTERNAL_ENTITIES.get(term.toLowerCase()) || term.toLowerCase();
+  const terms = unique([
+    ...properTerms(rawTerms).map(canonical),
+    ...rawTerms.map((term) => term.toLowerCase()).flatMap((term) => {
+      const entity = LOWERCASE_EXTERNAL_ENTITIES.get(term);
+      return entity ? [entity] : [];
+    }),
+  ]);
   if (terms.length === 0) return "";
   const projects = mentionedProjects(question, localChunks).map((name) => name.toLowerCase());
   const normalizedProjects = projects.map((name) => name.replace(/[^a-z0-9]/g, ""));
