@@ -63,7 +63,8 @@ async function buildOne(item) {
 
   const seen = new Set();
   const chunks = [];
-  for (const chunk of [...localChunks, ...proactiveChunks, ...selectedRemote]) {
+  const filteredRemote = proactive.filterGenericRemoteChunks(query, localChunks, selectedRemote);
+  for (const chunk of [...localChunks, ...proactiveChunks, ...filteredRemote]) {
     if (seen.has(chunk.id)) continue;
     seen.add(chunk.id);
     chunks.push(chunk);
