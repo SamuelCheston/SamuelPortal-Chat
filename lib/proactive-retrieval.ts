@@ -273,7 +273,13 @@ export function selectProactiveChunks(
   const perRepository = new Map<string, number>();
   const roadmapQuestion = /roadmap|里程碑|阶段|m[0-7]/i.test(question);
   const maxPerDocument = roadmapQuestion ? 8 : MAX_CHUNKS_PER_DOCUMENT;
-  const maxPerRepository = roadmapQuestion ? 8 : MAX_CHUNKS_PER_REPOSITORY;
+  // External product docs are the only source for that question, and the
+  // explanation of a request's weight is spread over several pages
+  // (context window, follow-up prompts, task models). The project cap would
+  // let the first page exhaust the docs repository quota, so external
+  // questions use the same wider cap as roadmap questions.
+  const externalDocs = Boolean(external);
+  const maxPerRepository = roadmapQuestion || externalDocs ? 8 : MAX_CHUNKS_PER_REPOSITORY;
   for (const { chunk } of scored) {
     if (selected.length >= MAX_SELECTED_CHUNKS) break;
     const documentCount = perDocument.get(chunk.documentId) || 0;
@@ -404,7 +410,7 @@ async function fetchRepositoryDocs(
       const path = entry.path as string;
       const lower = path.toLowerCase();
       const matches = patterns.filter((pattern) => pattern.test(lower)).length;
-      const exact = /good-endings|silo40-endings|context-window|follow-up-prompts/.test(lower) ? 3 : 0;
+      const exact = /good-endings|silo40-endings|context-window|follow-up-prompts|task-models/.test(lower) ? 3 : 0;
       const score = matches * 2 + exact + (/readme/i.test(path) ? 0.5 : 0) - path.split("/").length * 0.05;
       return { path, score };
     })
