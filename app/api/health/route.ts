@@ -1,10 +1,12 @@
 import { loadReferenceCorpus } from "@/lib/references";
+import { getReferenceSyncHealth } from "@/lib/reference-sync-status";
 import { getRemoteReferenceHealth } from "@/lib/remote-reference-status";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(): Promise<Response> {
+  const referenceSync = await getReferenceSyncHealth();
   try {
     const corpus = await loadReferenceCorpus();
     return Response.json(
@@ -13,6 +15,7 @@ export async function GET(): Promise<Response> {
         referenceCount: new Set(corpus.map((chunk) => chunk.documentId)).size,
         modelMode: process.env.MOCK_MODEL === "true" ? "mock" : process.env.OPENAI_API_KEY?.trim() ? "live" : "unconfigured",
         remoteReferences: getRemoteReferenceHealth(),
+        referenceSync,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
@@ -23,6 +26,7 @@ export async function GET(): Promise<Response> {
         referenceCount: 0,
         modelMode: "unconfigured",
         remoteReferences: getRemoteReferenceHealth(),
+        referenceSync,
       },
       { status: 500 },
     );

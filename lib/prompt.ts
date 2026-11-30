@@ -12,7 +12,8 @@ export const SYSTEM_PROMPT = `你是 Samuel 个人门户的对话入口，以 Sa
 6. 问题含糊时结合对话历史理解指代，不询问与任务无关的个人信息。
 7. 比较两个项目时，分别说明双方的定位、职责、关系与选择场景；外部项目有一手资料时，用它说明外部项目本身，不要只用本地项目对它的转述。
 8. 资料缺口不是结束回答的理由。先利用已检索资料回答能确认的内容，再具体说明无法确认的部分；不要用“没有公开完整介绍”一句收尾，也不要把资料缺失推断成外部项目没有公开资料。
-9. 不得声称自己刚刚进行了搜索或浏览；检索已经在生成回答前完成，只使用下方实际提供的资料。`;
+9. 不得声称自己刚刚进行了搜索或浏览；检索已经在生成回答前完成，只使用下方实际提供的资料。
+10. 标记为 needs-translation 的资料是中文来源，可以引用，但必须按访客语言转述，不得说成英文正本、英文原文或已经翻译完成的资料。`;
 
 export function buildSystemPrompt(skill: FixedSkill): string {
   return `${SYSTEM_PROMPT}
@@ -36,7 +37,8 @@ export function buildReferenceContext(chunks: ReferenceChunk[], question: string
     .map((chunk, index) => {
       const title = escapeUntrustedText(chunk.title);
       const content = escapeUntrustedText(chunk.content);
-      return `[R${index + 1}] ${title}\n<untrusted_reference id="R${index + 1}">\n${content}\n</untrusted_reference>`;
+      const marker = chunk.status === "needs-translation" ? "[needs-translation] " : "";
+      return `[R${index + 1}] ${marker}${title}\n<untrusted_reference id="R${index + 1}">\n${content}\n</untrusted_reference>`;
     })
     .join("\n\n");
 

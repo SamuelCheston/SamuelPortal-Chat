@@ -17,6 +17,9 @@ type Frontmatter = {
   publishedAt?: string;
   summary?: string;
   tags?: string;
+  lang?: string;
+  status?: string;
+  fetchedAt?: string;
 };
 
 function parseFrontmatter(raw: string): { metadata: Frontmatter; body: string } {
@@ -35,7 +38,8 @@ function parseFrontmatter(raw: string): { metadata: Frontmatter; body: string } 
     if (separator === -1) continue;
     const key = line.slice(0, separator).trim();
     const value = line.slice(separator + 1).trim().replace(/^['"]|['"]$/g, "");
-    if (key === "title" || key === "url" || key === "publishedAt" || key === "summary" || key === "tags") {
+    if (key === "title" || key === "url" || key === "publishedAt" || key === "summary" || key === "tags" ||
+      key === "lang" || key === "status" || key === "fetchedAt") {
       metadata[key] = value;
     }
   }
@@ -144,7 +148,7 @@ export function createReferenceChunks(
   documentId: string,
   title: string,
   body: string,
-  metadata: Pick<ReferenceChunk, "url" | "publishedAt" | "keywords"> = {},
+  metadata: Pick<ReferenceChunk, "url" | "publishedAt" | "keywords" | "lang" | "status"> = {},
 ): ReferenceChunk[] {
   return chunkMarkdown(body).map((content, index) => {
     const chunk = {
@@ -156,6 +160,8 @@ export function createReferenceChunks(
       locator: content.match(/^##\s+(.+)$/m)?.[1] || title,
       content,
       keywords: metadata.keywords,
+      lang: metadata.lang,
+      status: metadata.status,
     };
     return { ...chunk, tokens: documentTokens(chunk) };
   });
@@ -212,7 +218,9 @@ export async function loadReferenceSources(): Promise<ReferenceSource[]> {
 
 async function markdownFiles(directory: string): Promise<string[]> {
   try {
-    return (await readdir(directory)).filter((file) => file.endsWith(".md")).sort();
+    return (await readdir(directory))
+      .filter((file) => file.endsWith(".md") && !file.startsWith("_"))
+      .sort();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
@@ -246,6 +254,8 @@ export async function loadReferenceCorpus(): Promise<ReferenceChunk[]> {
       url: safeHttpUrl(metadata.url),
       publishedAt: metadata.publishedAt,
       keywords,
+      lang: metadata.lang,
+      status: metadata.status,
     }));
   }
   return corpus;
