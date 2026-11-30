@@ -47,6 +47,18 @@ describe("reference retrieval", () => {
     expect(contextualizeQuery("它什么时候改名？", "HRPAuth 是什么项目？")).toContain("HRPAuth 是什么项目？");
     expect(contextualizeQuery("Silo40 是什么？", "HRPAuth 是什么项目？")).toBe("Silo40 是什么？");
   });
+
+  it("prioritizes a named project's stack shard for stack questions", () => {
+    const stackCorpus = [
+      chunk("generated-scribe.stack", "Scribe technology stack", "Runtime: Go 1.26.11 (from go.mod)\nLanguage: Go (from go.mod)\nFrameworks: Gin (from go.mod)"),
+      chunk("generated-other.stack", "Other technology stack", "Runtime: Node.js (from package.json)\nFrameworks: React (from package.json)"),
+      chunk("project-further", "Scribe", "Scribe is the migration gateway for the old Yggdrasil root."),
+    ];
+    for (const question of ["Scribe 用什么技术栈？", "Scribe 的依赖有哪些？", "What is Scribe built with?"]) {
+      const result = retrieveReferences(question, stackCorpus);
+      expect(result.chunks[0]?.documentId).toBe("generated-scribe.stack");
+    }
+  });
 });
 
 describe("published portal references", () => {
