@@ -1,0 +1,157 @@
+import { createServer } from "vite";
+import path from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { getEncoding } from "js-tiktoken";
+
+const root = process.cwd();
+const round = process.argv[2] || "0";
+const remoteMode = process.argv[3] || "on"; // on | off
+const outDir = path.join(root, ".quality-loop", `round-${round}`);
+const docsDir = path.join(root, "docs", "research", "2026-11-30-answer-quality-loop");
+
+const enc = getEncoding("cl100k_base");
+const count = (text) => enc.encode(text).length;
+
+const server = await createServer({
+  configFile: false,
+  root,
+  logLevel: "silent",
+  resolve: {
+    alias: {
+      "@": root,
+      "server-only": path.join(root, "tools/quality-loop/server-only-stub.mjs"),
+    },
+  },
+  server: { middlewareMode: true },
+  appType: "custom",
+});
+
+const references = await server.ssrLoadModule("/lib/references.ts");
+const retrieval = await server.ssrLoadModule("/lib/retrieval.ts");
+const prompt = await server.ssrLoadModule("/lib/prompt.ts");
+const skills = await server.ssrLoadModule("/lib/skills.ts");
+const remote = await server.ssrLoadModule("/lib/remote-references.ts");
+const agent = await server.ssrLoadModule("/lib/reference-agent.ts");
+
+const questions = JSON.parse(await readFile(path.join(root, "tools/quality-loop/questions.json"), "utf8"));
+const corpus = await references.loadReferenceCorpus();
+const skill = await skills.loadFixedSkill();
+const system = prompt.buildSystemPrompt(skill);
+
+async function buildOne(item) {
+  const previousQuestion = item.previousQuestion
+    || [...(item.history || [])].reverse().find((message) => message.role === "user")?.text
+    || "";
+  const query = retrieval.contextualizeQuery(item.question, previousQuestion);
+  const localChunks = retrieval.retrieveReferences(query, corpus).chunks;
+
+  let remoteChunks = [];
+  let selectedRemote = [];
+  let remoteError = "";
+  if (remoteMode === "on") {
+    try {
+      const signal = AbortSignal.timeout(120_000);
+      remoteChunks = await remote.retrieveRemoteReferences(query, localChunks, signal);
+      selectedRemote = await agent.researchRemoteReferences(query, localChunks, remoteChunks, signal, { enabled: false });
+    } catch (error) {
+      remoteError = String(error?.message || error);
+    }
+  }
+
+  const chunks = [...localChunks, ...selectedRemote];
+  const context = prompt.buildReferenceContext(chunks, item.question);
+  const history = item.history || [];
+  const historyText = history.length
+    ? history.map((message) => `[${message.role}] ${message.text}`).join("\n\n")
+    : "(none)";
+  const full = [
+    "===== SYSTEM =====",
+    system,
+    "",
+    "===== HISTORY =====",
+    historyText,
+    "",
+    "===== USER (final) =====",
+    context,
+  ].join("\n");
+
+  const chunkMeta = chunks.map((chunk) => ({
+    id: chunk.id,
+    documentId: chunk.documentId,
+    locator: chunk.locator,
+    title: chunk.title,
+    url: chunk.url || "",
+    chars: chunk.content.length,
+    tokens: count(chunk.content),
+    source: localChunks.some((local) => local.id === chunk.id) ? "local" : "remote",
+  }));
+
+  return {
+    id: item.id,
+    category: item.category,
+    language: item.language,
+    question: item.question,
+    previousQuestion,
+    query,
+    criteria: item.criteria,
+    must: item.must,
+    mustNot: item.mustNot,
+    gap: item.gap,
+    searchRequired: Boolean(item.searchRequired),
+    source: item.source || "",
+    promptFile: path.join(outDir, "requests", `${item.id}.txt`),
+    systemChars: system.length,
+    systemTokens: count(system),
+    historyChars: historyText.length,
+    historyTokens: history.length ? historyText.split("\n\n").reduce((sum, text) => sum + count(text) + 4, 0) : 0,
+    contextChars: context.length,
+    contextTokens: count(context),
+    totalChars: full.length,
+    totalTokens: count(full) + 8,
+    localCount: localChunks.length,
+    remoteCandidateCount: remoteChunks.length,
+    remoteSelectedCount: selectedRemote.length,
+    remoteError,
+    chunks: chunkMeta,
+    full,
+  };
+}
+
+await mkdir(path.join(outDir, "requests"), { recursive: true });
+await mkdir(docsDir, { recursive: true });
+
+const results = new Array(questions.length);
+let nextIndex = 0;
+async function worker() {
+  while (nextIndex < questions.length) {
+    const index = nextIndex;
+    nextIndex += 1;
+    const item = questions[index];
+    const result = await buildOne(item);
+    results[index] = result;
+    await writeFile(result.promptFile, result.full, "utf8");
+    console.log(`built ${item.id} tokens=${result.totalTokens} local=${result.localCount} remote=${result.remoteSelectedCount}${result.remoteError ? ` err=${result.remoteError}` : ""}`);
+  }
+}
+
+await Promise.all(Array.from({ length: remoteMode === "on" ? 3 : 6 }, worker));
+
+const clean = results.map(({ full, ...rest }) => rest);
+await writeFile(path.join(outDir, "meta.json"), JSON.stringify(clean, null, 2), "utf8");
+
+const table = [
+  `# 第 ${round} 轮请求重建摘要`,
+  "",
+  `- 生成时间：${new Date().toISOString()}`,
+  `- 远端：${remoteMode === "on" ? "开启（GitHub 抓取 + 确定性选段；未调用研究 Agent 模型）" : "关闭"}`,
+  `- 语料块：${corpus.length}；system token：${count(system)}`,
+  "",
+  "| 题号 | 类别 | 问题 | 本地块 | 远端候选/入选 | 总 token | 总字符 | 主要命中 |",
+  "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
+  ...clean.map((item) => `| ${item.id} | ${item.category} | ${item.question.replace(/\|/g, "\\|")} | ${item.localCount} | ${item.remoteCandidateCount}/${item.remoteSelectedCount} | ${item.totalTokens} | ${item.totalChars} | ${item.chunks.slice(0, 5).map((chunk) => chunk.locator.replace(/\|/g, "\\|")).join("；")} |`),
+  "",
+].join("\n");
+await writeFile(path.join(docsDir, `round-${round}-requests.md`), table, "utf8");
+
+console.log(`wrote ${path.join(outDir, "meta.json")}`);
+await server.close();
