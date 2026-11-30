@@ -179,6 +179,21 @@ describe("reference research agent", () => {
     expect(result.map(({ id }) => id)).toEqual(["remote-1", "remote-2"]);
   });
 
+  it("uses the visitor model configuration for research", async () => {
+    const modelConfig = {
+      baseUrl: "https://custom.example.com/v1",
+      apiKey: "visitor-key",
+      model: "visitor-model",
+      temperature: null,
+      maxOutputTokens: null,
+    };
+    const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
+
+    await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, { cache: null, modelConfig });
+
+    expect(getModelMock).toHaveBeenCalledWith(modelConfig);
+  });
+
   it("skips the model when research is disabled", async () => {
     const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
     const result = await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, {

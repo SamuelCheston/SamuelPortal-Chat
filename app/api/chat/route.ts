@@ -189,8 +189,13 @@ export async function POST(request: Request): Promise<Response> {
   const signal = AbortSignal.any([request.signal, timeoutController.signal]);
   activeRequests += 1;
   try {
-    const remoteChunks = await retrieveRemoteReferences(query, localChunks, signal);
-    const researchedChunks = await researchRemoteReferences(query, localChunks, remoteChunks, signal, { enabled: modelEnabled });
+    const remoteChunks = modelEnabled
+      ? await retrieveRemoteReferences(query, localChunks, signal)
+      : [];
+    const researchedChunks = await researchRemoteReferences(query, localChunks, remoteChunks, signal, {
+      enabled: modelEnabled,
+      modelConfig,
+    });
     const chunks = [...localChunks, ...researchedChunks];
     const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
     return trackCompletion(response, () => {
