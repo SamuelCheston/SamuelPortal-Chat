@@ -13,8 +13,8 @@ import {
 } from "@/lib/context-budget";
 import type { ReferenceChunk } from "@/lib/types";
 
-function chunk(id: string, content: string): ReferenceChunk {
-  return { id, documentId: "doc", title: id, locator: id, content, tokens: [] };
+function chunk(id: string, content: string, documentId = "doc"): ReferenceChunk {
+  return { id, documentId, title: id, locator: id, content, tokens: [] };
 }
 
 describe("context budget constants", () => {
@@ -62,7 +62,7 @@ describe("boundary truncation", () => {
 
 describe("evidence budgeting", () => {
   it("preserves relevance order and reports dropped evidence", () => {
-    const chunks = Array.from({ length: 6 }, (_, index) => chunk(`c${index}`, `${index}`.repeat(6_000)));
+    const chunks = Array.from({ length: 6 }, (_, index) => chunk(`c${index}`, `${index}`.repeat(6_000), `doc${index}`));
     const result = budgetReferenceChunks(chunks);
     expect(result.chunks.map(({ id }) => id)).toEqual(["c0", "c1", "c2", "c3"]);
     expect(result.stats).toEqual({
@@ -78,6 +78,17 @@ describe("evidence budgeting", () => {
     const before = getContextBudgetHealth().events;
     budgetReferenceChunks([chunk("small", "tiny")]);
     expect(getContextBudgetHealth().events).toBe(before);
+  });
+
+  it("keeps a document's sections together instead of dropping the middle", () => {
+    const chunks = [
+      chunk("m0", "M0", "roadmap"),
+      chunk("other", "unrelated", "other"),
+      chunk("m1", "M1", "roadmap"),
+      chunk("m2", "M2", "roadmap"),
+    ];
+    const result = budgetReferenceChunks(chunks);
+    expect(result.chunks.map(({ id }) => id)).toEqual(["m0", "m1", "m2", "other"]);
   });
 });
 

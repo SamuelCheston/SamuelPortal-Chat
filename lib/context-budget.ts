@@ -117,6 +117,34 @@ export function truncateToTokenBudget(text: string, tokens: number): { text: str
   return truncateAtBoundary(text, limit);
 }
 
+// Relevance ranking can scatter one document's sections across the list, so a
+// plain prefix cut may keep a document's opening and closing sections while
+// dropping the middle (for example a roadmap's M0 and M7 but not M1–M6). Group
+// each document's chunks in their incoming order and cap the document's
+// characters, so a truncated document stays section-coherent.
+function groupDocumentSections(chunks: ReferenceChunk[]): ReferenceChunk[] {
+  const byDocument = new Map<string, ReferenceChunk[]>();
+  for (const chunk of chunks) {
+    const siblings = byDocument.get(chunk.documentId);
+    if (siblings) siblings.push(chunk);
+    else byDocument.set(chunk.documentId, [chunk]);
+  }
+
+  const ordered: ReferenceChunk[] = [];
+  const emitted = new Set<string>();
+  for (const chunk of chunks) {
+    if (emitted.has(chunk.documentId)) continue;
+    emitted.add(chunk.documentId);
+    let chars = 0;
+    for (const sibling of byDocument.get(chunk.documentId) || []) {
+      if (chars + sibling.content.length > CONTEXT_BUDGET.remoteDocumentChars) continue;
+      ordered.push(sibling);
+      chars += sibling.content.length;
+    }
+  }
+  return ordered;
+}
+
 // Chunks arrive already ranked by relevance. Truncation walks that order and
 // keeps it: each chunk is capped individually, then the running total stops
 // the context from growing past the evidence budget.
@@ -128,15 +156,14 @@ export function budgetReferenceChunks(
   const totalTokens = options.totalTokens ?? CONTEXT_BUDGET.evidenceTotalTokens;
 
   const kept: ReferenceChunk[] = [];
-  let originalChars = 0;
+  const originalChars = chunks.reduce((total, chunk) => total + chunk.content.trim().length, 0);
   let keptChars = 0;
   let remaining = totalTokens;
   let truncatedChunks = 0;
 
-  for (const chunk of chunks) {
+  for (const chunk of groupDocumentSections(chunks)) {
     const content = chunk.content.trim();
     if (!content) continue;
-    originalChars += content.length;
     if (remaining <= 0) continue;
 
     const limited = truncateToTokenBudget(content, Math.min(itemTokens, remaining));
