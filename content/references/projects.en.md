@@ -19,6 +19,7 @@ tags: project notes, portfolio, stack, status
 - Stack: Tailwind v4 with `--ha-*` design tokens, Radix interaction primitives and Lucide icon wrappers.
 - Problem: keep MatchCoreArena-Client, SamuelClient and operations panels on one visual and interaction language with a dark arena style.
 - Notable: it is a private source package, not an npm theme package, so consumers use the tokens and components directly.
+- Status: current shared design system for the MatchCore desktop tools.
 - Links: [README](https://github.com/CoreMatch/ha-ui/blob/main/README.md).
 
 ## ha-assets (visual assets)
@@ -26,6 +27,7 @@ tags: project notes, portfolio, stack, status
 - Stack: SVG assets themed through `currentColor` and `--ha-*` variables, with a manifest and a browser contact sheet.
 - Problem: give both clients consistent icons, states, flows, ranks, patterns and brand marks without redrawing them per app.
 - Notable: 104 SVGs are mapped to 48 stable IDs.
+- Status: current shared asset library for both clients.
 - Links: [README](https://github.com/SamuelCheston/ha-assets/blob/main/README.md) · [manifest](https://github.com/SamuelCheston/ha-assets/blob/main/manifest.json).
 
 ## Armorial-WebUI (account portal)
