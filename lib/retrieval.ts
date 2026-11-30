@@ -269,8 +269,11 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   }
 
   const ranked = rankChunks(expandedQuery, answerCorpus);
+  const namedStackIds = new Set(stackProjects.map(stackDocumentId));
+  const isNamedStackChunk = (chunk: ReferenceChunk) => isStackEvidenceChunk(chunk) && namedStackIds.has(chunk.documentId);
+  const priorityStack = stackProjects.length > 0 ? isNamedStackChunk : isStackEvidenceChunk;
   const ordered = stackIntent
-    ? [...ranked.filter(isStackEvidenceChunk), ...ranked.filter((chunk) => !isStackEvidenceChunk(chunk))]
+    ? [...ranked.filter(priorityStack), ...ranked.filter((chunk) => !priorityStack(chunk))]
     : ranked;
   const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !detailsIntent && !route && !portfolio && !navigation;
   if (defaultIntent && ranked.length > 0 && queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE) {
@@ -279,6 +282,31 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   if (stackIntent && stackProjects.length === 0) {
     const bestStack = ranked.find(isStackEvidenceChunk);
     if (!bestStack || queryCoverage(query, bestStack) < MIN_QUERY_COVERAGE) return { chunks: [] };
+  }
+
+  if (stackProjects.length > 0) {
+    // Only the named projects' stack shards may fill the stack budget, and one
+    // slot per named project stays for its role/location chunk (the stack
+    // budget keeps at least one slot).
+    const reservedRole = [...new Set(stackProjects
+      .map((project) => fromProjectDocument(project))
+      .filter((chunk): chunk is ReferenceChunk => Boolean(chunk)))];
+    const roleSlots = Math.min(reservedRole.length, Math.max(limit - 1, 0));
+    const stackSlots = Math.max(limit - roleSlots, 1);
+    let stackCount = selected.filter(isNamedStackChunk).length;
+    for (const chunk of ranked) {
+      if (stackCount >= stackSlots) break;
+      if (!isNamedStackChunk(chunk) || seen.has(chunk.id)) continue;
+      add(chunk);
+      stackCount += 1;
+    }
+    for (const chunk of reservedRole.slice(0, roleSlots)) add(chunk);
+    for (const chunk of ranked) {
+      if (selected.length >= limit) break;
+      if (isStackChunk(chunk) && !isNamedStackChunk(chunk)) continue;
+      add(chunk);
+    }
+    return { chunks: selected };
   }
 
   for (const chunk of ordered) {

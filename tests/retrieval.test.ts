@@ -59,6 +59,30 @@ describe("reference retrieval", () => {
       expect(result.chunks[0]?.documentId).toBe("generated-scribe.stack");
     }
   });
+
+  it("keeps only the named project's stack shard and one role slot", () => {
+    const stackCorpus = [
+      chunk("generated-scribe.stack", "Scribe technology stack", "Runtime: Go (from go.mod)\nLanguage: Go (from go.mod)"),
+      chunk("generated-other.stack", "Other technology stack", "Runtime: Node.js (from package.json)\nFrameworks: React (from package.json)"),
+      chunk("project-further", "Scribe", "Scribe is the migration gateway for the old Yggdrasil root."),
+    ];
+    const result = retrieveReferences("Scribe 用什么技术栈？", stackCorpus);
+    const ids = result.chunks.map((entry) => entry.id);
+    expect(ids).toContain("generated-scribe.stack");
+    expect(ids).toContain("project-further");
+    expect(ids).not.toContain("generated-other.stack");
+  });
+
+  it("keeps stack shards from several projects when no project is named", () => {
+    const stackCorpus = [
+      chunk("generated-scribe.stack", "Scribe technology stack", "Technology stack: Go (from go.mod). Projects use Go."),
+      chunk("generated-silo40.stack", "Silo40 technology stack", "Technology stack: Go (from go.mod). Projects use Go."),
+    ];
+    const result = retrieveReferences("Which technology stack do these projects use?", stackCorpus);
+    expect(result.chunks.map((entry) => entry.documentId)).toEqual(
+      expect.arrayContaining(["generated-scribe.stack", "generated-silo40.stack"]),
+    );
+  });
 });
 
 describe("published portal references", () => {
