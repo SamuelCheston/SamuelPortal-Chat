@@ -58,7 +58,7 @@ const QUERY_MAPPING_RULES: QueryMappingRule[] = [
   },
   {
     id: "technology-stack",
-    pattern: /技术栈|技术选型|技术架构|用的(?:什么|哪些)(?:技术|语言|框架|库|依赖)|用什么(?:写|做|开发|实现|搭建)|(?:什么|哪些)(?:语言|框架|库)|依赖|第三方(?:库|依赖)|框架|构建工具/,
+    pattern: /技术栈|技术选型|技术架构|(?:什么|哪些)技术|用的(?:什么|哪些)(?:技术|语言|框架|库|依赖)|用什么(?:写|做|开发|实现|搭建)|(?:什么|哪些)(?:语言|框架|库)|依赖|第三方(?:库|依赖)|框架|构建工具/,
     terms: "technology stack dependencies frameworks languages build tools",
   },
   {

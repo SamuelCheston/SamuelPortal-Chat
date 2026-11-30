@@ -272,16 +272,25 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   const namedStackIds = new Set(stackProjects.map(stackDocumentId));
   const isNamedStackChunk = (chunk: ReferenceChunk) => isStackEvidenceChunk(chunk) && namedStackIds.has(chunk.documentId);
   const priorityStack = stackProjects.length > 0 ? isNamedStackChunk : isStackEvidenceChunk;
+  if (stackIntent && stackProjects.length === 0) {
+    // Generic "what stack do these projects use" questions name no project.
+    // Stack shards are structural evidence, so take one per project across the
+    // corpus instead of rejecting the result through token coverage.
+    const byProject = new Map<string, ReferenceChunk>();
+    for (const chunk of ranked.filter(isStackEvidenceChunk)) {
+      if (!byProject.has(chunk.documentId)) byProject.set(chunk.documentId, chunk);
+      if (byProject.size >= limit) break;
+    }
+    if (byProject.size === 0) return { chunks: [] };
+    for (const chunk of byProject.values()) add(chunk);
+    return { chunks: selected };
+  }
   const ordered = stackIntent
     ? [...ranked.filter(priorityStack), ...ranked.filter((chunk) => !priorityStack(chunk))]
     : ranked;
   const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !detailsIntent && !route && !portfolio && !navigation;
   if (defaultIntent && ranked.length > 0 && queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE) {
     return { chunks: [] };
-  }
-  if (stackIntent && stackProjects.length === 0) {
-    const bestStack = ranked.find(isStackEvidenceChunk);
-    if (!bestStack || queryCoverage(query, bestStack) < MIN_QUERY_COVERAGE) return { chunks: [] };
   }
 
   if (stackProjects.length > 0) {

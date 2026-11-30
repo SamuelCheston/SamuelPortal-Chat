@@ -3,8 +3,25 @@ import { loadReferenceCorpus } from "@/lib/references";
 import { retrieveReferences } from "@/lib/retrieval";
 import { mapQueryToEnglish, resolveRetrievalQuery, retrieveReferencesWithMapping } from "@/lib/query-translation";
 import { getQueryRoutingHealth, resetQueryRoutingStatus } from "@/lib/query-routing-status";
+import { tokenize } from "@/lib/text";
+import type { ReferenceChunk } from "@/lib/types";
 
 vi.mock("server-only", () => ({}));
+
+function stackChunk(project: string, language: string, framework: string): ReferenceChunk {
+  const id = `generated-${project}.stack`;
+  const content = `Runtime: ${language} (from go.mod)\nLanguage: ${language} (from go.mod)\nFrameworks: ${framework} (from go.mod)\nDependencies: ${framework} (from go.mod)`;
+  return {
+    id,
+    documentId: id,
+    title: `${project} technology stack`,
+    locator: `${project} technology stack`,
+    content,
+    lang: "en",
+    status: "canonical",
+    tokens: tokenize(`${project} technology stack ${content}`),
+  };
+}
 
 // Generic Chinese questions without project names. These are the questions the
 // mapping layer is meant to rescue from English-only canonical retrieval.
@@ -130,6 +147,21 @@ describe("Chinese query -> English mapping", () => {
     expect(mapping.matched).toContain("deployment");
     expect(mapping.matched).toContain("ecosystem");
     expect(result.chunks.length).toBeGreaterThan(0);
+  });
+
+  it("recalls stack shards across projects for generic stack questions", () => {
+    const corpus = [
+      stackChunk("alpha", "Go", "Gin"),
+      stackChunk("beta", "TypeScript", "React"),
+      stackChunk("gamma", "Rust", "Axum"),
+      stackChunk("delta", "PHP", "Laravel"),
+    ];
+    for (const question of ["技术栈是什么？", "依赖了哪些第三方库？", "这些项目都用什么技术？"]) {
+      const result = retrieveReferencesWithMapping(question, corpus);
+      expect(result.chunks.length).toBeGreaterThanOrEqual(3);
+      expect(new Set(result.chunks.map((chunk) => chunk.documentId)).size).toBeGreaterThanOrEqual(2);
+    }
+    expect(retrieveReferencesWithMapping("火星基地的供电功率是多少？", corpus).chunks).toHaveLength(0);
   });
 
   it("keeps the original question when no mapping rule matches", () => {
