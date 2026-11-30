@@ -8,6 +8,7 @@ const { streamTextMock, getModelMock, isMockModelEnabledMock, responseMock } = v
   responseMock: vi.fn((options: { headers: HeadersInit }) => new Response("stream", { headers: options.headers })),
 }));
 
+vi.mock("server-only", () => ({}));
 vi.mock("ai", () => ({
   streamText: streamTextMock,
   convertToModelMessages: vi.fn(async () => []),
