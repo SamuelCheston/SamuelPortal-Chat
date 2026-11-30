@@ -41,9 +41,10 @@ describe("fixed skill", () => {
     expect(skill.instructions).toContain("剩下这块我这没有资料");
     expect(skill.instructions).not.toContain("不得用一句“我这里还没有公开这方面的介绍”");
     expect(skill.instructions).not.toContain("不得用一句话");
-    expect(skill.instructions).toContain("先答能确认的部分");
+    expect(skill.instructions).toContain("有资料时：整体答不全");
+    expect(skill.instructions).toContain("reference_set 为空时：只用一句明确否定");
+    expect(skill.instructions).toContain("不要补作品构成、技术栈、许可证或经历");
     expect(skill.instructions).toContain("剩下这块我这没有资料");
-    expect(skill.instructions).toContain("不要用“仓库里没有”“资料里没有”开场");
     expect(skill.instructions).toContain("外部产品/项目的问题");
     expect(skill.instructions).toContain("不要从检索结果里挑无关项目来猜");
   });
