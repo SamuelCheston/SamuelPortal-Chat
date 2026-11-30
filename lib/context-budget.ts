@@ -68,26 +68,66 @@ const PARAGRAPH_BREAK = "\n\n";
 // whitespace. The whitespace guard keeps "v1.2" and URLs from splitting.
 const CJK_SENTENCE_END = "。！？；";
 
+// Dates, versions, numbers and URLs are atomic: a cut that lands inside one
+// would leave a fragment such as "2026-10" that reads like a complete value and
+// invites the model to invent the rest. These characters form the runs that
+// must not be split.
+const TOKEN_CHAR = /[0-9A-Za-z]/;
+const TOKEN_SEPARATOR = /[._:/@%+-]/;
+const MAX_TOKEN_OVERSHOOT = 32;
+
+function isTokenChar(char: string | undefined): boolean {
+  return char !== undefined && (TOKEN_CHAR.test(char) || TOKEN_SEPARATOR.test(char));
+}
+
+// Move a cut that lands inside an atomic token to the token edge: finish the
+// token when only a few characters are missing, otherwise drop the partial
+// token entirely. A cut that lands right after a separator inside a token is
+// also treated as incomplete.
+function protectTokenBoundary(text: string, cut: number): number {
+  if (cut <= 0 || cut >= text.length) return cut;
+
+  let start = cut;
+  while (start > 0 && isTokenChar(text[start - 1])) start -= 1;
+  let end = cut;
+  while (end < text.length && isTokenChar(text[end])) end += 1;
+
+  const run = text.slice(start, end);
+  // Only numeric tokens (dates, times, versions, numbers, IDs, URLs with
+  // digits) are protected. Plain words may still be hard-cut as before, so a
+  // long unbroken string does not collapse to an empty chunk.
+  if (!/[0-9]/.test(run)) return cut;
+
+  if (cut > start && cut < end) {
+    return end - cut <= MAX_TOKEN_OVERSHOOT ? end : start;
+  }
+  if (cut === end && TOKEN_SEPARATOR.test(text[cut - 1] || "")) {
+    // "...2026-10-" would otherwise read as a complete date prefix.
+    return start;
+  }
+  return cut;
+}
+
 function boundaryBefore(text: string, limit: number): number {
   const floor = Math.floor(limit * 0.55);
 
   const paragraph = text.lastIndexOf(PARAGRAPH_BREAK, limit);
-  if (paragraph >= floor) return paragraph + PARAGRAPH_BREAK.length;
+  if (paragraph >= floor) return protectTokenBoundary(text, paragraph + PARAGRAPH_BREAK.length);
 
   const line = text.lastIndexOf("\n", limit);
-  if (line >= floor) return line + 1;
+  if (line >= floor) return protectTokenBoundary(text, line + 1);
 
   for (let index = limit; index >= floor; index -= 1) {
     const char = text[index];
-    if (CJK_SENTENCE_END.includes(char)) return index + 1;
+    if (CJK_SENTENCE_END.includes(char)) return protectTokenBoundary(text, index + 1);
     if (".!?;".includes(char) && (index + 1 >= text.length || /\s/.test(text[index + 1]))) {
-      return index + 1;
+      return protectTokenBoundary(text, index + 1);
     }
   }
 
   // No boundary in the tail of the allowed range: hard cut rather than
-  // dropping the whole piece.
-  return limit;
+  // dropping the whole piece. The cut still may not split a date or number.
+  return protectTokenBoundary(text, limit);
 }
 
 export function truncateAtBoundary(text: string, maxChars: number): { text: string; truncated: boolean } {

@@ -54,6 +54,33 @@ describe("boundary truncation", () => {
     expect(text.startsWith(cut)).toBe(true);
   });
 
+  it("never leaves a date fragment at the cut", () => {
+    const text = `${"x".repeat(1_000)} 2026-10-06 服务拆分收尾${"y".repeat(200)}`;
+    const { text: cut } = truncateAtBoundary(text, 1_010);
+    expect(cut.endsWith("2026-10-06")).toBe(true);
+    expect(cut).not.toMatch(/2026-10$/);
+  });
+
+  it("drops a date token when it cannot be completed", () => {
+    const text = `${"x".repeat(1_000)} 2026-10- ${"y".repeat(200)}`;
+    const { text: cut } = truncateAtBoundary(text, 1_009);
+    expect(cut).toBe("x".repeat(1_000));
+  });
+
+  it("keeps the real split date whole for every cut inside it", () => {
+    const text = "The Yggdrasil protocol and skin/texture features were **split out on 2026-10-06** into dedicated microservices: HRPAuth-Yggdrasil-API, HASkinLib, and HASkinProxy.";
+    const start = text.indexOf("2026-10-06");
+    for (let limit = start + 6; limit < start + 10; limit += 1) {
+      const { text: cut } = truncateAtBoundary(text, limit);
+      expect(cut.endsWith("2026-10-06")).toBe(true);
+    }
+  });
+
+  it("does not treat a sentence-ending period as a numeric separator", () => {
+    const { text: cut } = truncateAtBoundary("Hello world. This is more text here.", 13);
+    expect(cut).toBe("Hello world.");
+  });
+
   it("keeps short text untouched", () => {
     const text = "short evidence";
     expect(truncateAtBoundary(text, 6_000)).toEqual({ text, truncated: false });
