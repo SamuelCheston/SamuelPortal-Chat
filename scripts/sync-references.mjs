@@ -2,13 +2,15 @@
 /**
  * 从 content/config/projects.json 拉取各仓库的仓库事实，按「项目 × 主题」生成英文资料分片。
  *
- * 主题：readme、docs、build、license、api。
+ * 主题：readme、docs、build、license、api、stack。
  * 输出：content/references/generated/<project>.<topic>.md
  * 状态：content/references/generated/.sync-state.json
  *
  * 规则：
  * - 单仓失败隔离，失败项在输出里列出，不覆盖旧分片；
  * - 主题无内容记为 missing，不以同类项目推测；
+ * - stack 主题只从清单文件（package.json、go.mod、Cargo.toml 等）提取运行时、语言、
+ *   框架、主要依赖与构建工具，每个字段带清单文件来源；清单缺失或无法解析记为 missing；
  * - 不写 content/references 根目录，不覆盖人工英文正本（*.en.md）；
  * - 中文分片可由人工译文 <project>.<topic>.en.md 转为 canonical，中文原文保留并标 superseded；
  * - 译文存在时不再重复拉取该主题，避免覆盖人工正本。
@@ -39,13 +41,19 @@ const MAX_DOC_FILES = 8;
 const MAX_API_FILES = 6;
 const MAX_BUILD_FILES = 3;
 const MAX_LICENSE_FILES = 1;
-const TOPICS = ["readme", "docs", "build", "license", "api"];
+const MAX_STACK_FILES = 8;
+const MAX_STACK_DEPENDENCIES = 12;
+const MAX_STACK_FRAMEWORKS = 8;
+const MAX_STACK_RUNTIMES = 4;
+const MAX_STACK_TOOLING = 6;
+const TOPICS = ["readme", "docs", "build", "license", "api", "stack"];
 const TOPIC_TITLES = {
   readme: "README",
   docs: "documentation",
   build: "build manifest",
   license: "license",
   api: "API and contract documentation",
+  stack: "technology stack",
 };
 const TOPIC_LIMITS = {
   readme: { files: 1, chars: MAX_README_CHARS },
@@ -53,6 +61,7 @@ const TOPIC_LIMITS = {
   build: { files: MAX_BUILD_FILES, chars: MAX_BUILD_CHARS },
   license: { files: MAX_LICENSE_FILES, chars: MAX_LICENSE_CHARS },
   api: { files: MAX_API_FILES, chars: MAX_API_CHARS },
+  stack: { files: MAX_STACK_FILES, chars: MAX_BUILD_CHARS },
 };
 const README_CANDIDATES = ["README.md", "readme.md", "README.MD", "Readme.md", "README.rst", "README.txt", "README"];
 const MANIFEST_PRIORITY = [
@@ -70,6 +79,12 @@ const API_CANDIDATES = [
 ];
 const TEXT_FILE = /\.(?:md|mdx|rst|txt|adoc)$/i;
 const MANIFEST_FILE = /^(?:package\.json|go\.mod|Cargo\.toml|pyproject\.toml|pom\.xml|build\.gradle(?:\.kts)?|composer\.json|Makefile|CMakeLists\.txt)$/;
+const STACK_MANIFEST_FILE = /^(?:package\.json|go\.mod|Cargo\.toml|pyproject\.toml|composer\.json|requirements(?:[-_.][a-z0-9_.-]+)?\.txt|pom\.xml|build\.gradle(?:\.kts)?|CMakeLists\.txt|[a-z0-9_.-]+\.csproj|(?:Docker|Container)file(?:\.[a-z0-9_.-]+)?|Makefile)$/i;
+const STACK_MANIFEST_PRIORITY = [
+  "package.json", "go.mod", "Cargo.toml", "pyproject.toml", "composer.json", "requirements.txt",
+  "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt", "Makefile", "Dockerfile", "Containerfile",
+];
+const STACK_EXCLUDED_DIR = /^(?:node_modules|vendor|third_party|third-party|dist|build|target|\.git|\.next|coverage|examples?|testdata|fixtures?|samples?)\//i;
 const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:\.[a-z0-9]+)?$/i;
 const DOCS_PREFIX = /^(?:docs?|documentation)\//i;
 const API_PATH = /(?:^|\/)(?:openapi|swagger|asyncapi)(?:[._-][^/]*)?\.(?:ya?ml|json)$|(?:^|\/)(?:api|apis|contract|contracts|adr|adrs|knowledge)(?:\/|$)|(?:^|\/)(?:api|contract|contracts)\.(?:md|mdx|ya?ml|json)$/i;
@@ -364,6 +379,481 @@ function selectApi(paths) {
     .slice(0, MAX_API_FILES);
 }
 
+const GO_FRAMEWORKS = [
+  [/^github\.com\/gin-gonic\/gin(?:\/|$)/i, "Gin"],
+  [/^github\.com\/labstack\/echo(?:\/|$)/i, "Echo"],
+  [/^github\.com\/gofiber\/fiber(?:\/|$)/i, "Fiber"],
+  [/^github\.com\/go-chi\/chi(?:\/|$)/i, "Chi"],
+  [/^github\.com\/gorilla\/mux(?:\/|$)/i, "Gorilla Mux"],
+  [/^github\.com\/gorilla\/websocket(?:\/|$)/i, "Gorilla WebSocket"],
+  [/^gorm\.io\/gorm(?:\/|$)/i, "GORM"],
+  [/^github\.com\/go-webauthn\/webauthn(?:\/|$)/i, "WebAuthn"],
+  [/^github\.com\/spf13\/cobra(?:\/|$)/i, "Cobra"],
+  [/^github\.com\/spf13\/viper(?:\/|$)/i, "Viper"],
+  [/^github\.com\/charmbracelet\/bubbletea(?:\/|$)/i, "Bubble Tea"],
+  [/^github\.com\/rivo\/tview(?:\/|$)/i, "tview"],
+  [/^github\.com\/gdamore\/tcell(?:\/|$)/i, "tcell"],
+  [/^github\.com\/sony\/gobreaker(?:\/|$)/i, "gobreaker"],
+];
+const JS_FRAMEWORKS = [
+  [/^next$/i, "Next.js"],
+  [/^react$/i, "React"],
+  [/^react-dom$/i, "React DOM"],
+  [/^vue$/i, "Vue"],
+  [/^nuxt$/i, "Nuxt"],
+  [/^@sveltejs\/kit$/i, "SvelteKit"],
+  [/^svelte$/i, "Svelte"],
+  [/^@angular\/core$/i, "Angular"],
+  [/^express$/i, "Express"],
+  [/^fastify$/i, "Fastify"],
+  [/^koa$/i, "Koa"],
+  [/^@nestjs\/core$/i, "NestJS"],
+  [/^electron$/i, "Electron"],
+  [/^react-native$/i, "React Native"],
+  [/^@tauri-apps\/api$/i, "Tauri"],
+];
+const JS_TOOLING = [
+  [/^typescript$/i, "TypeScript"],
+  [/^vite$/i, "Vite"],
+  [/^@vitejs\/plugin-react$/i, "Vite React plugin"],
+  [/^webpack$/i, "webpack"],
+  [/^rollup$/i, "Rollup"],
+  [/^esbuild$/i, "esbuild"],
+  [/^tsup$/i, "tsup"],
+  [/^eslint$/i, "ESLint"],
+  [/^oxlint$/i, "oxlint"],
+  [/^prettier$/i, "Prettier"],
+  [/^vitest$/i, "Vitest"],
+  [/^jest$/i, "Jest"],
+  [/^@playwright\/test$/i, "Playwright"],
+];
+const RUST_FRAMEWORKS = [
+  [/^axum$/i, "Axum"],
+  [/^actix-web$/i, "Actix Web"],
+  [/^rocket$/i, "Rocket"],
+  [/^warp$/i, "Warp"],
+  [/^tokio$/i, "Tokio"],
+  [/^sqlx$/i, "SQLx"],
+  [/^diesel$/i, "Diesel"],
+  [/^tonic$/i, "Tonic"],
+  [/^tower$/i, "Tower"],
+];
+const PYTHON_FRAMEWORKS = [
+  [/^django$/i, "Django"],
+  [/^flask$/i, "Flask"],
+  [/^fastapi$/i, "FastAPI"],
+  [/^starlette$/i, "Starlette"],
+  [/^uvicorn$/i, "Uvicorn"],
+  [/^gunicorn$/i, "Gunicorn"],
+  [/^celery$/i, "Celery"],
+  [/^sqlalchemy$/i, "SQLAlchemy"],
+  [/^pydantic$/i, "Pydantic"],
+  [/^scrapy$/i, "Scrapy"],
+];
+const PYTHON_TOOLING = [
+  [/^setuptools$/i, "setuptools"],
+  [/^hatchling$/i, "hatchling"],
+  [/^poetry-core$/i, "Poetry"],
+  [/^maturin$/i, "maturin"],
+  [/^uv$/i, "uv"],
+  [/^pip$/i, "pip"],
+];
+const PHP_FRAMEWORKS = [
+  [/^laravel\/framework$/i, "Laravel"],
+  [/^symfony\/framework-bundle$/i, "Symfony"],
+  [/^doctrine\/orm$/i, "Doctrine ORM"],
+  [/^monolog\/monolog$/i, "Monolog"],
+  [/^guzzlehttp\/guzzle$/i, "Guzzle"],
+  [/^predis\/predis$/i, "Predis"],
+];
+const DOTNET_FRAMEWORKS = [
+  [/^Microsoft\.EntityFrameworkCore(?:\.|$)/i, "Entity Framework Core"],
+  [/^Microsoft\.AspNetCore(?:\.|$)/i, "ASP.NET Core"],
+  [/^Newtonsoft\.Json$/i, "Newtonsoft.Json"],
+  [/^Serilog(?:\.|$)/i, "Serilog"],
+];
+
+export class StackManifestError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "StackManifestError";
+    this.code = "STACK_UNPARSABLE";
+  }
+}
+
+function uniqueValues(values) {
+  return [...new Set(values.filter(Boolean))];
+}
+
+function dependencyName(spec) {
+  const trimmed = String(spec).trim().replace(/^['"]|['"]$/g, "");
+  const match = trimmed.match(/^[A-Za-z0-9_.@/-]+/);
+  return (match ? match[0] : trimmed).toLowerCase();
+}
+
+function classifyDependencies(dependencies, table) {
+  const frameworks = [];
+  const others = [];
+  for (const dependency of dependencies) {
+    const name = dependencyName(dependency.name || dependency);
+    const hit = table.find(([pattern]) => pattern.test(name));
+    if (hit) frameworks.push(hit[1]);
+    else others.push(dependency.display || String(dependency));
+  }
+  return { frameworks: uniqueValues(frameworks), others };
+}
+
+function emptyStackSummary() {
+  return { runtime: [], language: [], frameworks: [], dependencies: [], tooling: [] };
+}
+
+function parseGoMod(text) {
+  const summary = emptyStackSummary();
+  const goVersion = text.match(/^go\s+(\S+)/m);
+  if (goVersion) summary.runtime.push(`Go ${goVersion[1]}`);
+  summary.language.push("Go");
+  const dependencies = [];
+  let inRequireBlock = false;
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (/^require\s*\($/.test(line)) {
+      inRequireBlock = true;
+      continue;
+    }
+    if (inRequireBlock && line === ")") {
+      inRequireBlock = false;
+      continue;
+    }
+    const match = inRequireBlock
+      ? line.match(/^(\S+)\s+(v\S+)/)
+      : line.match(/^require\s+(\S+)\s+(v\S+)$/);
+    if (!match || /\/\/\s*indirect\b/.test(line)) continue;
+    dependencies.push({ name: match[1], display: `${match[1]} ${match[2]}` });
+  }
+  const classified = classifyDependencies(dependencies, GO_FRAMEWORKS);
+  summary.frameworks = classified.frameworks;
+  summary.dependencies = classified.others;
+  summary.tooling.push("Go modules");
+  return summary;
+}
+
+function parsePackageJson(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    throw new StackManifestError(`package.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!data || typeof data !== "object") throw new StackManifestError("package.json is not an object");
+  const summary = emptyStackSummary();
+  if (typeof data.engines?.node === "string") summary.runtime.push(`Node.js ${data.engines.node}`);
+  if (typeof data.packageManager === "string") summary.tooling.push(data.packageManager);
+  const dependencies = Object.entries(data.dependencies || {}).map(([name, version]) => ({ name, display: `${name} ${version}` }));
+  const devDependencies = Object.entries(data.devDependencies || {}).map(([name, version]) => ({ name, display: `${name} ${version}` }));
+  const allNames = [...dependencies, ...devDependencies].map(({ name }) => name.toLowerCase());
+  summary.language.push(allNames.includes("typescript") ? "TypeScript" : "JavaScript");
+  const classified = classifyDependencies(dependencies, JS_FRAMEWORKS);
+  summary.frameworks = classified.frameworks;
+  summary.dependencies = classified.others;
+  const tooling = classifyDependencies(devDependencies, JS_TOOLING).frameworks;
+  summary.tooling.push("npm scripts", ...tooling);
+  if (dependencies.length === 0 && devDependencies.length === 0) summary.tooling.push("npm");
+  return summary;
+}
+
+function parseCargoToml(text) {
+  const summary = emptyStackSummary();
+  summary.language.push("Rust");
+  summary.tooling.push("Cargo");
+  let section = "";
+  const dependencies = [];
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.replace(/\s+#.*$/, "").trim();
+    const heading = line.match(/^\[([^\]]+)]$/);
+    if (heading) {
+      section = heading[1].trim();
+      continue;
+    }
+    const rustVersion = line.match(/^rust-version\s*=\s*"([^"]+)"/);
+    if (rustVersion) summary.runtime.push(`Rust ${rustVersion[1]}`);
+    const edition = line.match(/^edition\s*=\s*"([^"]+)"/);
+    if (edition) summary.runtime.push(`Rust edition ${edition[1]}`);
+    if (!/(?:^|\.)(?:dependencies|dev-dependencies|build-dependencies)$/.test(section)) continue;
+    const entry = line.match(/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/);
+    if (!entry) continue;
+    const version = entry[2].match(/version\s*=\s*"([^"]+)"/);
+    dependencies.push({ name: entry[1], display: version ? `${entry[1]} ${version[1]}` : entry[1] });
+  }
+  const classified = classifyDependencies(dependencies, RUST_FRAMEWORKS);
+  summary.frameworks = classified.frameworks;
+  summary.dependencies = classified.others;
+  return summary;
+}
+
+function tomlArrayValues(text, sectionName, key) {
+  const section = text.split(new RegExp(`^\\[${sectionName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}]\\s*$`, "m"))[1];
+  if (!section) return [];
+  const start = section.search(new RegExp(`^${key}\\s*=\\s*\\[`, "m"));
+  if (start === -1) return [];
+  const tail = section.slice(start);
+  const end = tail.indexOf("]");
+  if (end === -1) return [];
+  return [...tail.slice(0, end).matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+}
+
+function parsePyproject(text) {
+  const summary = emptyStackSummary();
+  summary.language.push("Python");
+  const pythonVersion = text.match(/^requires-python\s*=\s*"([^"]+)"/m);
+  if (pythonVersion) summary.runtime.push(`Python ${pythonVersion[1]}`);
+  const dependencies = [
+    ...tomlArrayValues(text, "project", "dependencies"),
+    ...tomlArrayValues(text, "build-system", "requires"),
+  ];
+  const poetryBlock = text.split(/^\[tool\.poetry\.dependencies]\s*$/m)[1]?.split(/^\[/m)[0] || "";
+  for (const line of poetryBlock.split("\n")) {
+    const entry = line.match(/^([A-Za-z0-9_.-]+)\s*=\s*(.+)$/);
+    if (entry && entry[1].toLowerCase() !== "python") dependencies.push(entry[1]);
+  }
+  const uniqueDependencies = [...new Map(dependencies.map((dependency) => [dependencyName(dependency), dependency])).values()];
+  const classified = classifyDependencies(uniqueDependencies.map((dependency) => ({ name: dependency, display: dependency })), PYTHON_FRAMEWORKS);
+  summary.frameworks = classified.frameworks;
+  summary.dependencies = classified.others;
+  const buildRequirements = tomlArrayValues(text, "build-system", "requires");
+  const tooling = classifyDependencies(buildRequirements.map((name) => ({ name, display: name })), PYTHON_TOOLING).frameworks;
+  summary.tooling.push(...(tooling.length > 0 ? tooling : ["pip"]));
+  return summary;
+}
+
+function parseComposerJson(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    throw new StackManifestError(`composer.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const summary = emptyStackSummary();
+  summary.language.push("PHP");
+  const runtime = data.require?.php;
+  if (typeof runtime === "string") summary.runtime.push(`PHP ${runtime}`);
+  const dependencies = Object.entries(data.require || {})
+    .filter(([name]) => name.toLowerCase() !== "php")
+    .map(([name, version]) => ({ name, display: `${name} ${version}` }));
+  const classified = classifyDependencies(dependencies, PHP_FRAMEWORKS);
+  summary.frameworks = classified.frameworks;
+  summary.dependencies = classified.others;
+  summary.tooling.push("Composer");
+  return summary;
+}
+
+function parseRequirementsTxt(text) {
+  const summary = emptyStackSummary();
+  summary.language.push("Python");
+  const dependencies = text.split("\n")
+    .map((line) => line.replace(/\s+#.*$/, "").trim())
+    .filter((line) => line && !line.startsWith("#") && !line.startsWith("-") && !line.startsWith("http"));
+  const classified = classifyDependencies(dependencies.map((dependency) => ({ name: dependency, display: dependency })), PYTHON_FRAMEWORKS);
+  summary.frameworks = classified.frameworks;
+  summary.dependencies = classified.others;
+  summary.tooling.push("pip");
+  return summary;
+}
+
+function parseCsproj(text) {
+  const summary = emptyStackSummary();
+  summary.language.push("C#");
+  const frameworks = [...text.matchAll(/<TargetFrameworks?>([^<]+)<\/TargetFrameworks?>/g)].map((match) => match[1].trim());
+  summary.runtime.push(...frameworks.map((framework) => `.NET ${framework}`));
+  const sdk = text.match(/<Project\b[^>]*\bSdk="([^"]+)"/i)?.[1];
+  if (sdk) summary.frameworks.push(sdk.includes("Web") ? "ASP.NET Core" : sdk);
+  const dependencies = [...text.matchAll(/<PackageReference\s+Include="([^"]+)"(?:\s+Version="([^"]+)")?/g)]
+    .map((match) => ({ name: match[1], display: match[2] ? `${match[1]} ${match[2]}` : match[1] }));
+  const classified = classifyDependencies(dependencies, DOTNET_FRAMEWORKS);
+  summary.frameworks.push(...classified.frameworks);
+  summary.frameworks = uniqueValues(summary.frameworks);
+  summary.dependencies = classified.others;
+  summary.tooling.push("dotnet CLI");
+  return summary;
+}
+
+function parseDockerfile(text) {
+  const summary = emptyStackSummary();
+  const args = new Map([...text.matchAll(/^ARG\s+([A-Za-z_][A-Za-z0-9_]*)(?:=(\S+))?/gm)]
+    .map((match) => [match[1], match[2]]));
+  const images = [...text.matchAll(/^FROM\s+(\S+)(?:\s+AS\s+\S+)?/gim)]
+    .map((match) => match[1].replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)}|\$([A-Za-z_][A-Za-z0-9_]*)/g,
+      (raw, braced, plain) => args.get(braced || plain) || raw));
+  if (images.length === 0) throw new StackManifestError("Dockerfile has no FROM instruction");
+  summary.runtime.push(...images.map((image) => `image ${image}`));
+  summary.tooling.push("Docker");
+  return summary;
+}
+
+function parseMakefile() {
+  const summary = emptyStackSummary();
+  summary.tooling.push("GNU Make");
+  return summary;
+}
+
+function parsePomXml(text) {
+  const summary = emptyStackSummary();
+  summary.tooling.push("Maven");
+  const javaVersion = text.match(/<(?:java\.version|maven\.compiler\.(?:source|release|target))>([^<]+)</);
+  if (javaVersion) summary.runtime.push(`Java ${javaVersion[1].trim()}`);
+  if (/<java\.version>|<maven-compiler-plugin|<maven\.compiler\./.test(text)) summary.language.push("Java");
+  if (/kotlin-maven-plugin/.test(text)) summary.language.push("Kotlin");
+  summary.language = uniqueValues(summary.language);
+  const dependencies = [...text.matchAll(/<dependency>[\s\S]*?<artifactId>([^<]+)<\/artifactId>/g)]
+    .map((match) => ({ name: match[1], display: match[1] }));
+  const classified = classifyDependencies(dependencies, []);
+  summary.dependencies = classified.others;
+  return summary;
+}
+
+function parseGradle(text) {
+  const summary = emptyStackSummary();
+  summary.tooling.push("Gradle");
+  if (/kotlin\s*\(|<plugin>\s*org\.jetbrains\.kotlin|<plugin>\s*["']org\.jetbrains\.kotlin/i.test(text)) summary.language.push("Kotlin");
+  if (/java|application|spring-boot/i.test(text)) summary.language.push("Java");
+  summary.language = uniqueValues(summary.language);
+  const dependencies = [...text.matchAll(/^\s*(?:implementation|api|compileOnly|runtimeOnly|testImplementation|kapt)\s*[("']+([^"')]+)/gm)]
+    .map((match) => match[1].split(":").slice(0, 2).join(":"))
+    .map((name) => ({ name, display: name }));
+  summary.dependencies = classifyDependencies(dependencies, []).others;
+  return summary;
+}
+
+function parseCMakeLists(text) {
+  const summary = emptyStackSummary();
+  summary.tooling.push("CMake");
+  const languageLine = text.match(/enable_language\s*\(\s*([^)]+)\)/i) || text.match(/project\s*\([^)]*\bLANGUAGES\s+([^)]+)\)/i);
+  if (languageLine) {
+    for (const language of languageLine[1].trim().split(/\s+/)) {
+      if (/^CXX$/i.test(language)) summary.language.push("C++");
+      else if (/^C$/i.test(language)) summary.language.push("C");
+      else summary.language.push(language);
+    }
+  }
+  summary.language = uniqueValues(summary.language);
+  return summary;
+}
+
+/**
+ * 只提取清单文件里的依赖与运行时字段，返回五类事实。解析失败必须抛错，
+ * 由调用方把该项目的 stack 主题记为 missing，禁止用同类项目推测。
+ */
+export function summarizeManifest(filePath, text) {
+  const base = path.posix.basename(filePath).toLowerCase();
+  if (base === "go.mod") return parseGoMod(text);
+  if (base === "package.json") return parsePackageJson(text);
+  if (base === "cargo.toml") return parseCargoToml(text);
+  if (base === "pyproject.toml") return parsePyproject(text);
+  if (base === "composer.json") return parseComposerJson(text);
+  if (/^requirements(?:[-_.][a-z0-9_.-]+)?\.txt$/.test(base)) return parseRequirementsTxt(text);
+  if (base.endsWith(".csproj")) return parseCsproj(text);
+  if (/^(?:docker|container)file(?:\.|$)/.test(base)) return parseDockerfile(text);
+  if (base === "makefile") return parseMakefile();
+  if (base === "pom.xml") return parsePomXml(text);
+  if (base === "build.gradle" || base === "build.gradle.kts") return parseGradle(text);
+  if (base === "cmakelists.txt") return parseCMakeLists(text);
+  throw new StackManifestError(`unsupported manifest: ${filePath}`);
+}
+
+function stackSummaryLines(summary, filePath) {
+  const from = `(from ${filePath})`;
+  const categories = [
+    ["Runtime", summary.runtime.slice(0, MAX_STACK_RUNTIMES)],
+    ["Language", uniqueValues(summary.language)],
+    ["Frameworks", uniqueValues(summary.frameworks).slice(0, MAX_STACK_FRAMEWORKS)],
+    ["Key dependencies", uniqueValues(summary.dependencies).slice(0, MAX_STACK_DEPENDENCIES)],
+    ["Build tooling", uniqueValues(summary.tooling).slice(0, MAX_STACK_TOOLING)],
+  ];
+  return categories.map(([label, values]) => `- ${label}: ${values.length > 0 ? values.join(", ") : "not declared"} ${from}`);
+}
+
+export function buildStackDocument({ project, metadata, topic = "stack", files, fetchedAt, owner, repo }) {
+  const blocks = files.map((file) => {
+    let summary;
+    try {
+      summary = summarizeManifest(file.path, file.text);
+    } catch (error) {
+      if (error instanceof StackManifestError) throw error;
+      throw new StackManifestError(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return { path: file.path, lines: stackSummaryLines(summary, file.path) };
+  });
+  if (blocks.length === 0) throw new StackManifestError("no stack manifest content");
+
+  const branch = metadata.defaultBranch;
+  const primaryUrl = blobUrl(owner, repo, branch, blocks[0].path);
+  const description = yamlText(metadata.description) || "No repository description.";
+  const topics = metadata.topics.map(yamlText).filter(Boolean).join(", ");
+  const publishedAt = /^\d{4}-\d{2}-\d{2}/.test(metadata.pushedAt)
+    ? metadata.pushedAt.slice(0, 10)
+    : fetchedAt.slice(0, 10);
+  const frontmatter = [
+    "---",
+    `title: ${yamlText(`${project.displayName} ${TOPIC_TITLES[topic]}`)}`,
+    `url: ${primaryUrl}`,
+    `publishedAt: ${publishedAt}`,
+    `summary: ${description}`,
+    `tags: ${[topics, "tech-stack", "stack"].filter(Boolean).join(", ")}`,
+    "lang: en",
+    "status: canonical",
+    "source: github",
+    `topic: ${topic}`,
+    `repo: ${metadata.fullName}`,
+    `branch: ${branch}`,
+    `fetchedAt: ${fetchedAt}`,
+    "---",
+    "",
+  ].join("\n");
+
+  const sourceBlock = [
+    `# ${yamlText(project.displayName)} ${TOPIC_TITLES[topic]}`,
+    "",
+    `> Source: ${primaryUrl}`,
+    `> Repository: ${metadata.fullName}`,
+    `> Branch: ${branch}`,
+    `> Description: ${description}`,
+    `> Topics: ${topics || "n/a"}`,
+    `> Last updated: ${publishedAt}`,
+    `> Fetched at: ${fetchedAt}`,
+    "> Evidence: extracted only from the listed manifest files; missing manifests are not inferred.",
+    "",
+  ].join("\n");
+
+  const body = blocks.map((block) => [
+    `## ${block.path}`,
+    "",
+    `Source: ${blobUrl(owner, repo, branch, block.path)}`,
+    "",
+    ...block.lines,
+  ].join("\n")).join("\n\n");
+
+  return {
+    document: `${frontmatter}${sourceBlock}${body}\n`,
+    lang: "en",
+    contentStatus: "canonical",
+    sourceUrl: primaryUrl,
+  };
+}
+
+function selectStack(paths) {
+  return paths
+    .filter((filePath) => !STACK_EXCLUDED_DIR.test(filePath))
+    .filter((filePath) => STACK_MANIFEST_FILE.test(filePath.split("/").pop() || ""))
+    .sort((a, b) => {
+      const depth = a.split("/").length - b.split("/").length;
+      if (depth !== 0) return depth;
+      const left = STACK_MANIFEST_PRIORITY.findIndex((candidate) => candidate.toLowerCase() === path.posix.basename(a).toLowerCase());
+      const right = STACK_MANIFEST_PRIORITY.findIndex((candidate) => candidate.toLowerCase() === path.posix.basename(b).toLowerCase());
+      return (left === -1 ? STACK_MANIFEST_PRIORITY.length : left) - (right === -1 ? STACK_MANIFEST_PRIORITY.length : right) ||
+        a.localeCompare(b);
+    })
+    .slice(0, MAX_STACK_FILES);
+}
+
 export function selectTopicFiles(topic, paths) {
   switch (topic) {
     case "readme": return selectReadme(paths);
@@ -371,6 +861,7 @@ export function selectTopicFiles(topic, paths) {
     case "build": return selectBuild(paths);
     case "license": return selectLicense(paths);
     case "api": return selectApi(paths);
+    case "stack": return selectStack(paths);
     default: return [];
   }
 }
@@ -391,6 +882,7 @@ async function collectTopicFiles(topic, { owner, repo, branch, treePaths }) {
     build: MANIFEST_PRIORITY,
     license: LICENSE_CANDIDATES,
     api: API_CANDIDATES,
+    stack: ["package.json", "go.mod", "Cargo.toml", "pyproject.toml", "composer.json", "requirements.txt", "pom.xml", "build.gradle", "Makefile", "Dockerfile", "Containerfile"],
   }[topic];
   const found = [];
   for (const candidate of candidates) {
@@ -687,7 +1179,9 @@ async function syncProject(project, token, fetchedAt, previousProject) {
         log(`MISSING ${project.name}/${topic}: ${topics[topic].reason}${kept}`);
         continue;
       }
-      const built = buildTopicDocument({ project, metadata, topic, files, fetchedAt, owner, repo });
+      const built = topic === "stack"
+        ? buildStackDocument({ project, metadata, topic, files, fetchedAt, owner, repo })
+        : buildTopicDocument({ project, metadata, topic, files, fetchedAt, owner, repo });
       await writeAtomic(filePath, built.document);
       succeeded += 1;
       topics[topic] = {
@@ -707,6 +1201,18 @@ async function syncProject(project, token, fetchedAt, previousProject) {
       log(`OK ${project.name}/${topic} -> ${path.relative(ROOT, filePath)} (${Buffer.byteLength(built.document)} bytes, ${files.length} source${files.length === 1 ? "" : "s"}, ${built.lang}/${built.contentStatus})`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (topic === "stack" && error?.code === "STACK_UNPARSABLE") {
+        missing.push(topic);
+        topics[topic] = {
+          ...previous,
+          status: "missing",
+          lastAttemptAt: fetchedAt,
+          reason: `manifest present but not parseable: ${message}`,
+        };
+        const kept = previous.file || await fileExists(filePath) ? " (kept existing shard)" : "";
+        log(`MISSING ${project.name}/${topic}: ${topics[topic].reason}${kept}`);
+        continue;
+      }
       failed += 1;
       topics[topic] = {
         ...previous,

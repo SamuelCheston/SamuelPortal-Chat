@@ -1,6 +1,6 @@
 import type { ReferenceChunk } from "@/lib/types";
 import { tokenize } from "@/lib/text";
-import { ecosystemRoutes as ECOSYSTEM_ROUTES, type EcosystemRoute } from "@/lib/content-config";
+import { contentProjects, ecosystemRoutes as ECOSYSTEM_ROUTES, type EcosystemRoute } from "@/lib/content-config";
 
 const MIN_SCORE = 0.2;
 const RELATIVE_SCORE_RATIO = 0.2;
@@ -10,9 +10,12 @@ const MAX_TIMELINE_RESULTS = 2;
 const MAX_SINGLE_PROJECT_RESULTS = 3;
 const MAX_ECOSYSTEM_SUPPLEMENTS = 1;
 const MAX_PORTFOLIO_RESULTS = 4;
+const MAX_STACK_RESULTS = 6;
 const STRUCTURAL_LOCATORS = new Set([
   "完整项目清单", "项目文档入口", "Complete project list", "Project documentation entry",
 ]);
+const STACK_QUERY = /技术栈|技术选型|用什么(?:写|做|开发|实现|搭建|语言|框架)|用的(?:什么|哪些)(?:语言|框架|库|技术)|依赖|第三方(?:库|依赖)|框架|tech(?:nology)? stack|what (?:language|framework|stack|dependencies|libraries)|built (?:with|on)|written in|which (?:language|framework|library|dependencies)/i;
+const STRONG_STACK_QUERY = /技术栈|技术选型|用什么(?:写|做|开发|实现|搭建)|tech(?:nology)? stack|built (?:with|on)|written in/i;
 
 // Root references are English-first; Chinese headings survive only as the
 // fallback for a document without an English canonical yet. Each lookup
@@ -93,6 +96,35 @@ function ecosystemRoute(query: string): EcosystemRoute | undefined {
   return ECOSYSTEM_ROUTES.find((route) => route.pattern.test(query));
 }
 
+function isStackQuery(query: string): boolean {
+  return STACK_QUERY.test(query);
+}
+
+function isStackChunk(chunk: ReferenceChunk): boolean {
+  return /^generated-.+\.stack$/.test(chunk.documentId);
+}
+
+function isStackEvidenceChunk(chunk: ReferenceChunk): boolean {
+  return isStackChunk(chunk) && /\(from [^)]+\)/.test(chunk.content);
+}
+
+function slugFor(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function stackDocumentId(projectName: string): string {
+  return `generated-${slugFor(projectName)}.stack`;
+}
+
+function namedProjects(query: string): string[] {
+  return contentProjects
+    .filter(({ name, aliases }) => [name, ...aliases].some((candidate) => {
+      const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(query);
+    }))
+    .map(({ name }) => name);
+}
+
 function historySections(query: string): string[] {
   if (!/改名|更名|何时|什么时候|历史|rename|rebrand|when/i.test(query)) return [];
   if (/hrpauth|armorial/i.test(query)) return ["Armorial rename timeline"];
@@ -163,11 +195,14 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   const details = projectDetails(query, corpus);
   const conceptQuery = /生态|组合|配合|怎么|如何|哪些|哪个|make up|fit together|work with/i.test(query);
   const timelineIntent = timeline.length > 0;
-  const singleProject = !siteInfo && !timelineIntent && details.length === 1 && !conceptQuery;
-  const route = !siteInfo && !timelineIntent && !singleProject ? ecosystemRoute(query) : undefined;
-  const portfolio = !siteInfo && !timelineIntent && !singleProject && !route && details.length === 0 && isPortfolioQuery(query);
-  const detailsIntent = !siteInfo && !timelineIntent && !singleProject && !route && !portfolio && details.length > 0;
-  const navigation = !siteInfo && !timelineIntent && !singleProject && !route && !portfolio && !detailsIntent && isNavigationQuery(query);
+  const stackProjects = !siteInfo && !timelineIntent ? namedProjects(query) : [];
+  const stackIntent = !siteInfo && !timelineIntent &&
+    (STRONG_STACK_QUERY.test(query) || (stackProjects.length > 0 && isStackQuery(query)));
+  const singleProject = !siteInfo && !timelineIntent && !stackIntent && details.length === 1 && !conceptQuery;
+  const route = !siteInfo && !timelineIntent && !stackIntent && !singleProject ? ecosystemRoute(query) : undefined;
+  const portfolio = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !route && details.length === 0 && isPortfolioQuery(query);
+  const detailsIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !route && !portfolio && details.length > 0;
+  const navigation = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !route && !portfolio && !detailsIntent && isNavigationQuery(query);
   const listRequested = portfolio && /全部|完整|所有|清单|列出|\bevery\b|\ball\b|full list/i.test(query);
 
   const expandedQuery = [
@@ -204,6 +239,14 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   } else if (timelineIntent) {
     for (const section of timeline) add(fromDocument("history", section));
     limit = MAX_TIMELINE_RESULTS;
+  } else if (stackIntent) {
+    for (const project of stackProjects) {
+      const documentId = stackDocumentId(project);
+      const chunks = corpus.filter((candidate) => candidate.documentId === documentId);
+      const evidence = chunks.filter(isStackEvidenceChunk);
+      for (const chunk of evidence.length > 0 ? evidence : chunks) add(chunk);
+    }
+    limit = stackProjects.length > 0 ? MAX_STACK_RESULTS : MAX_RESULTS;
   } else if (singleProject) {
     add(details[0]);
     limit = MAX_SINGLE_PROJECT_RESULTS;
@@ -226,12 +269,19 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   }
 
   const ranked = rankChunks(expandedQuery, answerCorpus);
-  const defaultIntent = !siteInfo && !timelineIntent && !singleProject && !detailsIntent && !route && !portfolio && !navigation;
+  const ordered = stackIntent
+    ? [...ranked.filter(isStackEvidenceChunk), ...ranked.filter((chunk) => !isStackEvidenceChunk(chunk))]
+    : ranked;
+  const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !detailsIntent && !route && !portfolio && !navigation;
   if (defaultIntent && ranked.length > 0 && queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE) {
     return { chunks: [] };
   }
+  if (stackIntent && stackProjects.length === 0) {
+    const bestStack = ranked.find(isStackEvidenceChunk);
+    if (!bestStack || queryCoverage(query, bestStack) < MIN_QUERY_COVERAGE) return { chunks: [] };
+  }
 
-  for (const chunk of ranked) {
+  for (const chunk of ordered) {
     if (selected.length >= limit) break;
     add(chunk);
   }
