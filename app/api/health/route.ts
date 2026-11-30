@@ -1,3 +1,4 @@
+import { getReferenceAgentHealth } from "@/lib/reference-agent-status";
 import { loadReferenceCorpus } from "@/lib/references";
 import { getReferenceSyncHealth } from "@/lib/reference-sync-status";
 import { getRemoteReferenceHealth } from "@/lib/remote-reference-status";
@@ -16,6 +17,7 @@ export async function GET(): Promise<Response> {
         modelMode: process.env.MOCK_MODEL === "true" ? "mock" : process.env.OPENAI_API_KEY?.trim() ? "live" : "unconfigured",
         remoteReferences: getRemoteReferenceHealth(),
         referenceSync,
+        referenceAgent: getReferenceAgentHealth(),
       },
       { headers: { "Cache-Control": "no-store" } },
     );
@@ -27,6 +29,7 @@ export async function GET(): Promise<Response> {
         modelMode: "unconfigured",
         remoteReferences: getRemoteReferenceHealth(),
         referenceSync,
+        referenceAgent: getReferenceAgentHealth(),
       },
       { status: 500 },
     );
