@@ -29,6 +29,16 @@ const corpus: ReferenceChunk[] = [
     "Role: player-facing MatchCoreArena desktop client. Stack: Wails with a Go backend and a React frontend."),
   makeChunk("projects", "MatchCoreArena-MaintenanceView (ops console)",
     "Role: desktop operations console for MatchCoreArena. Stack: Wails v2, React and MUI."),
+  makeChunk("projects", "MatchCoreArena-Server (matchmaking core)",
+    "Role: MatchCoreArena-Server handles queues, rating and reporting."),
+  makeChunk("projects", "Avalon (Rusted Warfare server)",
+    "Role: Avalon runs Rusted Warfare servers and the JVM simulation."),
+  makeChunk("projects", "Cupbearer (deployment backend)",
+    "Role: Cupbearer deploys and supervises services."),
+  makeChunk("projects", "MatchCore-Portal (ecosystem portal)",
+    "Role: MatchCore-Portal is the ecosystem portal and documentation entry."),
+  makeChunk("projects", "Silo40 (simulation game)",
+    "Role: Silo40 is a simulation game with multiple endings."),
   makeChunk("project-further", "Armorial-Core (formerly HRPAuth)",
     "Role: the ecosystem's Go identity core and OAuth2 authorization center."),
   makeChunk("generated-samuelcheston.license", "SamuelCheston license", "MIT License\nCopyright (c) 2026 Samuel Chest"),
@@ -77,6 +87,21 @@ describe("gap-question evidence routing", () => {
       const { chunks } = retrieveReferences(question, corpus);
       expect(chunks.length).toBeGreaterThan(0);
       expect(chunks.map((chunk) => chunk.content).join("\n")).toMatch(/Armorial-Core|SamuelClient/);
+    }
+  });
+
+  it("gives start-here questions representative projects from every series", () => {
+    const text = contents("What is this portal, and which projects should I start with?");
+    for (const project of [
+      "Armorial-Core",
+      "Armorial-WebUI",
+      "MatchCoreArena-Server",
+      "Avalon",
+      "Cupbearer",
+      "MatchCore-Portal",
+      "Silo40",
+    ]) {
+      expect(text).toContain(project);
     }
   });
 

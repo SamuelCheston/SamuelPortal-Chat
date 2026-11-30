@@ -13,6 +13,7 @@ const MAX_PORTFOLIO_RESULTS = 4;
 const MAX_STACK_RESULTS = 6;
 const MAX_FRONTEND_RESULTS = 7;
 const MAX_LICENSE_RESULTS = 4;
+const MAX_START_HERE_RESULTS = 10;
 const FRONTEND_COMPONENT_QUERY = /前端|桌面端|桌面客户端|客户端|界面|webui|web ui|front[- ]?end|desktop|client|launcher|启动器/i;
 const FRONTEND_TECH_QUERY = /技术|用什么|什么技术|框架|语言|栈|实现|写的|built|stack|tech|有没有|支持|提供/i;
 const FRONTEND_FURTHER_PROJECTS = ["ha-ui", "ha-assets", "MatchCoreArena-MaintenanceView"];
@@ -22,6 +23,16 @@ const CONTACT_QUERY = /联系|联络|合作|外包|接单|招聘|邮箱|邮件|�
 const LICENSE_QUERY = /开源|许可证|许可协议|授权|商用|版权|\blicen[cs]e\b|open[- ]?source|\bcommercial (?:use|license|licence)\b/i;
 const MOBILE_APP_QUERY = /\bios\b|\bandroid\b|原生\s*(?:app|应用|移动|客户端)|native\s*(?:app|application)|app store|google play|移动端|手机\s*(?:app|应用|客户端)/i;
 const AMBIGUOUS_QUERY = /^(?:它|他们|她们|这个|那个|其|另一个)|另一个比|这俩|那两个/i;
+const START_HERE_QUERY = /where (?:should|do|can) i start|what should i start with|which projects? should i (?:start|look at)|start(?:ing)? point|getting started|入门|从哪(?:里)?(?:开始|看|入手)|先看什么|推荐.{0,8}(?:项目|作品)|起步/i;
+const START_HERE_PROJECTS = [
+  "Armorial-Core",
+  "Armorial-WebUI",
+  "MatchCoreArena-Server",
+  "Avalon",
+  "Cupbearer",
+  "MatchCore-Portal",
+  "Silo40",
+];
 const IDENTITY_DOCUMENTS = ["generated-samuelcheston.readme"];
 const DESKTOP_CLIENT_PROJECTS = ["SamuelClient", "MatchCoreArena-Client", "MatchCoreArena-MaintenanceView"];
 const LICENSE_PRIORITY = [
@@ -278,7 +289,9 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   const singleProject = !siteInfo && !timelineIntent && !stackIntent && details.length === 1 && !conceptQuery;
   const frontendIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && frontendQuery;
   const route = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent ? ecosystemRoute(query) : undefined;
-  const portfolio = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && details.length === 0 && isPortfolioQuery(query);
+  const startHereIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject &&
+    !frontendIntent && details.length === 0 && START_HERE_QUERY.test(query);
+  const portfolio = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !startHereIntent && details.length === 0 && isPortfolioQuery(query);
   const detailsIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !portfolio && details.length > 0;
   const navigation = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !portfolio && !detailsIntent && isNavigationQuery(query);
   // Identity, contact, licensing, platform and pronoun-only questions name no
@@ -286,7 +299,7 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   // route them to the exact local evidence instead of letting the gate drop
   // every chunk. Named-project questions keep their single-project path.
   const genericGapQuery = !siteInfo && !timelineIntent && !stackIntent && !singleProject &&
-    !frontendIntent && !route && !portfolio && !detailsIntent && !navigation;
+    !frontendIntent && !route && !portfolio && !detailsIntent && !navigation && !startHereIntent;
   const contactIntent = genericGapQuery && CONTACT_QUERY.test(query);
   const licenseIntent = genericGapQuery && !contactIntent && LICENSE_QUERY.test(query);
   const mobileIntent = genericGapQuery && !contactIntent && !licenseIntent && details.length === 0 && MOBILE_APP_QUERY.test(query);
@@ -393,6 +406,12 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
     add(fromDocument("ecosystems", "MatchCore 生态全景"));
     if (listRequested) add(fromDocument("projects", "完整项目清单"));
     limit = listRequested ? MAX_PORTFOLIO_RESULTS : MAX_PORTFOLIO_RESULTS - 1;
+  } else if (startHereIntent) {
+    add(fromDocument("projects", "Project map"));
+    add(fromDocument("ecosystems", "What MatchCore is"));
+    for (const project of START_HERE_PROJECTS) add(fromProjectsEntry(corpus, project) || fromProjectDocument(project));
+    add(fromDocument("ecosystems", "Silo40 versus MartialArtSchool"));
+    limit = MAX_START_HERE_RESULTS;
   } else if (navigation) {
     add(fromDocument("projects", "项目文档入口"));
     limit = 1;
@@ -419,7 +438,7 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
     ? [...ranked.filter(priorityStack), ...ranked.filter((chunk) => !priorityStack(chunk))]
     : ranked;
   const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent &&
-    !detailsIntent && !route && !portfolio && !navigation && !contactIntent && !identityIntent &&
+    !detailsIntent && !route && !portfolio && !navigation && !startHereIntent && !contactIntent && !identityIntent &&
     !licenseIntent && !mobileIntent && !clarifyIntent;
   if (defaultIntent && ranked.length > 0 && queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE) {
     return { chunks: [] };

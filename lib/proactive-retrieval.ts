@@ -116,25 +116,54 @@ const LOWERCASE_EXTERNAL_ENTITIES = new Map<string, string>([
   ["jenkins", "jenkins"],
 ]);
 
+function firstProperPhrase(question: string): string[] {
+  const terms: string[] = [];
+  let lastEnd = -1;
+  for (const match of question.matchAll(/[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*/g)) {
+    const term = match[0];
+    const index = match.index ?? 0;
+    const proper = term.length > 1
+      && !COMMON_ENGLISH_WORDS.has(term.toLowerCase())
+      && (/-_/.test(term) || /[a-z][A-Z]/.test(term) || term[0] === term[0].toUpperCase());
+    if (!proper) {
+      if (terms.length > 0) break;
+      continue;
+    }
+    if (terms.length > 0 && index !== lastEnd + 1) break;
+    terms.push(term);
+    lastEnd = index + term.length;
+  }
+  return terms;
+}
+
 function externalEntity(question: string, localChunks: ReferenceChunk[]): string {
-  const corpusTokens = new Set(localChunks.flatMap((chunk) => chunk.tokens));
   const rawTerms = latinTerms(question);
   const canonical = (term: string) => LOWERCASE_EXTERNAL_ENTITIES.get(term.toLowerCase()) || term.toLowerCase();
-  const terms = unique([
-    ...properTerms(rawTerms).map(canonical),
-    ...rawTerms.map((term) => term.toLowerCase()).flatMap((term) => {
+  // A product name such as "Open WebUI" is one entity. Joining every proper
+  // term in the sentence used to produce "open-webui-rag-..." and the repo key
+  // could never match; take the first adjacent proper-name run instead.
+  const phrase = firstProperPhrase(question);
+  const terms = unique(phrase.length > 0
+    ? phrase.map(canonical)
+    : rawTerms.map((term) => term.toLowerCase()).flatMap((term) => {
       const entity = LOWERCASE_EXTERNAL_ENTITIES.get(term);
       return entity ? [entity] : [];
-    }),
-  ]);
+    }));
   if (terms.length === 0) return "";
   const projects = mentionedProjects(question, localChunks).map((name) => name.toLowerCase());
   const normalizedProjects = projects.map((name) => name.replace(/[^a-z0-9]/g, ""));
   if (projects.length > 0 && terms.some((term) => normalizedProjects.some((project) => project.includes(term.toLowerCase().replace(/[^a-z0-9]/g, ""))))) {
     return "";
   }
-  const unknown = terms.filter((term) => !corpusTokens.has(term.toLowerCase()));
-  if (unknown.length === 0) return "";
+  const entity = terms.join(" ").toLowerCase();
+  const compact = terms.join("").toLowerCase();
+  const known = terms.length === 1
+    ? localChunks.some((chunk) => chunk.tokens.includes(terms[0].toLowerCase()))
+    : localChunks.some((chunk) => {
+      const text = `${chunk.title} ${chunk.locator} ${chunk.content}`.toLowerCase();
+      return text.includes(entity) || text.includes(compact);
+    });
+  if (known) return "";
   return terms.join("-").toLowerCase();
 }
 
@@ -436,13 +465,11 @@ export function filterGenericRemoteChunks(
   const external = externalEntity(question, localChunks);
   if (projects.length === 0 && !external) return [];
   const knownRepositories = new Set(projectRepositoriesFromLocal(question, localChunks).map((repo) => repo.toLowerCase()));
-  // An external question is matched by its individual subject terms. The full
-  // key is multi-word for comparisons (redis-rdb-aof), so requiring a repository
-  // to start with it rejected the product's own repositories.
+  // A multi-word product name is one repository key ("open-webui" ->
+  // "openwebui"). Splitting it into "open" and "webui" let unrelated
+  // *WebUI repos through; single-term entities still match by their token.
   const externalKeys = external
-    ? unique(external.split("-"))
-      .map((key) => key.replace(/[^a-z0-9]/g, ""))
-      .filter((key) => key.length > 3)
+    ? [external.replace(/[^a-z0-9]/g, "")].filter((key) => key.length > 3)
     : [];
   const comparisonKeys = properTerms(latinTerms(question))
     .filter((term) => term.length > 3)
