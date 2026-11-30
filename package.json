@@ -2,6 +2,9 @@
   "name": "samuel-portal-chat",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.9"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -9,7 +12,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "sync:references": "node scripts/sync-references.mjs"
+    "sync:references": "node scripts/sync-references.mjs",
+    "prewarm:translations": "node scripts/prewarm-translations.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.94",
