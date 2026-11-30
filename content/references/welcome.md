@@ -3,6 +3,7 @@ title: 隐私与对话历史
 publishedAt: 2026-11-25
 summary: 对话历史只保存在访问者浏览器，提问会发送给模型服务；自定义 API 设置只在请求中转发，不在服务器持久化。
 tags: 隐私, 对话历史, 浏览器, API 设置
+lang: zh
 status: temporary
 canonical: portal.en.md
 ---

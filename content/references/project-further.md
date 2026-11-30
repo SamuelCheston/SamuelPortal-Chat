@@ -4,6 +4,7 @@ url: https://github.com/SamuelCheston/SamuelPortal-Chat/blob/main/content/refere
 publishedAt: 2026-11-29
 summary: 我的单个项目进一步参考，用简洁段落说明职责、上下游、当前状态与继续探索的项目入口。
 tags: 项目进一步参考, ADR, 知识库, Wiki, API 契约, roadmap, runbook
+lang: zh
 status: temporary
 canonical: projects.en.md
 ---

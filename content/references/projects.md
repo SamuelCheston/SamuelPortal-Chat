@@ -4,6 +4,7 @@ url: https://github.com/SamuelCheston?tab=repositories
 publishedAt: 2026-11-29
 summary: 我的 43 个项目与作品目录，按生态和用途介绍身份认证、Minecraft、Rusted Warfare、匹配、部署运维、门户、文档与模拟游戏。
 tags: 项目, 作品集, MatchCore, Armorial, HRPAuth, Minecraft, Rusted Warfare, Silo40, MartialArtSchool
+lang: zh
 status: temporary
 canonical: projects.en.md
 ---

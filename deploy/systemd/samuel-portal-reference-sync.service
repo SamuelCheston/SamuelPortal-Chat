@@ -1,0 +1,15 @@
+[Unit]
+Description=Samuel Portal reference sync (README + repository metadata)
+Documentation=https://github.com/SamuelCheston/SamuelPortal-Chat
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/lnb/SamuelPortal-Chat
+EnvironmentFile=-/home/lnb/SamuelPortal-Chat/.env.local
+Environment=NODE_ENV=production
+# 按部署机的 node 路径调整；当前机器使用 nvm 安装的 Node 24。
+ExecStart=/home/lnb/.nvm/versions/node/v24.18.0/bin/node scripts/sync-references.mjs
+StandardOutput=journal
+StandardError=journal

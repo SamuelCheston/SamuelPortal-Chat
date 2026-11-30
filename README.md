@@ -4,7 +4,7 @@ Samuel 的第一人称作品门户对话应用。访客可以直接提问，门�
 
 - 框架：Next.js 16（App Router）+ React 19 + TypeScript
 - 模型：任意 OpenAI 兼容接口（服务端环境变量，或访客在浏览器里自带的配置）
-- 资料：`content/references/*.md` 本地检索；本地资料不足时，按白名单从 GitHub 抓取公开资料，并由一个受限的检索 Agent 挑选证据
+- 资料：`content/references/*.md` 与定时同步生成的 `content/references/generated/*.md` 本地检索；英文为源，中文仅作翻译与过渡；本地资料不足时，按白名单从 GitHub 抓取公开资料，并由一个受限的检索 Agent 挑选证据
 - 会话：只在访问者浏览器本地保存，可导出 Markdown / JSON
 - 语言：简体中文 / English
 
@@ -14,7 +14,8 @@ Samuel 的第一人称作品门户对话应用。访客可以直接提问，门�
 app/                 页面、布局、API 路由（/api/chat、/api/health）
 components/          聊天界面、Markdown 渲染、主题与语言切换
 lib/                 模型接入、检索、远程资料、限流、存储、提示词等
-content/references/  本地知识库（Markdown）
+content/references/  本地知识库（Markdown；generated/ 为同步产物，默认不提交）
+content/config/      项目清单与生态路由配置（projects.json）
 content/skills/      固定 Skill（portal-fixed/SKILL.md）
 i18n/ messages/      语言协商与文案
 tests/               Vitest 测试（仅 lib 层）
@@ -64,6 +65,7 @@ npm run typecheck   # tsc --noEmit
 npm test            # vitest run
 npm run build       # 生产构建
 npm start           # 启动生产构建（需先 build）
+npm run sync:references  # 从各仓库拉取 README 与元数据，生成英文资料
 ```
 
 健康检查：
@@ -105,7 +107,7 @@ pm2 reload samuel-portal-chat
 
 ## 维护 `content/references`
 
-每个 `.md` 是一个资料文档，文件按名称排序加载，最多 50 个，单文件超过 512 KB 会被跳过。
+每个 `.md` 是一个资料文档。根目录与 `generated/` 子目录一起按名称排序加载，合计最多 50 个，单文件超过 512 KB 会被跳过。`generated/` 由同步脚本写入，默认被 `.gitignore` 忽略；手工维护的资料放在根目录。
 
 可用 frontmatter（可省略）：
 
@@ -126,6 +128,42 @@ tags: 项目, 作品集, MatchCore
 - 资料里的链接同时是给访客的探索入口；回答默认不输出引用编号或来源清单。
 
 修改资料后无需重新构建，下一次请求会重新读取文件；更新 `/api/health` 的 `referenceCount` 可确认文档数变化。
+
+## 内容同步与语言基线
+
+项目清单与生态路由集中在 `content/config/projects.json`：每个项目包含仓库地址、显示名、旧名别名和生态归属，生态路由包含匹配表达式、章节名与项目列表。`lib/content-config.ts` 负责读取与校验；检索侧从这里取路由和项目名，不再在代码里硬编码。
+
+资料以英文为源。`npm run sync:references` 按配置逐个仓库拉取 README、`docs/`、构建清单（`package.json` / `go.mod` / `Cargo.toml` 等）、`LICENSE` 和契约/API 文档，按「项目 × 主题」写入 `content/references/generated/<project>.<topic>.md`：
+
+- 主题为 `readme`、`docs`、`build`、`license`、`api`；每片 frontmatter 带来源 URL、`fetchedAt`、`topic`、`lang: en`、`status: generated` 和仓库元数据；
+- 有内容才生成；没有对应文件记为 `missing`，不用同类项目推测技术栈；
+- 正文清洗掉徽章、贡献指南、License / 致谢等段落；README、docs、api 只接受英文正文；
+- 单仓、单主题失败互相隔离：失败项在输出中列出，不覆盖旧分片；有失败时退出码为 1；
+- 状态写入 `generated/.sync-state.json`，其中 `lastSuccessAt` 是最近一次写出分片的时间，`lastFullSuccessAt` 是全部仓库无失败时最近一次成功的时间，单主题的 `lastSuccessAt` 在失败时保留。
+
+生成物只写 `generated/`，不会改写根目录的人工英文正本 `portal.en.md`、`projects.en.md`、`ecosystems.en.md`、`history.en.md`；人工正本负责定位与叙事，生成物负责仓库事实，两者不互相覆盖、不重复生成。
+
+现有 5 份手工中文资料标记为 `lang: zh`、`status: temporary`，只是过渡内容；提示词与固定 Skill 已改为“资料以英文为源，用访客语言作答”，中文回答是英文资料的翻译产物，不再新增中文原文。
+
+### 定时执行
+
+使用 systemd timer（`deploy/systemd/`），而不是进程内定时器或 GitHub Actions：应用已经由 PM2 常驻在 Linux 服务器上，进程内定时器会随 `pm2 reload` / 重启丢失；GitHub Actions 只能改仓库，无法直接更新线上运行时内容。systemd timer 随开机恢复、支持错过的任务补跑，日志进入 journald。
+
+```bash
+sudo cp deploy/systemd/samuel-portal-reference-sync.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now samuel-portal-reference-sync.timer
+systemctl list-timers samuel-portal-reference-sync.timer
+journalctl -u samuel-portal-reference-sync.service -n 100
+```
+
+默认每天 04:17 执行，错开整点并带最多 15 分钟随机延迟。部署路径和 Node 路径与当前机器一致（`/home/lnb/SamuelPortal-Chat`、nvm 的 Node 24）；换机器时改 unit 里的 `WorkingDirectory` 与 `ExecStart`。`GITHUB_TOKEN` 从 `.env.local` 注入。完整同步要为每个仓库请求元数据与文件树，未认证 60 次/小时的限额不够用，私有仓库也会失败，所以生产环境必须配置令牌；没有令牌时会退回常见路径探测，并把 docs/api 记为缺失或部分缺失。
+
+调试单个仓库：
+
+```bash
+node scripts/sync-references.mjs --only=Armorial-Core,Scribe
+```
 
 ## 维护 `content/skills`
 

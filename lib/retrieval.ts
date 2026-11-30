@@ -1,5 +1,6 @@
 import type { ReferenceChunk } from "@/lib/types";
 import { tokenize } from "@/lib/text";
+import { ecosystemRoutes as ECOSYSTEM_ROUTES, type EcosystemRoute } from "@/lib/content-config";
 
 const MIN_SCORE = 0.2;
 const RELATIVE_SCORE_RATIO = 0.2;
@@ -10,64 +11,6 @@ const MAX_SINGLE_PROJECT_RESULTS = 3;
 const MAX_ECOSYSTEM_SUPPLEMENTS = 1;
 const MAX_PORTFOLIO_RESULTS = 4;
 const STRUCTURAL_LOCATORS = new Set(["完整项目清单", "项目文档入口"]);
-
-type EcosystemRoute = {
-  pattern: RegExp;
-  section: string;
-  projects: string[];
-  required?: string[];
-};
-
-const ECOSYSTEM_ROUTES: EcosystemRoute[] = [
-  {
-    pattern: /皮肤站|皮肤服务|皮肤生态|minecraft skin|skin (station|site)/i,
-    section: "Minecraft 皮肤站",
-    projects: ["Armorial-Core", "HRPAuth-Yggdrasil-API", "HASkinLib", "Armorial-WebUI", "HA-WebUI-SDKHandler", "HASkinProxy", "WinnerProxy", "Scribe", "HRPAuth-Velocity", "SamuelClient"],
-    required: ["Armorial-Core（原 HRPAuth）", "HRPAuth-Yggdrasil-API", "HASkinLib", "Armorial-WebUI（原 HRPAuth-WebUI）", "HA-WebUI-SDKHandler"],
-  },
-  {
-    pattern: /armorial|hrpauth|身份生态|认证生态|账号生态|oauth/i,
-    section: "Armorial 身份生态",
-    projects: ["Armorial-Core", "Armorial-WebUI", "HA-WebUI-SDKHandler", "HRPAuth-Legacy", "HRPAuth-Backend-PHP"],
-    required: ["Armorial-Core（原 HRPAuth）", "Armorial-WebUI（原 HRPAuth-WebUI）"],
-  },
-  {
-    pattern: /设计系统|前端装配|sdkhandler|ha-ui|ha-assets/i,
-    section: "设计系统与前端装配",
-    projects: ["ha-ui", "ha-assets", "HA-WebUI-SDKHandler", "Armorial-WebUI"],
-    required: ["ha-ui", "ha-assets", "HA-WebUI-SDKHandler"],
-  },
-  {
-    pattern: /我的世界|minecraft|yggdrasil|启动器生态/i,
-    section: "Minecraft 认证与账号迁移",
-    projects: ["Armorial-Core", "HRPAuth-Yggdrasil-API", "Scribe", "WinnerProxy", "SamuelClient", "HRPAuth-Velocity", "HASkinLib", "HASkinProxy"],
-  },
-  {
-    pattern: /rusted warfare|匹配生态|比赛匹配|评级生态|房间路由/i,
-    section: "MatchCoreArena 与 Rusted Warfare",
-    projects: ["Avalon", "Avalon-Helper", "Cascade", "MCA-Cascade", "RW-Mod-Injector", "MatchCoreArena-Server", "BedwarsRel-MCA", "MatchCoreArena-Client", "MatchCoreArena-VelocityGate"],
-  },
-  {
-    pattern: /部署生态|制品分发|运维生态|发布体系|ci\/cd/i,
-    section: "部署、制品与运维",
-    projects: ["MC-Contract", "Cupbearer", "Cupbearer-WebUI", "Tinyvisor", "Grail", "SamuelClient-releaser", "BS2HA"],
-  },
-  {
-    pattern: /模拟游戏生态|游戏引擎|题材框架/i,
-    section: "门户、文档与模拟游戏",
-    projects: ["Silo40", "MartialArtSchool", "SamuelWiki", "SamuelPortal-Chat"],
-  },
-  {
-    pattern: /门户生态|文档体系|知识库生态/i,
-    section: "门户、文档与模拟游戏",
-    projects: ["SamuelWiki", "HRPAuth-Wiki", "SamuelPortal-Classic", "SamuelPortal-Chat", "MatchCore-Portal", "SamuelCheston"],
-  },
-  {
-    pattern: /matchcore(?![a-z-])|互联生态|生态全景/i,
-    section: "MatchCore 全景",
-    projects: ["Armorial-Core", "MatchCoreArena-Server", "Cupbearer", "SamuelWiki"],
-  },
-];
 
 export type RetrievalResult = {
   chunks: ReferenceChunk[];

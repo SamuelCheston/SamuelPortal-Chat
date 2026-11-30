@@ -4,6 +4,7 @@ url: https://github.com/SamuelCheston/SamuelPortal-Chat/blob/main/content/refere
 publishedAt: 2026-11-29
 summary: 记录 Armorial 品牌切换的已确认节点，以及 MC-Contract、HRPAuth-Velocity、Cupbearer、SamuelPortal 与 Avalon-Helper 的旧名对应。
 tags: Armorial, HRPAuth, 品牌切换, 名称沿革, 项目历史, CoreMatch
+lang: zh
 status: temporary
 canonical: history.en.md
 ---
