@@ -538,6 +538,30 @@ describe("whitelist document fetching", () => {
     expect(getRemoteReferenceHealth().outcome).toBe("filtered");
   });
 
+  it("uses the subject's overview instead of knowledge trees for identity questions", async () => {
+    vi.mocked(loadReferenceSources).mockResolvedValue([
+      source("https://github.com/example/armorial-core/tree/main/knowledge"),
+      source("https://github.com/example/armorial-core"),
+      source("https://github.com/example/armorial-webui/tree/main/knowledge", "Armorial-WebUI documentation", "Armorial-WebUI components"),
+    ]);
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (isGitHubSearch(input)) return searchResponse();
+      if (url.endsWith("/repos/example/armorial-core/readme")) {
+        return response(JSON.stringify({
+          content: Buffer.from("# Armorial-Core\n\nIdentity core and OAuth2 authorization center.").toString("base64"),
+          encoding: "base64",
+        }), "application/json");
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const chunks = await retrieveRemoteReferences("Armorial-Core 是什么？", [], new AbortController().signal, fetcher, null);
+    expect(chunks.map(({ content }) => content).join("\n")).toContain("Identity core and OAuth2");
+    expect(fetcher.mock.calls.some(([input]) => String(input).includes("/git/trees/"))).toBe(false);
+    expect(fetcher.mock.calls.some(([input]) => isGitHubSearch(input))).toBe(false);
+  });
+
   it("recursively reads text documents inside a whitelisted GitHub directory", async () => {
     vi.mocked(loadReferenceSources).mockResolvedValue([
       source("https://github.com/example/armorial/tree/main/knowledge"),

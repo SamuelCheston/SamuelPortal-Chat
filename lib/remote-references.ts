@@ -298,6 +298,60 @@ function isComparisonQuery(query: string): boolean {
   return /\b(?:vs\.?|versus|compare|comparison|difference)\b|区别|对比|相比/i.test(query);
 }
 
+// A definition question ("what is X") is answered by the subject's own
+// overview. Relationship and comparison questions need deeper material, so
+// they stay on the full candidate set.
+const IDENTITY_QUERY = /什么是|是什么|做什么的|干什么的|项目详情|what is|what's|what does .{1,40} do/i;
+const RELATIONSHIP_QUERY = /关系|区别|对比|相比|比较|relative|relationship|difference|compare|\bvs\.?\b/i;
+const CJK_TEXT = /[\u3400-\u9fff]/;
+
+function isIdentityQuery(query: string): boolean {
+  return IDENTITY_QUERY.test(query) && !RELATIONSHIP_QUERY.test(query);
+}
+
+function identitySubject(query: string): string {
+  const terms = (query.match(/[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*/g) || [])
+    .filter((term) => term.length > 1 && !SEARCH_STOP_WORDS.has(term.toLowerCase()));
+  const proper = terms.filter((term) => /[-_]/.test(term) || /[a-z][A-Z]/.test(term) || /^[A-Z]/.test(term));
+  // An English question with no proper name ("what is this portal") has no
+  // project subject; do not scope its sources to an ordinary word.
+  const candidate = proper[0] || (CJK_TEXT.test(query) ? terms[0] : "");
+  return candidate.toLowerCase();
+}
+
+// Repository root and root README describe what a project is; a knowledge tree
+// or a nested manifest describes how it works. Definition questions use only
+// the overview so the whole ADR tree does not enter the context.
+function isOverviewSource(source: ReferenceSource): boolean {
+  const location = parseGitHubUrl(source.url);
+  if (!location) return false;
+  if (location.kind === "repository") return true;
+  if (location.kind !== "blob") return false;
+  const parts = location.path.split("/").filter(Boolean);
+  return parts.length === 1 && /^readme(?:\.[a-z0-9]+)?$/i.test(parts[0]);
+}
+
+function focusIdentitySources(query: string, sources: ReferenceSource[]): ReferenceSource[] {
+  const subject = identitySubject(query);
+  if (!subject) return sources;
+  const matching = sources.filter((source) => sourceMatchesSubject(source, subject));
+  if (matching.length === 0) return sources;
+  const overview = matching.filter(isOverviewSource);
+  if (overview.length === 0) return matching;
+  // One overview per repository; the repository root is preferred over a
+  // README blob because it also expands linked README translations.
+  const byRepository = new Map<string, ReferenceSource>();
+  for (const source of overview) {
+    const location = parseGitHubUrl(source.url);
+    const key = location ? `${location.owner}/${location.repo}`.toLowerCase() : source.url;
+    const current = byRepository.get(key);
+    if (!current || (location?.kind === "repository" && parseGitHubUrl(current.url)?.kind !== "repository")) {
+      byRepository.set(key, source);
+    }
+  }
+  return [...byRepository.values()];
+}
+
 function isFooterHeading(value: string): boolean {
   const heading = value
     .replace(/^#{1,6}\s*/, "")
@@ -854,10 +908,15 @@ export async function retrieveRemoteReferences(
   };
 
   const sources = await loadReferenceSources();
-  const selected = selectReferenceSources(query, sources, localChunks).slice(0, MAX_REMOTE_SOURCES);
+  const identity = isIdentityQuery(query);
+  const identityTerm = identity ? identitySubject(query) : "";
+  const selectedAll = selectReferenceSources(query, sources, localChunks);
+  const selected = (identity ? focusIdentitySources(query, selectedAll) : selectedAll).slice(0, MAX_REMOTE_SOURCES);
   const fresh = isFreshQuery(query);
   const githubToken = process.env.GITHUB_TOKEN?.trim() || undefined;
-  const plans = buildGitHubSearchPlans(query, localChunks);
+  // A definition question already has its subject's overview from the curated
+  // whitelist; discovering sibling repositories only adds noise.
+  const plans = identityTerm && selected.length > 0 ? [] : buildGitHubSearchPlans(query, localChunks);
 
   const fetchSources = async (targets: ReferenceSource[]): Promise<ReferenceChunk[]> => {
     const groups = await Promise.all(targets.map(async (source) => {
@@ -955,6 +1014,9 @@ export async function retrieveRemoteReferences(
     }
 
     roundSources = roundSources.filter((source) => !discoveredUrls.has(source.url));
+    if (identityTerm) {
+      roundSources = roundSources.filter((source) => sourceMatchesSubject(source, identityTerm));
+    }
     for (const source of roundSources) discoveredUrls.add(source.url);
     discovered += roundSources.length;
     if (roundSources.length === 0) continue;

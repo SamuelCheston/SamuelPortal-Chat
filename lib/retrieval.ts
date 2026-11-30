@@ -137,6 +137,35 @@ function isStackEvidenceChunk(chunk: ReferenceChunk): boolean {
   return isStackChunk(chunk) && /\(from [^)]+\)/.test(chunk.content);
 }
 
+// Stack shards hold one section per manifest file, including nested helper
+// modules (for example a launcher's tools/e2e-handoff-sender/go.mod). When a
+// generic question takes one chunk per project, the project's own root
+// manifest is the primary evidence; a nested helper must not represent the
+// project just because its section is shorter and ranks higher.
+const STACK_MANIFEST_ORDER = [
+  "package.json", "go.mod", "Cargo.toml", "pyproject.toml", "composer.json", "requirements.txt",
+  "pom.xml", "build.gradle", "build.gradle.kts", "CMakeLists.txt", "Makefile", "Dockerfile", "Containerfile",
+];
+
+function stackManifestBase(chunk: ReferenceChunk): string {
+  return chunk.locator.split("/").pop()?.toLowerCase() || "";
+}
+
+function stackManifestDepth(chunk: ReferenceChunk): number {
+  return chunk.locator.split("/").filter(Boolean).length - 1;
+}
+
+function stackManifestRank(chunk: ReferenceChunk): number {
+  const index = STACK_MANIFEST_ORDER.findIndex((candidate) => candidate.toLowerCase() === stackManifestBase(chunk));
+  return index === -1 ? STACK_MANIFEST_ORDER.length : index;
+}
+
+// Stable sort: equal depth and manifest kind keep the incoming relevance order.
+function primaryStackChunk(chunks: ReferenceChunk[]): ReferenceChunk | undefined {
+  return [...chunks].sort((left, right) =>
+    stackManifestDepth(left) - stackManifestDepth(right) || stackManifestRank(left) - stackManifestRank(right))[0];
+}
+
 function licenseFamily(chunk: ReferenceChunk): string {
   const text = chunk.content;
   if (/GNU AFFERO GENERAL PUBLIC LICENSE/i.test(text)) return "AGPL";
@@ -424,14 +453,25 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   if (stackIntent && stackProjects.length === 0) {
     // Generic "what stack do these projects use" questions name no project.
     // Stack shards are structural evidence, so take one per project across the
-    // corpus instead of rejecting the result through token coverage.
-    const byProject = new Map<string, ReferenceChunk>();
+    // corpus instead of rejecting the result through token coverage. Within a
+    // project, prefer the root manifest so a nested helper module does not
+    // stand in for the project's own stack.
+    const byProject = new Map<string, ReferenceChunk[]>();
+    const projectOrder: string[] = [];
     for (const chunk of ranked.filter(isStackEvidenceChunk)) {
-      if (!byProject.has(chunk.documentId)) byProject.set(chunk.documentId, chunk);
-      if (byProject.size >= limit) break;
+      const known = byProject.get(chunk.documentId);
+      if (known) known.push(chunk);
+      else {
+        byProject.set(chunk.documentId, [chunk]);
+        projectOrder.push(chunk.documentId);
+      }
     }
-    if (byProject.size === 0) return { chunks: [] };
-    for (const chunk of byProject.values()) add(chunk);
+    const primary = projectOrder
+      .slice(0, limit)
+      .map((documentId) => primaryStackChunk(byProject.get(documentId) || []))
+      .filter((chunk): chunk is ReferenceChunk => Boolean(chunk));
+    if (primary.length === 0) return { chunks: [] };
+    for (const chunk of primary) add(chunk);
     return { chunks: selected };
   }
   const ordered = stackIntent
