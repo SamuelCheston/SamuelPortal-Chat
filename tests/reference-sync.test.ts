@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error - 同步脚本是独立 ESM 脚本，没有类型声明
-import { buildTopicDocument, buildTranslationQueue, cleanReadme, isEnglishDominant, isFreshShard, readableLength, selectTopicFiles, shardFileName } from "../scripts/sync-references.mjs";
+import { applyTranslationState, buildTopicDocument, buildTranslationQueue, cleanReadme, isEnglishDominant, isFreshShard, readableLength, selectTopicFiles, shardFileName, translatedShardFileName, translationEntries } from "../scripts/sync-references.mjs";
 
 const project = {
   name: "Armorial-Core",
@@ -135,6 +135,63 @@ describe("reference sync", () => {
     expect(queue).toContain("status: index");
     expect(queue).toContain("Pending shards: 1");
     expect(queue).toContain("| Silo40 | readme |");
+  });
+
+  it("uses the English translation name in the same directory", () => {
+    expect(translatedShardFileName("Silo40", "readme")).toBe("silo40.readme.en.md");
+    expect(translatedShardFileName("Armorial-Core", "api")).toBe("armorial-core.api.en.md");
+  });
+
+  it("marks a translated shard canonical and its Chinese source superseded", () => {
+    const state = applyTranslationState(
+      { status: "ok", lang: "zh", contentStatus: "needs-translation", file: "content/references/generated/silo40.readme.md", sourceUrl: "https://github.com/SamuelCheston/Silo40" },
+      {
+        canonicalFile: "content/references/generated/silo40.readme.en.md",
+        sourceShardFile: "content/references/generated/silo40.readme.md",
+        fetchedAt: "2026-11-30T01:02:03.000Z",
+      },
+    );
+    expect(state.lang).toBe("en");
+    expect(state.contentStatus).toBe("canonical");
+    expect(state.file).toBe("content/references/generated/silo40.readme.en.md");
+    expect(state.sourceShard).toEqual({
+      file: "content/references/generated/silo40.readme.md",
+      lang: "zh",
+      status: "superseded",
+    });
+    expect(state.sourceUrl).toBe("https://github.com/SamuelCheston/Silo40");
+  });
+
+  it("keeps translated shards out of the queue and untranslated ones in it", () => {
+    const projects = [{ name: "Silo40", displayName: "Silo40" }, { name: "Scribe", displayName: "Scribe" }];
+    const entries = translationEntries({
+      Silo40: {
+        topics: {
+          readme: applyTranslationState(
+            { status: "ok", lang: "zh", contentStatus: "needs-translation" },
+            {
+              canonicalFile: "content/references/generated/silo40.readme.en.md",
+              sourceShardFile: "content/references/generated/silo40.readme.md",
+              fetchedAt: "2026-11-30T01:02:03.000Z",
+            },
+          ),
+          docs: { status: "ok", lang: "zh", contentStatus: "needs-translation", file: "content/references/generated/silo40.docs.md" },
+        },
+      },
+      Scribe: {
+        topics: {
+          api: { status: "ok", lang: "en", contentStatus: "canonical", file: "content/references/generated/scribe.api.md" },
+        },
+      },
+    }, projects);
+    expect(entries.map((entry: { project: string; topic: string }) => `${entry.project}/${entry.topic}`)).toEqual(["Silo40/docs"]);
+    expect(buildTranslationQueue(entries, "2026-11-30T01:02:03.000Z")).toContain("Pending shards: 1");
+  });
+
+  it("renders an explicit empty queue", () => {
+    const queue = buildTranslationQueue([], "2026-11-30T01:02:03.000Z");
+    expect(queue).toContain("Pending shards: 0");
+    expect(queue).toContain("None pending. Every Chinese shard has an English canonical.");
   });
 
   it("treats only successful shards inside the max age as fresh", () => {

@@ -10,7 +10,8 @@
  * - 单仓失败隔离，失败项在输出里列出，不覆盖旧分片；
  * - 主题无内容记为 missing，不以同类项目推测；
  * - 不写 content/references 根目录，不覆盖人工英文正本（*.en.md）；
- * - 仅接受英文正文；中文原文不进入生成物。
+ * - 中文分片可由人工译文 <project>.<topic>.en.md 转为 canonical，中文原文保留并标 superseded；
+ * - 译文存在时不再重复拉取该主题，避免覆盖人工正本。
  */
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -168,6 +169,26 @@ function slugFor(name) {
 
 export function shardFileName(projectName, topic) {
   return `${slugFor(projectName)}.${topic}.md`;
+}
+
+export function translatedShardFileName(projectName, topic) {
+  return `${slugFor(projectName)}.${topic}.en.md`;
+}
+
+export function applyTranslationState(topicState, { canonicalFile, sourceShardFile, fetchedAt }) {
+  const state = {
+    ...topicState,
+    status: "ok",
+    lastAttemptAt: fetchedAt,
+    lastSuccessAt: topicState?.lastSuccessAt || fetchedAt,
+    file: canonicalFile,
+    lang: "en",
+    contentStatus: "canonical",
+  };
+  if (sourceShardFile) {
+    state.sourceShard = { file: sourceShardFile, lang: "zh", status: "superseded" };
+  }
+  return state;
 }
 
 export function isFreshShard(state, now = Date.now(), maxAgeMs = MAX_AGE_MS) {
@@ -479,6 +500,34 @@ async function writeAtomic(filePath, content) {
   await rename(temporary, filePath);
 }
 
+async function markShardSuperseded(filePath, canonicalName) {
+  let raw;
+  try {
+    raw = await readFile(filePath, "utf8");
+  } catch {
+    return;
+  }
+  if (!raw.startsWith("---\n")) return;
+  const end = raw.indexOf("\n---", 4);
+  if (end === -1) return;
+  let frontmatter = raw.slice(4, end);
+  if (/^status:.*$/m.test(frontmatter)) {
+    frontmatter = frontmatter.replace(/^status:.*$/m, "status: superseded");
+  } else {
+    frontmatter += "\nstatus: superseded";
+  }
+  if (/^canonical:.*$/m.test(frontmatter)) {
+    frontmatter = frontmatter.replace(/^canonical:.*$/m, `canonical: ${canonicalName}`);
+  } else {
+    frontmatter += `\ncanonical: ${canonicalName}`;
+  }
+  const next = `---\n${frontmatter}${raw.slice(end)}`;
+  if (next === raw) return;
+  const temporary = `${filePath}.${process.pid}.tmp`;
+  await writeFile(temporary, next, "utf8");
+  await rename(temporary, filePath);
+}
+
 async function mapLimit(items, limit, worker) {
   const results = new Array(items.length);
   let next = 0;
@@ -526,14 +575,33 @@ async function syncProject(project, token, fetchedAt, previousProject) {
   const warnings = [];
   const now = Date.parse(fetchedAt);
   const fresh = {};
+  const translated = {};
   for (const topic of TOPICS) {
+    translated[topic] = await fileExists(path.join(OUTPUT_DIR, translatedShardFileName(project.name, topic)));
+    const recordedFile = previousTopics[topic]?.file ? path.join(ROOT, previousTopics[topic].file) : null;
     fresh[topic] = !FORCE_SYNC &&
       isFreshShard(previousTopics[topic], now) &&
-      await fileExists(path.join(OUTPUT_DIR, shardFileName(project.name, topic)));
+      await fileExists(path.join(OUTPUT_DIR, shardFileName(project.name, topic))) &&
+      (!recordedFile || await fileExists(recordedFile));
   }
-  if (TOPICS.every((topic) => fresh[topic])) {
-    log(`SKIP ${project.name}: all shards fresh (max age ${MAX_AGE_MS / 3_600_000}h)`);
-    return { status: "skipped", state: previousProject };
+
+  const translatedStates = {};
+  for (const topic of TOPICS) {
+    if (!translated[topic]) continue;
+    const shardPath = path.join(OUTPUT_DIR, shardFileName(project.name, topic));
+    const canonicalPath = path.join(OUTPUT_DIR, translatedShardFileName(project.name, topic));
+    translatedStates[topic] = applyTranslationState(previousTopics[topic], {
+      canonicalFile: path.relative(ROOT, canonicalPath),
+      sourceShardFile: path.relative(ROOT, shardPath),
+      fetchedAt,
+    });
+    if (await fileExists(shardPath)) await markShardSuperseded(shardPath, path.basename(canonicalPath));
+  }
+  const withTranslations = { ...previousTopics, ...translatedStates };
+  const needsSync = TOPICS.some((topic) => !fresh[topic] && !translated[topic]);
+  if (!needsSync) {
+    log(`SKIP ${project.name}: all shards fresh or translated (max age ${MAX_AGE_MS / 3_600_000}h)`);
+    return { status: "skipped", state: { ...previousProject, topics: withTranslations } };
   }
 
   let metadata;
@@ -550,7 +618,7 @@ async function syncProject(project, token, fetchedAt, previousProject) {
         status: "failed",
         error: message,
         warnings,
-        topics: previousTopics,
+        topics: withTranslations,
       },
     };
   }
@@ -565,15 +633,19 @@ async function syncProject(project, token, fetchedAt, previousProject) {
   }
 
   const branch = metadata.defaultBranch;
-  const topics = { ...previousTopics };
+  const topics = { ...withTranslations };
   let succeeded = 0;
   let failed = 0;
   const missing = [];
-  const freshCount = TOPICS.filter((topic) => fresh[topic]).length;
+  const freshCount = TOPICS.filter((topic) => fresh[topic] || translated[topic]).length;
 
   for (const topic of TOPICS) {
     const previous = previousTopics[topic] || {};
     const filePath = path.join(OUTPUT_DIR, shardFileName(project.name, topic));
+    if (translated[topic]) {
+      log(`TRANSLATED ${project.name}/${topic}: canonical ${translatedStates[topic].file} (source ${translatedStates[topic].sourceShard.file}, superseded)`);
+      continue;
+    }
     if (fresh[topic]) {
       log(`SKIP ${project.name}/${topic}: shard fresh (max age ${MAX_AGE_MS / 3_600_000}h)`);
       continue;
@@ -658,7 +730,7 @@ export function buildTranslationQueue(entries, generatedAt) {
     `> Pending shards: ${entries.length}`,
     "",
     entries.length === 0
-      ? "None pending."
+      ? "None pending. Every Chinese shard has an English canonical."
       : [
         "| Project | Topic | Shard | Source | Fetched at |",
         "| --- | --- | --- | --- | --- |",
@@ -669,11 +741,13 @@ export function buildTranslationQueue(entries, generatedAt) {
   return `${frontmatter}${body}`;
 }
 
-function translationEntries(projectStates, projects) {
+export function translationEntries(projectStates, projects) {
   const displayNames = new Map(projects.map((project) => [project.name, project.displayName]));
   return Object.entries(projectStates)
     .flatMap(([projectName, projectState]) => Object.entries(projectState?.topics || {})
-      .filter(([, topic]) => topic.status === "ok" && topic.contentStatus === "needs-translation")
+      .filter(([, topic]) => topic.status === "ok" &&
+        topic.contentStatus === "needs-translation" &&
+        topic.sourceShard?.status !== "superseded")
       .map(([topic, topicState]) => ({
         project: displayNames.get(projectName) || projectName,
         topic,
