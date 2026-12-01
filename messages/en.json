@@ -4,8 +4,8 @@
     "description": "Step into Samuel's projects, ecosystems, and games through conversation. See what he is building."
   },
   "Nav": {
-    "otherPortals": "Portal versions",
-    "classicPortal": "Browse Classic Portal"
+    "otherPortals": "Project archive",
+    "classicPortal": "Browse project archive (classic)"
   },
   "Header": {
     "home": "Samuel's personal portal home",
@@ -21,7 +21,8 @@
     "live": "Model connected",
     "custom": "Custom API",
     "unconfigured": "Model not configured",
-    "remoteDegraded": "Some external sources were unavailable"
+    "remoteDegraded": "Some online sources are temporarily unavailable",
+    "remoteDegradedDetail": "Answers still use locally synced material; online sources are retried automatically."
   },
   "Chat": {
     "new": "New chat",
@@ -110,7 +111,8 @@
   "Welcome": {
     "eyebrow": "SAMUEL'S PERSONAL PORTAL",
     "title": "No page-hopping. Just ask.",
-    "description": "These are my projects and the ecosystems I am building. Tell me what you want to see, and I'll start there."
+    "description": "I'm Samuel Cheston. This is where I keep the identity services, Minecraft tools, games, deployment tooling, and documentation I'm building. Tell me what you want to see, and I'll start there.",
+    "classicLink": "Prefer browsing? Open the classic project archive"
   },
   "Suggestions": {
     "label": "Start here",
@@ -121,7 +123,7 @@
     },
     "topics": {
       "title": "Explore public content",
-      "description": "Start with a topic that interests you",
+      "description": "Ask Samuel to list the topics available",
       "prompt": "What topics and projects in this portal are worth exploring?"
     },
     "guide": {

@@ -4,8 +4,8 @@
     "description": "以对话走进 Samuel 的作品、生态与游戏，直接看他在构建什么。"
   },
   "Nav": {
-    "otherPortals": "门户版本",
-    "classicPortal": "浏览传统版门户"
+    "otherPortals": "项目档案入口",
+    "classicPortal": "浏览项目档案（经典版）"
   },
   "Header": {
     "home": "Samuel 的个人门户首页",
@@ -21,7 +21,8 @@
     "live": "模型已连接",
     "custom": "自定义 API",
     "unconfigured": "模型未配置",
-    "remoteDegraded": "部分外部资料未能获取"
+    "remoteDegraded": "部分在线资料暂不可用",
+    "remoteDegradedDetail": "回答仍基于本地已同步资料，系统会自动重试在线来源。"
   },
   "Chat": {
     "new": "新对话",
@@ -85,7 +86,8 @@
   "Welcome": {
     "eyebrow": "SAMUEL 的个人门户",
     "title": "不必逐页浏览，直接问我",
-    "description": "这里是我的作品、项目和正在搭建的生态。你想看哪里，我就从哪里讲起。"
+    "description": "我是 Samuel Cheston。这里是我正在构建的身份服务、Minecraft 工具、游戏、部署工具与文档项目。你想看哪里，我就从哪里讲起。",
+    "classicLink": "想自己翻项目档案？打开经典版门户"
   },
   "Suggestions": {
     "label": "从这里开始",
@@ -96,7 +98,7 @@
     },
     "topics": {
       "title": "探索公开内容",
-      "description": "从你感兴趣的主题开始",
+      "description": "让 Samuel 列出可以聊的主题",
       "prompt": "这个个人门户目前有哪些主题和内容值得了解？"
     },
     "guide": {

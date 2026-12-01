@@ -60,8 +60,8 @@ describe("i18n configuration", () => {
     expect(chinese("Welcome.title")).toBe("不必逐页浏览，直接问我");
     expect(english("Header.brand")).toBe("Samuel's Personal Portal");
     expect(chinese("Header.brand")).toBe("Samuel 的个人门户");
-    expect(english("Nav.classicPortal")).toBe("Browse Classic Portal");
-    expect(chinese("Nav.classicPortal")).toBe("浏览传统版门户");
+    expect(english("Nav.classicPortal")).toBe("Browse project archive (classic)");
+    expect(chinese("Nav.classicPortal")).toBe("浏览项目档案（经典版）");
     expect(english("Chat.exportAria")).toBe("Export conversation");
     expect(chinese("Chat.exportAria")).toBe("导出对话记录");
     expect(english("Announcement.exported", { format: "JSON (.json)" })).toBe("Conversation exported as JSON (.json).");
