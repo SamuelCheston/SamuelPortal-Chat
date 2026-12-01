@@ -60,8 +60,10 @@ import { ApiSettingsDialog, PrivacyDialog } from "@/components/dialogs";
 import { ChatHistoryDrawer } from "@/components/chat-history-drawer";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MarkdownMessage } from "@/components/markdown-message";
+import { getAssistantDisplayState, getFinishAnnouncementKey, safeErrorMessage } from "@/lib/assistant-failure";
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import { findMessageMatches } from "@/lib/chat-search";
+import { createSendGate } from "@/lib/send-gate";
 import { emptyModelApiConfig, hasCustomModelConfig } from "@/lib/model-config";
 import { loadBrowserModelApiConfig, saveBrowserModelApiConfig } from "@/lib/model-config-storage";
 import {
@@ -121,7 +123,7 @@ export function ChatPortal() {
   const conversationsRef = useRef<ChatConversation[]>([]);
   const activeConversationIdRef = useRef("");
   const pendingHistoryOpenRef = useRef(false);
-  const sendingRef = useRef(false);
+  const sendGateRef = useRef(createSendGate());
   const refreshHealth = useCallback(() => {
     fetch("/api/health", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
@@ -145,11 +147,11 @@ export function ChatPortal() {
     transport,
     throttle: 80,
     onFinish: ({ isAbort, isDisconnect, isError, message }) => {
-      sendingRef.current = false;
+      sendGateRef.current.release();
       if (isAbort || isDisconnect || isError) interruptedRef.current = true;
       const emptyAnswer = !isAbort && !isDisconnect && !isError && !messageText(message).trim();
-      if (emptyAnswer) setAnnouncement(t("Announcement.emptyAnswer"));
-      else if (!isAbort && !isDisconnect && !isError) setAnnouncement(t("Announcement.completed"));
+      const announcementKey = getFinishAnnouncementKey({ isEmpty: emptyAnswer, isAbort, isDisconnect, isError });
+      if (announcementKey) setAnnouncement(t(announcementKey));
       if (pendingHistoryOpenRef.current) {
         pendingHistoryOpenRef.current = false;
         setHistoryNoticeOpen(false);
@@ -159,7 +161,7 @@ export function ChatPortal() {
       refreshHealth();
     },
     onError: () => {
-      sendingRef.current = false;
+      sendGateRef.current.release();
       setAnnouncement(t("Announcement.failed"));
     },
   });
@@ -351,8 +353,8 @@ export function ChatPortal() {
   };
 
   const sendQuestion = async (question: string) => {
-    if (!question.trim() || sendingRef.current || busy || !hydrated || !online) return;
-    sendingRef.current = true;
+    if (!question.trim() || busy || !hydrated || !online) return;
+    if (!sendGateRef.current.tryAcquire()) return;
     setInput("");
     followOutputRef.current = true;
     setShowJump(false);
@@ -360,7 +362,7 @@ export function ChatPortal() {
     try {
       await sendMessage({ text: question.trim() });
     } catch {
-      sendingRef.current = false;
+      sendGateRef.current.release();
       setAnnouncement(t("Announcement.sendFailed"));
     }
   };
@@ -402,7 +404,7 @@ export function ChatPortal() {
   };
 
   const retryMessage = (messageId: string) => {
-    if (sendingRef.current || busy) return;
+    if (busy || !sendGateRef.current.tryAcquire()) return;
     const index = messages.findIndex((message) => message.id === messageId);
     if (index === -1) return;
     let question = "";
@@ -416,9 +418,8 @@ export function ChatPortal() {
     if (!question) return;
     followOutputRef.current = true;
     setAnnouncement(t("Announcement.retrying"));
-    sendingRef.current = true;
     void sendMessage({ text: question, metadata: { retryOf: messageId } }).catch(() => {
-      sendingRef.current = false;
+      sendGateRef.current.release();
       setAnnouncement(t("Announcement.retryFailed"));
     });
   };
@@ -995,6 +996,7 @@ export function ChatPortal() {
                 const text = messageText(message);
                 const isRetry = Boolean(message.metadata?.retryOf);
                 const isStreamingMessage = busy && message.id === messages[messages.length - 1]?.id;
+                const displayState = getAssistantDisplayState({ text, isStreaming: isStreamingMessage });
                 if (isRetry) {
                   return (
                     <Divider key={message.id} sx={{ my: -1, color: "text.disabled", fontSize: 11 }}>
@@ -1029,9 +1031,9 @@ export function ChatPortal() {
 
                     {message.role === "assistant" ? (
                       <Box sx={{ pl: { xs: 0, sm: 5 } }}>
-                        {text ? (
+                        {displayState === "content" ? (
                           <MarkdownMessage text={text} />
-                        ) : isStreamingMessage ? (
+                        ) : displayState === "streaming" ? (
                           <Box role="status" aria-label={t("Messages.thinking")} sx={{ display: "flex", alignItems: "center", minHeight: 34 }}>
                             <CircularProgress color="primary" size={14} thickness={5} />
                           </Box>
@@ -1043,7 +1045,7 @@ export function ChatPortal() {
                         {message.metadata?.interrupted && (
                           <Chip size="small" color="warning" variant="outlined" label={t("Messages.incomplete")} sx={{ mt: 1.5 }} />
                         )}
-                        {(text || !isStreamingMessage) && (
+                        {displayState !== "streaming" && (
                           <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5, "& .MuiButton-root": { minHeight: { xs: 40, sm: 36 } } }} aria-label={t("Messages.actions")}>
                             {text && (
                               <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>
@@ -1133,7 +1135,7 @@ export function ChatPortal() {
                 </Stack>
               }
             >
-              {error.message || t("Composer.generationFailed")}
+              {safeErrorMessage(error, t("Composer.generationFailed"))}
             </Alert>
           )}
           {storageWarning && (
@@ -1194,7 +1196,7 @@ export function ChatPortal() {
                     color="error"
                     aria-label={t("Composer.stop")}
                     onClick={() => {
-                      sendingRef.current = false;
+                      sendGateRef.current.release();
                       stop();
                       setAnnouncement(t("Composer.stopAnnouncement"));
                     }}
