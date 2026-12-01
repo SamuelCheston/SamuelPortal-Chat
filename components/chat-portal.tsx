@@ -23,6 +23,7 @@ import HubRounded from "@mui/icons-material/HubRounded";
 import KeyboardArrowDownRounded from "@mui/icons-material/KeyboardArrowDownRounded";
 import KeyboardArrowUpRounded from "@mui/icons-material/KeyboardArrowUpRounded";
 import LocalLibraryRounded from "@mui/icons-material/LocalLibraryRounded";
+import MoreVertRounded from "@mui/icons-material/MoreVertRounded";
 import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
 import ReplayRounded from "@mui/icons-material/ReplayRounded";
 import SearchRounded from "@mui/icons-material/SearchRounded";
@@ -98,6 +99,7 @@ export function ChatPortal() {
   const [modelConfig, setModelConfig] = useState<ModelApiConfig>(emptyModelApiConfig);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyNoticeOpen, setHistoryNoticeOpen] = useState(false);
+  const [mobileMenuAnchorEl, setMobileMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -110,6 +112,7 @@ export function ChatPortal() {
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchReturnFocusRef = useRef<HTMLElement | null>(null);
   const messageRefs = useRef(new Map<string, HTMLElement>());
   const followOutputRef = useRef(true);
   const interruptedRef = useRef(false);
@@ -281,11 +284,29 @@ export function ChatPortal() {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" || busy) return;
       if (messagesRef.current.length === 0) return;
       event.preventDefault();
+      if (searchOpen) {
+        searchInputRef.current?.focus();
+        return;
+      }
+      const active = document.activeElement;
+      searchReturnFocusRef.current = active instanceof HTMLElement ? active : textareaRef.current;
       setSearchOpen(true);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy]);
+  }, [busy, searchOpen]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.key !== "/") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable='true'], [role='dialog'], [role='menu']")) return;
+      event.preventDefault();
+      textareaRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -403,9 +424,30 @@ export function ChatPortal() {
   };
 
   const resetSearch = () => {
+    searchReturnFocusRef.current = null;
     setSearchOpen(false);
     setSearchQuery("");
     setSearchIndex(0);
+  };
+
+  const openSearch = () => {
+    const active = document.activeElement;
+    searchReturnFocusRef.current = active instanceof HTMLElement ? active : textareaRef.current;
+    setSearchOpen(true);
+  };
+
+  const closeSearch = () => {
+    const target = searchReturnFocusRef.current ?? textareaRef.current;
+    searchReturnFocusRef.current = null;
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchIndex(0);
+    window.requestAnimationFrame(() => target?.focus());
+  };
+
+  const toggleSearch = () => {
+    if (searchOpen) closeSearch();
+    else openSearch();
   };
 
   const editQuestion = (message: ChatUIMessage) => {
@@ -436,9 +478,7 @@ export function ChatPortal() {
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      setSearchOpen(false);
-      setSearchQuery("");
-      textareaRef.current?.focus();
+      closeSearch();
     }
   };
 
@@ -596,7 +636,10 @@ export function ChatPortal() {
         bgcolor: "background.default",
       }}
     >
-      <MuiLink href="#portal-main" className="skip-link">{t("A11y.skipToContent")}</MuiLink>
+      <Box className="skip-links">
+        <MuiLink href="#portal-main" className="skip-link">{t("A11y.skipToContent")}</MuiLink>
+        <MuiLink href="#portal-composer" className="skip-link">{t("A11y.skipToComposer")}</MuiLink>
+      </Box>
       <Box
         component="nav"
         aria-label={t("Nav.otherPortals")}
@@ -622,13 +665,13 @@ export function ChatPortal() {
         color="inherit"
         sx={{ minHeight: { xs: 66, sm: 76 }, justifyContent: "center", px: { xs: 1.5, sm: 2.5, md: 5 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.default" }}
       >
-        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 2.5 }}>
-          <MuiLink component={Link} href="/" underline="none" color="inherit" aria-label={t("Header.home")} sx={{ display: "inline-flex", alignItems: "center", gap: { xs: 1.25, sm: 1.5 }, minWidth: 0, borderRadius: 2 }}>
-            <Box className="brand-mark" sx={{ width: { xs: 36, sm: 40 }, height: { xs: 36, sm: 40 }, color: "primary.main", flex: "none" }}>
+        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: { xs: 1, sm: 2.5 } }}>
+          <MuiLink component={Link} href="/" underline="none" color="inherit" aria-label={t("Header.home")} sx={{ display: "inline-flex", alignItems: "center", gap: { xs: 1, sm: 1.5 }, minWidth: 0, borderRadius: 2 }}>
+            <Box className="brand-mark" sx={{ width: { xs: 34, sm: 40 }, height: { xs: 34, sm: 40 }, color: "primary.main", flex: "none" }}>
               <PortalMark width="100%" height="100%" />
             </Box>
             <Box sx={{ minWidth: 0 }}>
-              <Typography component="strong" sx={{ display: "block", fontSize: { xs: 15, sm: 17 }, fontWeight: 600, letterSpacing: "0.02em", lineHeight: 1.25 }}>
+              <Typography component="strong" sx={{ display: "block", fontSize: { xs: 14, sm: 17 }, fontWeight: 600, letterSpacing: "0.02em", lineHeight: 1.2 }}>
                 {t("Header.brand")}
               </Typography>
               <Typography sx={{ display: { xs: "none", sm: "block" }, mt: 0.5, color: "text.secondary", fontSize: 9, letterSpacing: "0.13em", lineHeight: 1.25 }}>
@@ -684,7 +727,7 @@ export function ChatPortal() {
                 aria-haspopup="menu"
                 aria-expanded={Boolean(exportAnchorEl)}
                 aria-controls={exportAnchorEl ? "chat-export-menu" : undefined}
-                sx={{ display: "inline-flex", minWidth: { xs: 36, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.5 } }}
+                sx={{ display: { xs: "none", sm: "inline-flex" }, minWidth: 0, minHeight: 40, px: { xs: 0, sm: 1.5 } }}
               >
                 <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
                   {t("Chat.export")}
@@ -701,7 +744,7 @@ export function ChatPortal() {
                 onClick={startNewChat}
                 disabled={busy}
                 aria-label={t("Chat.newAria")}
-                sx={{ minWidth: { xs: 40, sm: 0 }, minHeight: 40, px: { xs: 0, sm: 1.75 } }}
+                sx={{ display: { xs: "none", sm: "inline-flex" }, minWidth: 0, minHeight: 40, px: { xs: 0, sm: 1.75 } }}
               >
                 <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
                   {t("Chat.new")}
@@ -714,20 +757,74 @@ export function ChatPortal() {
                 onClick={() => setApiSettingsOpen(true)}
                 disabled={!hydrated}
                 aria-label={t("ApiSettings.open")}
-                sx={{ width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: customApi ? "primary.main" : "text.secondary" }}
+                sx={{ display: { xs: "none", sm: "inline-flex" }, width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: customApi ? "primary.main" : "text.secondary" }}
               >
                 <TuneRounded />
               </IconButton>
             </Tooltip>
 
             <Tooltip title={t("Privacy.tooltip")}>
-              <IconButton onClick={openPrivacy} aria-label={t("Privacy.open")} sx={{ width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: "primary.main" }}>
+              <IconButton onClick={openPrivacy} aria-label={t("Privacy.open")} sx={{ display: { xs: "none", sm: "inline-flex" }, width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: "primary.main" }}>
                 <ShieldRounded />
               </IconButton>
             </Tooltip>
+
+            <IconButton
+              onClick={(event) => setMobileMenuAnchorEl(event.currentTarget)}
+              aria-label={t("Header.more")}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(mobileMenuAnchorEl)}
+              aria-controls={mobileMenuAnchorEl ? "mobile-actions-menu" : undefined}
+              sx={{ display: { xs: "inline-flex", sm: "none" }, width: 40, height: 40, color: "text.secondary" }}
+            >
+              <MoreVertRounded />
+            </IconButton>
           </Stack>
         </Stack>
       </AppBar>
+
+      <Menu
+        id="mobile-actions-menu"
+        anchorEl={mobileMenuAnchorEl}
+        open={Boolean(mobileMenuAnchorEl)}
+        onClose={() => setMobileMenuAnchorEl(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        {messages.length > 0 && (
+          <MenuItem
+            onClick={() => { setMobileMenuAnchorEl(null); startNewChat(); }}
+            disabled={busy}
+          >
+            <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><AddCommentRounded fontSize="small" /></ListItemIcon>
+            <ListItemText>{t("Chat.new")}</ListItemText>
+          </MenuItem>
+        )}
+        {messages.length > 0 && (
+          <MenuItem onClick={() => { setMobileMenuAnchorEl(null); exportChat("markdown"); }}>
+            <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><DescriptionRounded fontSize="small" /></ListItemIcon>
+            <ListItemText>{t("Export.formats.markdown")}</ListItemText>
+          </MenuItem>
+        )}
+        {messages.length > 0 && (
+          <MenuItem onClick={() => { setMobileMenuAnchorEl(null); exportChat("json"); }}>
+            <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><DataObjectRounded fontSize="small" /></ListItemIcon>
+            <ListItemText>{t("Export.formats.json")}</ListItemText>
+          </MenuItem>
+        )}
+        {messages.length > 0 && <Divider />}
+        <MenuItem
+          onClick={() => { setMobileMenuAnchorEl(null); setApiSettingsOpen(true); }}
+          disabled={!hydrated}
+        >
+          <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><TuneRounded fontSize="small" /></ListItemIcon>
+          <ListItemText>{t("ApiSettings.tooltip")}</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={() => { setMobileMenuAnchorEl(null); openPrivacy(); }}>
+          <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><ShieldRounded fontSize="small" /></ListItemIcon>
+          <ListItemText>{t("Privacy.tooltip")}</ListItemText>
+        </MenuItem>
+      </Menu>
 
       {searchOpen && (
         <Box
@@ -771,11 +868,7 @@ export function ChatPortal() {
             <IconButton
               size="small"
               aria-label={t("Search.close")}
-              onClick={() => {
-                setSearchOpen(false);
-                setSearchQuery("");
-                textareaRef.current?.focus();
-              }}
+              onClick={closeSearch}
             >
               <CloseRounded fontSize="small" />
             </IconButton>
@@ -821,10 +914,10 @@ export function ChatPortal() {
               <Typography color="primary.dark" sx={{ mb: 1, fontSize: 10, fontWeight: 700, letterSpacing: "0.17em" }}>
                 {t("Welcome.eyebrow")}
               </Typography>
-              <Typography component="h1" sx={{ fontFamily: '"Iowan Old Style", "Palatino Linotype", "Noto Serif SC", "Songti SC", Georgia, serif', fontSize: { xs: "clamp(34px, 9vw, 44px)", sm: "clamp(40px, 5vw, 58px)" }, fontWeight: 500, lineHeight: 1.16, letterSpacing: "-0.035em" }}>
+              <Typography component="h1" sx={{ fontFamily: '"Iowan Old Style", "Palatino Linotype", "Noto Serif SC", "Songti SC", Georgia, serif', fontSize: { xs: "clamp(30px, 8.5vw, 44px)", sm: "clamp(40px, 5vw, 58px)" }, fontWeight: 500, lineHeight: 1.16, letterSpacing: "-0.035em" }}>
                 {t("Welcome.title")}
               </Typography>
-              <Typography color="text.secondary" sx={{ maxWidth: 620, mx: "auto", mt: { xs: 1.75, sm: 2.25 }, fontSize: { xs: 15, sm: 16 }, lineHeight: 1.75 }}>
+              <Typography color="text.secondary" sx={{ maxWidth: 620, mx: "auto", mt: { xs: 1.5, sm: 2.25 }, fontSize: { xs: 14.5, sm: 16 }, lineHeight: { xs: 1.65, sm: 1.75 } }}>
                 {t("Welcome.description")}
               </Typography>
               <MuiLink
@@ -837,24 +930,24 @@ export function ChatPortal() {
                 {t("Welcome.classicLink")} <NorthEastRounded sx={{ fontSize: 14 }} />
               </MuiLink>
 
-              <Box component="section" aria-label={t("Suggestions.label")} sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" }, gap: { xs: 1.125, sm: 1.25 }, mt: { xs: 2.5, sm: 3 }, textAlign: "left" }}>
+              <Box component="section" aria-label={t("Suggestions.label")} sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" }, gap: { xs: 1, sm: 1.25 }, mt: { xs: 2, sm: 3 }, textAlign: "left" }}>
                 {SUGGESTION_IDS.map((id, index) => {
                   const PromptIcon = PROMPT_ICONS[index];
                   return (
                     <Card key={id} className="prompt-card" variant="outlined" sx={{ minWidth: 0, borderColor: "divider", bgcolor: "background.paper", transition: "border-color 160ms ease, background 160ms ease", "&:hover": { borderColor: "primary.main" } }}>
-                      <CardActionArea onClick={() => askSuggestion(t(`Suggestions.${id}.prompt`))} sx={{ display: "flex", alignItems: { xs: "center", sm: "flex-start" }, gap: 1.25, p: { xs: 1.5, sm: 1.75 }, height: "100%", "&:hover": { bgcolor: "action.hover" } }}>
-                        <Avatar sx={{ width: { xs: 38, sm: 40 }, height: { xs: 38, sm: 40 }, borderRadius: "10px", bgcolor: "secondary.main", color: "secondary.contrastText", flex: "none" }}>
-                          <PromptIcon sx={{ fontSize: 22 }} />
+                      <CardActionArea onClick={() => askSuggestion(t(`Suggestions.${id}.prompt`))} sx={{ display: "flex", alignItems: { xs: "center", sm: "flex-start" }, gap: { xs: 1, sm: 1.25 }, p: { xs: 1.25, sm: 1.75 }, height: "100%", "&:hover": { bgcolor: "action.hover" } }}>
+                        <Avatar sx={{ width: { xs: 32, sm: 40 }, height: { xs: 32, sm: 40 }, borderRadius: "10px", bgcolor: "secondary.main", color: "secondary.contrastText", flex: "none" }}>
+                          <PromptIcon sx={{ fontSize: { xs: 18, sm: 22 } }} />
                         </Avatar>
                         <Box sx={{ minWidth: 0, flex: 1 }}>
-                          <Typography component="strong" sx={{ display: "block", pr: 2, fontSize: { xs: 14, sm: 15 }, fontWeight: 600 }}>
+                          <Typography component="strong" sx={{ display: "block", pr: { xs: 1.5, sm: 2 }, fontSize: { xs: 13, sm: 15 }, fontWeight: 600, lineHeight: 1.35, overflowWrap: "anywhere" }}>
                             {t(`Suggestions.${id}.title`)}
                           </Typography>
-                          <Typography color="text.secondary" sx={{ display: "block", mt: 0.75, fontSize: { xs: 12, sm: 13 }, lineHeight: 1.6 }}>
+                          <Typography color="text.secondary" sx={{ display: { xs: "none", sm: "block" }, mt: 0.75, fontSize: 13, lineHeight: 1.6 }}>
                             {t(`Suggestions.${id}.description`)}
                           </Typography>
                         </Box>
-                        <ArrowUpwardRounded sx={{ position: "absolute", top: { xs: "50%", sm: 2 }, right: { xs: 2, sm: 2.5 }, color: "text.disabled", fontSize: 17, transform: { xs: "translateY(-50%) rotate(45deg)", sm: "rotate(45deg)" } }} />
+                        <ArrowUpwardRounded sx={{ position: "absolute", top: { xs: "50%", sm: 2 }, right: { xs: 1.25, sm: 2.5 }, color: "text.disabled", fontSize: 17, transform: { xs: "translateY(-50%) rotate(45deg)", sm: "rotate(45deg)" } }} />
                       </CardActionArea>
                     </Card>
                   );
@@ -871,10 +964,10 @@ export function ChatPortal() {
                     size="small"
                     variant="text"
                     startIcon={<SearchRounded fontSize="small" />}
-                    onClick={() => setSearchOpen((current) => !current)}
+                    onClick={toggleSearch}
                     aria-label={t("Search.open")}
                     aria-keyshortcuts="Control+K Meta+K"
-                    sx={{ minHeight: 32, px: 1 }}
+                    sx={{ minHeight: { xs: 40, sm: 32 }, px: 1 }}
                   >
                     <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>{t("Search.open")}</Box>
                   </Button>
@@ -929,7 +1022,7 @@ export function ChatPortal() {
                           <Chip size="small" color="warning" variant="outlined" label={t("Messages.incomplete")} sx={{ mt: 1.5 }} />
                         )}
                         {text && (
-                          <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5, "& .MuiButton-root": { minHeight: 36 } }} aria-label={t("Messages.actions")}>
+                          <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5, "& .MuiButton-root": { minHeight: { xs: 40, sm: 36 } } }} aria-label={t("Messages.actions")}>
                             <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>
                                 {copiedMessageId === message.id ? t("Messages.copied") : t("Messages.copy")}
                             </Button>
@@ -949,7 +1042,7 @@ export function ChatPortal() {
                         <Stack
                           component="div"
                           direction="row"
-                          sx={{ mt: 1, flexWrap: "wrap", gap: 0.5, justifyContent: "flex-end", "& .MuiButton-root": { minHeight: 36 } }}
+                          sx={{ mt: 1, flexWrap: "wrap", gap: 0.5, justifyContent: "flex-end", "& .MuiButton-root": { minHeight: { xs: 40, sm: 36 } } }}
                           aria-label={t("Messages.actions")}
                         >
                           <Button
@@ -1054,7 +1147,7 @@ export function ChatPortal() {
               onChange={(event) => setInput(event.target.value)}
               placeholder={t("Composer.placeholder")}
               disabled={!hydrated}
-              slotProps={{ htmlInput: { maxLength: 4_000, onKeyDown: handleKeyDown, "aria-label": t("Composer.inputLabel") } }}
+              slotProps={{ htmlInput: { id: "portal-composer", maxLength: 4_000, onKeyDown: handleKeyDown, "aria-label": t("Composer.inputLabel"), "aria-keyshortcuts": "/" } }}
               sx={{
                 "& .MuiInputBase-root": {
                   px: 0,
