@@ -9,8 +9,8 @@ Type=oneshot
 WorkingDirectory=/home/lnb/SamuelPortal-Chat-answer
 EnvironmentFile=-/home/lnb/SamuelPortal-Chat-answer/.env.local
 Environment=NODE_ENV=production
-# 必须与 PM2 进程同一用户，否则生成物与 .cache 会变成 root 所有，
-# 运行中的应用将无法写入译文缓存。换用户时同步修改。
+# 必须与运行应用的 service 同一用户，否则生成物与 .cache 会变成 root 所有，
+# 应用将无法写入译文缓存。换用户时同步修改。
 User=lnb
 Group=lnb
 # 按部署机的 node 路径调整；当前机器使用 nvm 安装的 Node 24。

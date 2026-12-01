@@ -1,0 +1,23 @@
+[Unit]
+Description=Samuel Portal self-update (follow main, release switch, health check, rollback)
+Documentation=file:///home/lnb/SamuelPortal-Chat-answer/docs/self-update.md
+Wants=network-online.target
+After=network-online.target
+# 更新进程必须在 app 的 cgroup 之外，重启 app 时不能把自己杀掉。
+# 这个 unit 由 samuel-portal-update.timer 触发，或人工 systemctl --user start。
+# 不要和 app 写在同一个 service 里，也不要加 Conflicts=，更新期间应用要照常服务。
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/lnb/SamuelPortal-Chat-answer
+EnvironmentFile=-/home/lnb/SamuelPortal-Chat-answer/.env.local
+Environment=NODE_ENV=production
+# systemd 服务的默认 PATH 不含 nvm；构建命令要用 npm/node，必须显式给出。
+Environment=PATH=/home/lnb/.nvm/versions/node/v24.18.0/bin:/usr/local/bin:/usr/bin:/bin
+# 构建与资料同步可能很久，不能套用 90 秒默认启动超时。
+TimeoutStartSec=0
+Nice=10
+# 单实例互斥在脚本内部用 flock 实现，这里不重复加锁，避免 ExecStart 参数跑出 WorkingDirectory。
+ExecStart=/home/lnb/.nvm/versions/node/v24.18.0/bin/node /home/lnb/SamuelPortal-Chat-answer/scripts/self-update.mjs --once
+StandardOutput=journal
+StandardError=journal

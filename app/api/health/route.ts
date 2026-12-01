@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { getChunkTranslationCacheHealth, getTranslationPrewarmStats } from "@/lib/chunk-translation-cache";
 import { getContextBudgetHealth } from "@/lib/context-budget";
 import { getQueryRoutingHealth } from "@/lib/query-routing-status";
@@ -8,6 +11,19 @@ import { getRemoteReferenceHealth } from "@/lib/remote-reference-status";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+// 构建标识：自更新与回滚用它确认“正在运行的到底是哪一版”。
+// 进程启动后 BUILD_ID 不会变，模块加载时读一次即可；读不到时返回 null。
+function getBuildId(): string | null {
+  try {
+    const value = readFileSync(path.join(process.cwd(), ".next", "BUILD_ID"), "utf8").trim();
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+const BUILD_ID = getBuildId();
 
 // Server-side model target, without the key itself. Deployment acceptance needs
 // to confirm which endpoint and model the process actually picked up; the key
@@ -36,6 +52,7 @@ export async function GET(): Promise<Response> {
     return Response.json(
       {
         ok: true,
+        buildId: BUILD_ID,
         referenceCount: new Set(corpus.map((chunk) => chunk.documentId)).size,
         modelMode: modelTarget.mode,
         modelTarget,
@@ -56,6 +73,7 @@ export async function GET(): Promise<Response> {
     return Response.json(
       {
         ok: false,
+        buildId: BUILD_ID,
         referenceCount: 0,
         modelMode: modelTarget.mode,
         modelTarget,

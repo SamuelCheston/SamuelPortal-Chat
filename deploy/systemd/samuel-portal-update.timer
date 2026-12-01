@@ -1,0 +1,13 @@
+[Unit]
+Description=Poll origin/main and self-update Samuel Portal
+
+[Timer]
+# 开机 5 分钟后先对一次；之后每 15 分钟检查远端 main。
+OnBootSec=5min
+OnUnitActiveSec=15min
+RandomizedDelaySec=2min
+Persistent=true
+Unit=samuel-portal-update.service
+
+[Install]
+WantedBy=timers.target
