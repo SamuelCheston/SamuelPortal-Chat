@@ -325,6 +325,7 @@ server {
   "remoteReferences": { "outcome": "never", "searches": 0, "githubTokenConfigured": true, "lastError": null },
   "referenceSync": {
     "status": "ran",
+    "runningSince": null,
     "lastSuccessAt": "2026-11-30T11:30:50.885Z",
     "translationPending": 0,
     "github": { "tokenConfigured": true, "limitPerHour": 5000, "mayBeIncomplete": false }
@@ -337,7 +338,8 @@ server {
 字段含义与排查方向：
 
 - `remoteReferences.outcome`：`never` 表示还没触发过远程检索（正常）；另有 `ok` / `empty` / `filtered` / `exhausted` / `degraded` / `failed`，非 `ok` 时看 `lastError` 与 `consecutiveFailures`。
-- `referenceSync.github.mayBeIncomplete`：`true` 说明本次同步没有令牌，语料可能不全。
+- `referenceSync.status` / `referenceSync.runningSince`：`ran` 为正常；`interrupted` 表示上次同步没跑到收尾，处理见 10.1。
+- `referenceSync.github.mayBeIncomplete`：`true` 表示语料可能不全——没有令牌，或存在未完成的同步标记（见 10.1）。
 - `referenceLanguage.chineseFallbacks`：非空表示有中文分片缺英文正本，会回落到中文，属内容维护问题，不影响运行。
 - `contextBudget` / `queryRouting` / `referenceAgent`：运行期计量，刚启动全为 0 是正常的。
 
@@ -351,7 +353,87 @@ curl -N -sS http://127.0.0.1:3001/api/chat \
 
 预期：先出现 `data: {"type":"start",...}`，随后是 `reasoning-delta` / `text-delta` 流。若立刻返回 `{"error":"..."}`，按错误码查下一节。
 
-## 10. 常见失败与处理
+## 10. 错误路径与降级行为（近期变更）
+
+这一节描述的四条都是设计内的降级，不是服务故障。先按这里判断，不要直接重启或回滚。
+
+### 10.1 `/api/health` 出现 `referenceSync.status = interrupted`
+
+含义：资料同步进程没有跑到收尾就被中断（被 `kill`、OOM、机器重启）。同步开始时脚本会写 `content/references/generated/.sync-running.json`，正常跑完才删除；文件还在，接口就返回：
+
+```json
+"referenceSync": {
+  "status": "interrupted",
+  "runningSince": "2026-12-01T03:10:00.000Z",
+  "github": { "tokenConfigured": true, "limitPerHour": 5000, "mayBeIncomplete": true }
+}
+```
+
+- `runningSince` 是那次同步写入的开始时间；文件存在但内容不可解析时显示 `unknown`。
+- 与 `mayBeIncomplete` 的关系：`mayBeIncomplete` 在“没有令牌”或“存在未完成标记”任一成立时为 `true`。所以 `interrupted` 必然带 `mayBeIncomplete: true`，即使 `tokenConfigured` 是 `true`。前者只是“语料可能不全”的粗粒度标记，`status = interrupted` 才指出具体原因是上次没跑完。
+- `status` 只有三个值：`ran`（有状态文件且无未完成标记）、`not-run`（从没跑过）、`interrupted`（未完成标记存在）。
+- 同步跑完但有 `failed` 主题时，标记会被删除，`status` 仍是 `ran`。所以 `interrupted` 不等于“同步有失败”，而是“根本没跑到收尾”。
+
+恢复：重跑一次同步，正常结束会自动删掉标记。
+
+```bash
+cd /home/lnb/SamuelPortal-Chat-answer
+set -a; . ./.env.local; set +a
+npm run sync:references
+```
+
+跑完复查：
+
+```bash
+curl -sS http://127.0.0.1:3001/api/health \
+  | python3 -c "import json,sys; s=json.load(sys.stdin)['referenceSync']; print(s['status'], s['runningSince'], s['github']['mayBeIncomplete'])"
+```
+
+期望输出 `ran None False`（已配置令牌时）。如果确认分片完整、只想清掉残留标记，也可以直接删文件（不会补齐缺失分片）：
+
+```bash
+rm content/references/generated/.sync-running.json
+```
+
+### 10.2 GitHub 配额打满：快速失败并降级，不是故障
+
+`lib/remote-references.ts` 的 GitHub 客户端已关闭 Octokit 的“等到 reset 再重试”：遇到 403（`x-ratelimit-remaining: 0`）或二级限流会立即失败，不再卡住几十秒。表现是：
+
+- 单次提问仍会返回本地语料与白名单资料的答案；
+- `/api/health` 的 `remoteReferences.outcome` 变为 `degraded` 或 `failed`，`lastError` 记录 403 / rate limit，`consecutiveFailures` 递增；
+- 页面顶部的状态标签显示“部分在线资料暂不可用”（`Health.remoteDegraded`）。
+
+处理：不需要重启。先确认令牌与剩余配额（匿名 60 次/小时，认证 5000 次/小时）：
+
+```bash
+cd /home/lnb/SamuelPortal-Chat-answer
+T=$(grep '^GITHUB_TOKEN=' .env.local | cut -d= -f2-)
+curl -sS -H "Authorization: Bearer $T" https://api.github.com/rate_limit \
+  | python3 -c "import json,sys; c=json.load(sys.stdin)['resources']['core']; print(c['remaining'], c['reset'])"
+```
+
+配额窗口重置后，下一次提问会自动恢复远程资料，无需操作。只有 `remaining` 长期很低且 `referenceSync.github.tokenConfigured` 为 `false` 时，才按第 2 节补 `GITHUB_TOKEN`。
+
+### 10.3 空回答不再无限转圈；错误提示最多等约 20 秒
+
+模型返回空文本时，页面显示“模型没有返回内容。可以点重试再问一次。”，不再一直转圈，也不会播报“回答已完成”。真正的请求失败仍会显示错误提示“回答失败，请稍后重试。”，但它要等 SDK 重试结束：
+
+- 最终回答在 `lib/chat-response.ts` 的 `streamText(...)` 里发起，没有设置 `maxRetries`，SDK 默认 `maxRetries: 2`，即共 3 次尝试，两次重试之间固定等待 2 秒和 4 秒；
+- 每次尝试本身还要耗时，故障注入实测从发起到出现错误提示约 20 秒。
+
+如果觉得 20 秒不可接受，在 `lib/chat-response.ts` 的 `streamText({ ... })` 里加 `maxRetries: 0`，只尝试一次，错误提示会尽快出现；代价是模型接口的瞬时 5xx / 网络抖动不再自动重试，用户看到错误的概率变高。折中是 `maxRetries: 1`，最多重试一次，等待约减半。检索 Agent 不受这个参数影响，它在 `lib/reference-agent.ts` 里已单独设为 `maxRetries: 1`。
+
+### 10.4 新增的发送锁只在单个标签页内生效
+
+`lib/send-gate.ts` 的 `createSendGate()` 是页面内的同步布尔锁，由 `components/chat-portal.tsx` 的 `useRef` 持有；不写 `localStorage`、不走服务端、没有跨标签页通信。结论：
+
+- **多标签页不会互相干扰**：每个标签页各有自己的锁，一个标签页正在生成回答时，另一个标签页仍可正常提问；
+- 它防的是同一标签页里同一瞬间的两次提交（例如连按回车或连点发送）；
+- 跨标签页、跨设备真正生效的是服务端限制：同一客户端 IP 每分钟 20 次（超出返回 `429 tooManyRequests`），全局同时最多 5 个回答（超出返回 `503 busy`）。
+
+如果运维看到“同一个人发了两个请求”，先确认是不是开了两个标签页；这是预期行为，不是发送锁失效。
+
+## 11. 常见失败与处理
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
@@ -371,11 +453,13 @@ curl -N -sS http://127.0.0.1:3001/api/chat \
 | 同步日志出现 `WARN GitHub 未认证` | `GITHUB_TOKEN` 没进环境变量 | 手动运行时先 `set -a; . ./.env.local; set +a`；timer 检查 `EnvironmentFile` |
 | 同步大量 `failed` / 401 / 403 | 令牌失效、私有仓无权限、网络不通 | 换令牌、确认仓库权限、核对出网 |
 | `referenceSync.status` 一直 `not-run` | 从没成功写出分片 | 跑同步并查看 stderr 的 `FAIL` 行 |
+| `referenceSync.status` 为 `interrupted` | 上次同步没跑到收尾，`.sync-running.json` 残留 | 按 10.1 重跑 `npm run sync:references`；确认分片完整后可删残留标记 |
+| 页面提示“部分在线资料暂不可用” / `remoteReferences.outcome` 为 `degraded` 或 `failed` | GitHub 配额打满或限流，已快速降级 | 按 10.2 查配额；窗口重置后自动恢复，不是故障 |
 | 中文问答没变快 | 预热未完成或 `.cache` 不可写 | 重复 `npm run prewarm:translations`；确认运行用户可写 `.cache/` |
 | 远程资料一直为空 | 出网/DNS/令牌问题，或资料里的链接是相对路径 | 检查网络与白名单，必要时 `rm -rf .cache` 后 `systemctl --user restart samuel-portal-chat.service` |
 | 访客自定义模型地址被拒绝 | 非 `https`、内网/保留地址、带账号密码或 query | 这是 SSRF 防护，换公网 HTTPS 地址 |
 
-## 11. 更新、回滚与日常运维
+## 12. 更新、回滚与日常运维
 
 更新：
 
@@ -406,7 +490,7 @@ rm -rf .cache && systemctl --user restart samuel-portal-chat.service   # 强制�
 - 限流是进程内 Map：重启清零、多实例不共享；代理头未清洗时可能被绕过。
 - 访客自带模型配置只存在其浏览器 `localStorage`，服务端不持久化。
 
-## 12. 已知问题
+## 13. 已知问题
 
 ### 两个同步分片会稳定 FAIL
 
