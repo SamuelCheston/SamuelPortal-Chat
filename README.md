@@ -77,6 +77,15 @@ npm run prewarm:translations  # 把英文片段预翻译成中文缓存，可重
 
 从零部署与验收（含每步预期输出、常见失败、自检清单）见 [docs/deployment-acceptance.md](docs/deployment-acceptance.md)。
 
+回答质量门禁：
+
+```bash
+npm run quality:gate                 # 跑一轮 26 题，输出总分与逐题结果
+npm run quality:gate -- --rounds 3   # 连跑三轮看区间
+```
+
+需要 `OPENAI_API_KEY`，远端检索题建议同时提供 `GITHUB_TOKEN`。运行方式、耗时、环境变量与分数读法见 [docs/quality-gate.md](docs/quality-gate.md)。
+
 健康检查：
 
 ```bash

@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "quality:gate": "node tools/quality-loop/gate.mjs",
     "sync:references": "node scripts/sync-references.mjs",
     "prewarm:translations": "node scripts/prewarm-translations.mjs"
   },

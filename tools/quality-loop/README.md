@@ -1,7 +1,8 @@
 # Quality loop
 
-`run.mjs` rebuilds the 26 evaluation requests through the production retrieval
-chain. It does not answer or score them.
+- `gate.mjs`：一条命令跑完 26 题（重建请求 → 独立作答 → 独立评分 → 汇总）。用法与耗时见 [docs/quality-gate.md](../../docs/quality-gate.md)。
+- `run.mjs`：只重建某一轮的 26 个请求，不答题、不评分。
+- `build.mjs`：两者共用的请求重建逻辑。
 
 ## Fixed evaluation protocol
 
@@ -19,4 +20,6 @@ chain. It does not answer or score them.
    isolated per question alongside the scores.
 
 The production route serves one request at a time; only the per-question
-protocol above mirrors that isolation.
+protocol above mirrors that isolation. `gate.mjs` automates the same isolation
+with scripted model calls for repeatable regression runs; its scores are not
+directly comparable to manual sub-session rounds.
