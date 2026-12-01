@@ -93,35 +93,23 @@ curl http://localhost:3000/api/health
 # {"ok":true,"referenceCount":N,"modelMode":"live|mock|unconfigured","modelTarget":{"model":"...","baseUrlHost":"...","apiKeyConfigured":true},"remoteReferences":{...},"referenceAgent":{...}}
 ```
 
-## 用 PM2 部署
+## 部署
 
-仓库自带 [ecosystem.config.cjs](ecosystem.config.cjs)：应用名 `samuel-portal-chat`，工作目录为仓库根目录，`npm start -- --hostname 127.0.0.1 --port 3001`，`NODE_ENV=production`，内存超过 1G 自动重启。
-
-```bash
-npm ci
-npm run build                 # PM2 只负责 start，构建要单独执行
-pm2 start ecosystem.config.cjs
-pm2 save
-pm2 startup                   # 按提示执行输出的命令，配置开机自启
-pm2 logs samuel-portal-chat
-pm2 status
-```
-
-更新代码：
+生产常驻使用用户级 systemd unit（`deploy/systemd/samuel-portal-chat.service`），开机自启靠 `systemctl --user enable` 加 `loginctl enable-linger`。验证三件套：
 
 ```bash
-git pull
-npm ci
-npm run build
-pm2 reload samuel-portal-chat
+systemctl --user is-enabled samuel-portal-chat.service   # 期望 enabled
+systemctl --user is-active  samuel-portal-chat.service   # 期望 active
+journalctl --user -u samuel-portal-chat.service -n 20 --no-pager | grep BUILD_ID
 ```
 
-注意事项：
+完整步骤（构建、`.env.local`、资料同步、反向代理、验收自检）见 [docs/deployment-acceptance.md](docs/deployment-acceptance.md)，README 不再维护第二份流程。
 
-- 应用只监听 `127.0.0.1:3001`，对外请用 Nginx/Caddy 等反向代理并配置 TLS。
-- `content/` 是在运行时从 `process.cwd()` 读取的，`ecosystem.config.cjs` 已把 `cwd` 固定为仓库根目录；换目录部署时务必保持同样结构。
+部署相关的固定约定：
+
+- 应用只监听 `127.0.0.1:3001`，对外请用 Nginx/Caddy 等反向代理并配置 TLS，同时覆盖 `X-Forwarded-For`。
+- `content/` 是在运行时从 `process.cwd()` 读取的，unit 的 `WorkingDirectory` 必须指向仓库根目录。
 - `.cache/` 需要可写（远程资料缓存）；不可写时缓存会静默降级为空操作，不影响回答但会变慢。
-- 反向代理必须正确清洗 `X-Forwarded-For`。当前限流直接信任该头，详见“已知限制”。
 
 ## 维护 `content/references`
 
@@ -182,7 +170,7 @@ tags: 项目, 作品集, MatchCore
 
 ### 定时执行
 
-使用 systemd timer（`deploy/systemd/`），而不是进程内定时器或 GitHub Actions：应用已经由 PM2 常驻在 Linux 服务器上，进程内定时器会随 `pm2 reload` / 重启丢失；GitHub Actions 只能改仓库，无法直接更新线上运行时内容。systemd timer 随开机恢复、支持错过的任务补跑，日志进入 journald。
+使用 systemd timer（`deploy/systemd/`），而不是进程内定时器或 GitHub Actions：应用已经由 systemd 常驻在 Linux 服务器上，进程内定时器会随服务重启丢失；GitHub Actions 只能改仓库，无法直接更新线上运行时内容。systemd timer 随开机恢复、支持错过的任务补跑，日志进入 journald。
 
 ```bash
 sudo cp deploy/systemd/samuel-portal-reference-sync.* /etc/systemd/system/
@@ -227,7 +215,7 @@ Skill 内容会追加到系统提示词之后，属于“主人预先配置的�
 
 这里有两件事，别混淆：
 
-1. **部署侧同步**：`content/` 是普通文件，随仓库走。线上更新就是 `git pull` + `npm ci` + `npm run build` + `pm2 reload`。资料本身改动不需要重新构建，但重载能确保进程状态干净。
+1. **部署侧同步**：`content/` 是普通文件，随仓库走。线上更新就是 `git pull` + `npm ci` + `npm run build` + `systemctl --user restart samuel-portal-chat.service`。资料本身改动不需要重新构建，但重启能确保进程状态干净。
 2. **运行时远程资料**：本地检索覆盖不足、问题涉及“最新/对比”、或本地证据覆盖率低于阈值时，服务器会按需抓取公开资料：
    - 来源：`content/references` 里登记的链接，加上 GitHub 仓库搜索发现的结果；
    - GitHub 链接会解析成 README / 文件内容，必要时展开同目录的关联 README；
