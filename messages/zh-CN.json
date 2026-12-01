@@ -29,6 +29,9 @@
     "export": "导出",
     "exportAria": "导出对话记录"
   },
+  "A11y": {
+    "skipToContent": "跳到对话内容"
+  },
   "History": {
     "label": "对话历史",
     "open": "打开对话历史",
@@ -112,16 +115,17 @@
     "content": "对话内容",
     "current": "当前对话",
     "questionCount": "{count} 个问题",
-    "retryDivider": "重新回答上一题，旧内容已保留",
+    "retryDivider": "已重新回答，旧内容已保留",
     "userQuestion": "你的问题",
     "assistantAnswer": "Samuel 的回答",
     "you": "你",
     "assistant": "Samuel",
     "thinking": "正在思考",
     "incomplete": "内容可能不完整",
-    "actions": "回答操作",
+    "actions": "消息操作",
     "copied": "已复制",
     "copy": "复制",
+    "edit": "编辑后重问",
     "retry": "重新回答",
     "retrieving": "正在查找相关内容…",
     "generating": "正在组织回答…",
@@ -148,15 +152,27 @@
     "failed": "回答失败，可以保留当前内容并重试。",
     "retrying": "正在重新回答，上一份内容会保留。",
     "retryFailed": "重试发送失败，请稍后再试。",
-    "copied": "回答已复制到剪贴板。",
-    "copyFailed": "复制失败，请手动选择回答内容。",
+    "copied": "内容已复制到剪贴板。",
+    "copyFailed": "复制失败，请手动选择内容。",
     "exported": "对话记录已导出为 {format}。",
     "exportFailed": "导出失败，请稍后重试。",
     "cleared": "此浏览器中的全部对话已清空。",
     "newChat": "已开始新对话，之前的内容保留在历史中。",
     "switched": "已切换到这段对话。",
     "deleted": "对话已删除。",
+    "questionLoaded": "问题已放回输入框，可以修改后重新发送。",
     "apiSettingsSaved": "模型 API 设置已保存在此浏览器中。"
+  },
+  "Search": {
+    "label": "在当前对话中搜索",
+    "open": "搜索对话",
+    "inputLabel": "搜索当前对话",
+    "placeholder": "搜索当前对话…",
+    "position": "第 {current} / {total} 条",
+    "noResults": "没有匹配",
+    "previous": "上一条匹配",
+    "next": "下一条匹配",
+    "close": "关闭搜索"
   },
   "Markdown": {
     "image": "图片：{alt}"
