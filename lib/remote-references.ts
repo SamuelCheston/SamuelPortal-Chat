@@ -215,7 +215,7 @@ function requestHeaders(url: URL, githubToken?: string): HeadersInit {
   return headers;
 }
 
-function githubClient(signal: AbortSignal, fetcher: typeof fetch, githubToken?: string): Octokit {
+export function githubClient(signal: AbortSignal, fetcher: typeof fetch, githubToken?: string): Octokit {
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]);
   return new Octokit({
     auth: githubToken,
