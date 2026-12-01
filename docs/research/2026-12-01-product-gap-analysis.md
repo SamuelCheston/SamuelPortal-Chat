@@ -239,6 +239,17 @@
 - 键盘：跳转链接、`/`、`Ctrl/Cmd+K`、`Esc` 焦点返回、抽屉/对话框焦点限制均 PASS。
 - 未修复：软键盘遮挡无法在无头环境验证；输入框之后无法直接向前 Tab 到消息操作，已记录。
 
+### 6.12 错误路径实测
+
+用生产构建加故障注入（临时 preload 拦截模型与 GitHub 请求）逐条实测：
+
+- **模型返回 500**：SDK 重试 3 次后约 20 秒出现「Generation failed. Please try again later.」+ Retry；页面没有卡在转圈，错误原文中的内部 host 和假 key 没有出现在用户界面。空回答气泡改为「The model returned no content. Try again.」+ Regenerate，不再显示永久 spinner；完成播报也改为空回答提示。
+- **模型返回空流**：此前会显示一个只有头像的空白回答并播报「回答完成」；现已显示空回答说明和 Regenerate，播报改为「模型没有返回内容」。
+- **GitHub 配额耗尽**：此前 Octokit 的 throttling 会等待配额重置，请求长时间停在「Finding the relevant projects…」；已在 GitHub 客户端关闭限流自动等待，403 立即失败。实测配额打满时 `remoteReferences.outcome=degraded`，头部出现「部分在线资料暂不可用」，回答继续使用本地/缓存分片完成。
+- **重复提交**：连续两次 `requestSubmit` 会产生 2 个并行 `/api/chat` 请求和 2 条相同提问；已用同步 `sendingRef` 锁住发送入口。复测连续两次提交只产生 1 个请求和 1 条提问。
+- **资料同步中断**：同步开始时写 `.sync-running.json`，正常结束后删除；进程被杀会留下该标记。实测被杀后标记保留、`.sync-state.json` 未更新；`/api/health` 返回 `referenceSync.status="interrupted"`、`mayBeIncomplete=true` 和警告，门户头部显示「Reference sync did not finish」。正常完成（即使部分项目失败）会清除标记。
+- **未修**：模型错误要等 SDK 3 次重试，约 20 秒才反馈；降低重试次数会牺牲瞬时故障恢复，本次保留。服务端日志仍会打印原始 provider 错误（含测试用假 key），但用户界面不泄露；日志属于运维可见范围。
+
 ## 7. 参考来源说明
 
 - 参考了 Open WebUI 的**会话侧栏与最近活动排序**思路：用于设计本门户的历史抽屉与自动标题。

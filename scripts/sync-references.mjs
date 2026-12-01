@@ -16,7 +16,7 @@
  * - 译文存在时不再重复拉取该主题，避免覆盖人工正本。
  */
 import { spawn } from "node:child_process";
-import { access, mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
+import { access, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,6 +24,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONFIG_PATH = path.resolve(process.env.REFERENCE_SYNC_CONFIG || path.join(ROOT, "content", "config", "projects.json"));
 const OUTPUT_DIR = path.resolve(process.env.REFERENCE_SYNC_OUTPUT_DIR || path.join(ROOT, "content", "references", "generated"));
 const STATE_PATH = path.join(OUTPUT_DIR, ".sync-state.json");
+const RUNNING_PATH = path.join(OUTPUT_DIR, ".sync-running.json");
 const USER_AGENT = "SamuelPortal-Chat-reference-sync";
 const FETCH_TIMEOUT_MS = 20_000;
 const CONCURRENCY = 4;
@@ -1295,6 +1296,11 @@ async function main() {
   const fetchedAt = new Date().toISOString();
   const previous = await readState();
   await mkdir(OUTPUT_DIR, { recursive: true });
+  await writeAtomic(RUNNING_PATH, `${JSON.stringify({
+    startedAt: fetchedAt,
+    pid: process.pid,
+    projects: projects.map((project) => project.name),
+  }, null, 2)}\n`);
 
   log(`reference sync start: ${projects.length} projects, topics=${TOPICS.join(",")}${token ? " (authenticated)" : " (unauthenticated)"}`);
   if (!token) {
@@ -1339,6 +1345,7 @@ async function main() {
 
   const queuePath = path.join(OUTPUT_DIR, "_translation-queue.md");
   await writeAtomic(queuePath, buildTranslationQueue(translationQueue, fetchedAt));
+  await rm(RUNNING_PATH, { force: true });
   log(`translation queue: ${translationQueue.length} pending -> ${path.relative(ROOT, queuePath)}`);
 
   log(`reference sync done: ${okCount} shards ok, ${missingCount} missing, ${translationQueue.length} needs-translation, ${failedTopics.length} failed, lastSuccessAt=${nextState.lastSuccessAt || "never"}, lastFullSuccessAt=${nextState.lastFullSuccessAt || "never"}`);

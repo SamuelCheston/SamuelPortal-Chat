@@ -84,6 +84,7 @@ const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRoun
 type Health = {
   modelMode: "mock" | "live" | "unconfigured";
   remoteReferences?: { outcome: "never" | "ok" | "empty" | "degraded" | "failed" };
+  referenceSync?: { status: "ran" | "not-run" | "interrupted"; runningSince?: string | null; warnings?: string[] };
 };
 
 export function ChatPortal() {
@@ -120,6 +121,7 @@ export function ChatPortal() {
   const conversationsRef = useRef<ChatConversation[]>([]);
   const activeConversationIdRef = useRef("");
   const pendingHistoryOpenRef = useRef(false);
+  const sendingRef = useRef(false);
   const refreshHealth = useCallback(() => {
     fetch("/api/health", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
@@ -142,9 +144,12 @@ export function ChatPortal() {
     id: "reference-portal",
     transport,
     throttle: 80,
-    onFinish: ({ isAbort, isDisconnect, isError }) => {
+    onFinish: ({ isAbort, isDisconnect, isError, message }) => {
+      sendingRef.current = false;
       if (isAbort || isDisconnect || isError) interruptedRef.current = true;
-      if (!isAbort && !isDisconnect && !isError) setAnnouncement(t("Announcement.completed"));
+      const emptyAnswer = !isAbort && !isDisconnect && !isError && !messageText(message).trim();
+      if (emptyAnswer) setAnnouncement(t("Announcement.emptyAnswer"));
+      else if (!isAbort && !isDisconnect && !isError) setAnnouncement(t("Announcement.completed"));
       if (pendingHistoryOpenRef.current) {
         pendingHistoryOpenRef.current = false;
         setHistoryNoticeOpen(false);
@@ -153,7 +158,10 @@ export function ChatPortal() {
       }
       refreshHealth();
     },
-    onError: () => setAnnouncement(t("Announcement.failed")),
+    onError: () => {
+      sendingRef.current = false;
+      setAnnouncement(t("Announcement.failed"));
+    },
   });
 
   const busy = status === "submitted" || status === "streaming";
@@ -343,7 +351,8 @@ export function ChatPortal() {
   };
 
   const sendQuestion = async (question: string) => {
-    if (!question.trim() || busy || !hydrated || !online) return;
+    if (!question.trim() || sendingRef.current || busy || !hydrated || !online) return;
+    sendingRef.current = true;
     setInput("");
     followOutputRef.current = true;
     setShowJump(false);
@@ -351,6 +360,7 @@ export function ChatPortal() {
     try {
       await sendMessage({ text: question.trim() });
     } catch {
+      sendingRef.current = false;
       setAnnouncement(t("Announcement.sendFailed"));
     }
   };
@@ -392,7 +402,7 @@ export function ChatPortal() {
   };
 
   const retryMessage = (messageId: string) => {
-    if (busy) return;
+    if (sendingRef.current || busy) return;
     const index = messages.findIndex((message) => message.id === messageId);
     if (index === -1) return;
     let question = "";
@@ -406,7 +416,9 @@ export function ChatPortal() {
     if (!question) return;
     followOutputRef.current = true;
     setAnnouncement(t("Announcement.retrying"));
+    sendingRef.current = true;
     void sendMessage({ text: question, metadata: { retryOf: messageId } }).catch(() => {
+      sendingRef.current = false;
       setAnnouncement(t("Announcement.retryFailed"));
     });
   };
@@ -621,9 +633,14 @@ export function ChatPortal() {
 
   const customApi = hydrated && hasCustomModelConfig(modelConfig);
   const remoteDegraded = health?.remoteReferences?.outcome === "degraded" || health?.remoteReferences?.outcome === "failed";
+  const syncInterrupted = health?.referenceSync?.status === "interrupted";
   const modelLabel = customApi ? t("Health.custom") : health ? t(`Health.${health.modelMode}`) : t("Health.checking");
-  const healthLabel = remoteDegraded ? t("Health.remoteDegraded") : modelLabel;
-  const healthDetail = remoteDegraded ? `${modelLabel} · ${healthLabel} — ${t("Health.remoteDegradedDetail")}` : healthLabel;
+  const healthLabel = syncInterrupted ? t("Health.syncIncomplete") : remoteDegraded ? t("Health.remoteDegraded") : modelLabel;
+  const healthDetail = syncInterrupted
+    ? `${modelLabel} · ${healthLabel} — ${t("Health.syncIncompleteDetail")}`
+    : remoteDegraded
+      ? `${modelLabel} · ${healthLabel} — ${t("Health.remoteDegradedDetail")}`
+      : healthLabel;
 
   return (
     <Box
@@ -977,6 +994,7 @@ export function ChatPortal() {
               {messages.map((message) => {
                 const text = messageText(message);
                 const isRetry = Boolean(message.metadata?.retryOf);
+                const isStreamingMessage = busy && message.id === messages[messages.length - 1]?.id;
                 if (isRetry) {
                   return (
                     <Divider key={message.id} sx={{ my: -1, color: "text.disabled", fontSize: 11 }}>
@@ -1013,19 +1031,25 @@ export function ChatPortal() {
                       <Box sx={{ pl: { xs: 0, sm: 5 } }}>
                         {text ? (
                           <MarkdownMessage text={text} />
-                        ) : (
+                        ) : isStreamingMessage ? (
                           <Box role="status" aria-label={t("Messages.thinking")} sx={{ display: "flex", alignItems: "center", minHeight: 34 }}>
                             <CircularProgress color="primary" size={14} thickness={5} />
                           </Box>
+                        ) : (
+                          <Typography color="text.secondary" sx={{ fontSize: 14, lineHeight: 1.7 }}>
+                            {t("Messages.emptyAnswer")}
+                          </Typography>
                         )}
                         {message.metadata?.interrupted && (
                           <Chip size="small" color="warning" variant="outlined" label={t("Messages.incomplete")} sx={{ mt: 1.5 }} />
                         )}
-                        {text && (
+                        {(text || !isStreamingMessage) && (
                           <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5, "& .MuiButton-root": { minHeight: { xs: 40, sm: 36 } } }} aria-label={t("Messages.actions")}>
-                            <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>
-                                {copiedMessageId === message.id ? t("Messages.copied") : t("Messages.copy")}
-                            </Button>
+                            {text && (
+                              <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>
+                                  {copiedMessageId === message.id ? t("Messages.copied") : t("Messages.copy")}
+                              </Button>
+                            )}
                             {!busy && (
                               <Button size="small" variant="text" startIcon={<ReplayRounded />} onClick={() => retryMessage(message.id)}>
                                 {t("Messages.retry")}
@@ -1170,6 +1194,7 @@ export function ChatPortal() {
                     color="error"
                     aria-label={t("Composer.stop")}
                     onClick={() => {
+                      sendingRef.current = false;
                       stop();
                       setAnnouncement(t("Composer.stopAnnouncement"));
                     }}

@@ -23,7 +23,9 @@
     "custom": "自定义 API",
     "unconfigured": "模型未配置",
     "remoteDegraded": "部分在线资料暂不可用",
-    "remoteDegradedDetail": "回答仍基于本地已同步资料，系统会自动重试在线来源。"
+    "remoteDegradedDetail": "回答仍基于本地已同步资料，系统会自动重试在线来源。",
+    "syncIncomplete": "资料同步未完成",
+    "syncIncompleteDetail": "上次资料同步中断，当前语料可能不完整；请重新运行同步。"
   },
   "Chat": {
     "new": "新对话",
@@ -134,6 +136,7 @@
     "you": "你",
     "assistant": "Samuel",
     "thinking": "正在思考",
+    "emptyAnswer": "模型没有返回内容。可以点重试再问一次。",
     "incomplete": "内容可能不完整",
     "actions": "消息操作",
     "copied": "已复制",
@@ -162,6 +165,7 @@
     "retrieving": "正在查找相关内容并组织回答。",
     "sendFailed": "发送失败，请检查网络后重试。",
     "completed": "回答已完成，可以继续问我。",
+    "emptyAnswer": "模型没有返回内容，可以点重试再问一次。",
     "failed": "回答失败，可以保留当前内容并重试。",
     "retrying": "正在重新回答，上一份内容会保留。",
     "retryFailed": "重试发送失败，请稍后再试。",

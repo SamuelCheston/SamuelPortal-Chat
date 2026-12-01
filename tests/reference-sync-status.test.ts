@@ -26,4 +26,19 @@ describe("reference sync health", () => {
     expect(health.github.limitPerHour).toBe(5000);
     expect(health.github.lastRunAuthenticated).toBe(true);
   });
+
+  it("reports an interrupted sync even when an older successful state exists", () => {
+    const health = describeReferenceSyncState({
+      lastRunAt: "2026-11-30T01:00:00.000Z",
+      lastSuccessAt: "2026-11-30T01:00:00.000Z",
+      lastFullSuccessAt: "2026-11-30T01:00:00.000Z",
+      github: { authenticated: true, limitPerHour: 5000, mayBeIncomplete: false },
+      translationQueue: [],
+      warnings: [],
+    }, true, "2026-12-01T05:00:00.000Z");
+    expect(health.status).toBe("interrupted");
+    expect(health.runningSince).toBe("2026-12-01T05:00:00.000Z");
+    expect(health.github.mayBeIncomplete).toBe(true);
+    expect(health.warnings.join(" ")).toContain("未完成");
+  });
 });
