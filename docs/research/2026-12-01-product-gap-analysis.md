@@ -161,6 +161,24 @@
 - `npm run build`：通过。
 - 浏览器实测：用户消息显示 Copy / Edit；Edit 把问题填回输入框；搜索「门户」显示 1/2；上一条/下一条能切换命中消息的可见描边。全部 PASS。
 
+### 6.8 第三批（历史会话搜索与重命名）
+
+- **历史会话搜索**：
+  - `lib/chat-search.ts` 新增 `filterConversations`：按标题或可见消息内容过滤，排除隐藏的 retry 行。
+  - 历史抽屉新增搜索框；无匹配时显示专用空态；关闭、切换、新建对话时重置搜索词。
+  - 涉及文件：`lib/chat-search.ts`、`components/chat-history-drawer.tsx`、`tests/chat-search.test.ts`、中英文案。
+- **会话重命名**：
+  - 历史抽屉每段对话新增重命名按钮与对话框；标题为空时回退到自动标题；重命名不改变排序时间。
+  - 涉及文件：`components/chat-history-drawer.tsx`、`components/chat-portal.tsx`、中英文案。
+
+#### 6.8.1 验证
+
+- `npm run lint`：0 error（仅 `tools/quality-loop/run.mjs` 既有 warning）。
+- `npm run typecheck`：通过。
+- `npm test`：27 个测试文件、284 个测试全部通过（新增 2 个历史过滤用例）。
+- `npm run build`：通过。
+- 浏览器实测（开发服务器）：历史搜索「门户」把两条会话过滤为一条，清空后恢复两条。
+- 浏览器实测（生产构建）：重命名对话框打开、保存为「测试标题」、关闭后重新打开抽屉标题仍保留，PASS。
 
 ## 7. 参考来源说明
 

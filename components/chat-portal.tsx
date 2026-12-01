@@ -519,6 +519,18 @@ export function ChatPortal() {
     setAnnouncement(t("Announcement.deleted"));
   };
 
+  const renameConversation = (id: string, title: string) => {
+    const trimmed = title.trim().slice(0, 120);
+    conversationsRef.current = conversationsRef.current.map((conversation) =>
+      conversation.id === id
+        ? { ...conversation, title: trimmed || titleFromMessages(conversation.messages, "") }
+        : conversation,
+    );
+    setConversations(conversationsRef.current);
+    persistChat();
+    setAnnouncement(t("Announcement.renamed"));
+  };
+
   const clearAllConversations = () => {
     if (busy) return;
     resetSearch();
@@ -1069,6 +1081,7 @@ export function ChatPortal() {
         onSelect={switchConversation}
         onNew={startNewChat}
         onDelete={deleteConversation}
+        onRename={renameConversation}
         onClearAll={clearAllConversations}
       />
       <PrivacyDialog open={privacyOpen} onClose={closePrivacy} />
