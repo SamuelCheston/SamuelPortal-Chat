@@ -23,7 +23,9 @@
     "custom": "Custom API",
     "unconfigured": "Model not configured",
     "remoteDegraded": "Some online sources are temporarily unavailable",
-    "remoteDegradedDetail": "Answers still use locally synced material; online sources are retried automatically."
+    "remoteDegradedDetail": "Answers still use locally synced material; online sources are retried automatically.",
+    "syncIncomplete": "Reference sync did not finish",
+    "syncIncompleteDetail": "The last reference sync was interrupted, so the current corpus may be incomplete. Run the sync again."
   },
   "Chat": {
     "new": "New chat",
@@ -159,6 +161,7 @@
     "you": "You",
     "assistant": "Samuel",
     "thinking": "Thinking",
+    "emptyAnswer": "The model returned no content. Try again.",
     "incomplete": "Content may be incomplete",
     "actions": "Message actions",
     "copied": "Copied",
@@ -187,6 +190,7 @@
     "retrieving": "Finding the relevant projects and shaping the answer.",
     "sendFailed": "Could not send. Check your connection and try again.",
     "completed": "Answer complete. Ask me anything else.",
+    "emptyAnswer": "The model returned no content. Try again.",
     "failed": "The answer failed. Your current content is preserved; you can retry.",
     "retrying": "Regenerating the answer; the previous content is preserved.",
     "retryFailed": "Could not send the retry. Please try again later.",

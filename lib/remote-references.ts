@@ -222,6 +222,10 @@ function githubClient(signal: AbortSignal, fetcher: typeof fetch, githubToken?: 
     request: {
       fetch: (input: RequestInfo | URL, init?: RequestInit) => fetcher(input, { ...init, signal: requestSignal }),
     },
+    throttle: {
+      onRateLimit: () => false,
+      onSecondaryRateLimit: () => false,
+    },
   });
 }
 
