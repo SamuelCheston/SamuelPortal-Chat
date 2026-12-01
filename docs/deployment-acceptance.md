@@ -337,10 +337,10 @@ sudo systemctl enable --now samuel-portal-reference-sync.timer
 systemctl list-timers samuel-portal-reference-sync.timer
 ```
 
-**仓库里的同步 unit 默认指向的不是应用目录**：`WorkingDirectory` 与 `EnvironmentFile` 是 `/home/lnb/SamuelPortal-Chat`（开发检出）。部署在 `-answer` 或其它目录时，这两行必须一起改，否则定时任务会去同步另一份代码，线上语料永远不更新。安装前后都核对：
+**如果这两行指向的不是你的线上目录，说明装错了**：定时任务会去同步另一份代码，线上语料永远不更新，而且表面一切正常。仓库里的 unit 应与本文档默认的 `/home/lnb/SamuelPortal-Chat-answer`（第 0 节）一致；`npm test` 里的 `tests/deploy-units.test.ts` 会核对 `deploy/systemd/*.service` 的 `WorkingDirectory`、`EnvironmentFile`、`ExecStart` 和 `ConditionPathExists` 是否都落在该目录内。部署到其它目录时，unit 和本文档的默认目录要一起改，否则这条检查会红。安装前后都核对：
 
 ```bash
-grep -n 'WorkingDirectory\|EnvironmentFile' deploy/systemd/samuel-portal-reference-sync.service
+grep -n 'WorkingDirectory\|EnvironmentFile\|ConditionPathExists\|ExecStart' deploy/systemd/samuel-portal-reference-sync.service
 ```
 
 立刻跑一次验证，不用等到凌晨：
