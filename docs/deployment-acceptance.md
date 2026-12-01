@@ -10,8 +10,8 @@
 | 数据库 | **不需要**。没有数据库、没有迁移脚本 |
 | 持久化 | 只有文件系统：`content/`（资料，随仓库走）、`.cache/`（远程资料与译文缓存，可随时删）、`.env.local`（密钥） |
 | 会话数据 | 存在访客浏览器 `localStorage`，服务端不落库 |
-| 常驻方式 | systemd 用户级 service（`deploy/systemd/samuel-portal-chat.service`，配合 linger 开机自启）+ systemd timer（每日资料同步，可选） |
-| 端口 | `127.0.0.1:3001`，只监听本机，对外由 Nginx/Caddy 终止 TLS |
+| 常驻方式 | systemd 用户级 service（`deploy/systemd/samuel-portal-chat.service`，配合 linger 开机自启）+ systemd timer（每日资料同步，可选；**当前线上未安装**，见第 7 节） |
+| 端口 | `127.0.0.1:3001`，只监听本机，对外由 Nginx/Caddy 终止 TLS（当前机器尚未运行反向代理） |
 | 出网 | 运行时要访问模型接口与 `github.com` / `api.github.com` / `raw.githubusercontent.com`；资料同步同样需要 |
 | 磁盘 | `node_modules` 约 0.87G，`.next` 约 0.13G，`.cache` 初始不到 1M（实测 356K，随译文与远程资料增长），`content/references/generated` 约 2.5M |
 
@@ -19,6 +19,25 @@
 
 1. **`content/references/generated/` 的大部分分片不入库**（`.gitignore` 只放行 `*.en.md`）。新克隆的仓库只有 6 份根目录英文正本和 18 份已入库译文，`/api/health` 的 `referenceCount` 停在 24。必须跑一次资料同步，语料才完整。
 2. **`npm run` 不会自动读取 `.env.local`**。`next start` 会自己加载，但 `sync:references` / `prewarm:translations` 是普通 Node 脚本，手动运行时要先 `source` 环境变量（下文给了命令）。systemd 通过 `EnvironmentFile` 注入，不受影响。
+
+### 0.1 当前线上实况（2026-12-01 只读核对）
+
+下面几项是直接查运行中的机器得到的，写在这里防止文档再和线上漂移；数字会变，命令可以随时复核。
+
+| 项目 | 实测结果 | 复核命令 |
+| --- | --- | --- |
+| 部署目录 | `/home/lnb/SamuelPortal-Chat-answer`，是主仓的 git worktree，不是独立克隆 | `git worktree list` |
+| 常驻单元 | 用户级 `samuel-portal-chat.service`；系统级没有同名 unit，PM2 未安装 | `systemctl --user status samuel-portal-chat.service` |
+| 启动命令 | `node .../SamuelPortal-Chat-answer/node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3001` | `systemctl --user show samuel-portal-chat.service -p ExecStart --value` |
+| 重启语义 | `Restart=always`、`RestartSec=3`、`KillMode=control-group`、`TimeoutStopSec=30` | `systemctl --user show ... -p Restart -p KillMode` |
+| 开机自启 | `enabled` + `Linger=yes` | `systemctl --user is-enabled ...`；`loginctl show-user lnb \| grep Linger` |
+| 监听 | 仅 `127.0.0.1:3001`；本机没有 Nginx/Caddy 在跑，也没有 443 监听 | `ss -lntp \| grep ':3001'` |
+| 代码版本 | 核对时 HEAD `723cf4f`，落后 `origin/main` **16 个提交**（远端 `cb53145`） | `git status -sb` |
+| 资料同步 timer | 系统级和用户级都**未安装**；最近一次同步是手动执行 | `systemctl list-timers --all \| grep samuel` |
+| 健康接口版本 | 旧版 `/api/health` 没有 `buildId`；本次起新增，首次切到 release 布局后生效 | `curl -sS http://127.0.0.1:3001/api/health` |
+| sudo | 需要密码（`sudo -n` 失败），系统级 unit 无法无人值守安装/启用/重启 | `sudo -n true` |
+
+更新流程与自更新布局见 [自更新](self-update.md)；本文第 12 节的原地更新只作为人工兜底。
 
 ## 1. 准备代码与依赖
 
@@ -32,6 +51,8 @@ npm ci
 预期：`npm ci` 正常结束，出现 `added N packages`，没有 `EBADENGINE`。若 Node 版本过低，先升级 Node 再执行。
 
 > `npm ci` 会删除并重建 `node_modules`，必须存在 `package-lock.json`；不要用 `npm install` 代替。
+>
+> 已经迁移到 release 布局的机器，不要在 `current` 里执行 `git pull` / `npm ci`；更新走 [自更新](self-update.md)。
 
 ## 2. 配置 `.env.local`
 
@@ -263,7 +284,7 @@ sed -e "s|/home/lnb/SamuelPortal-Chat-answer|$DIR|g" \
 grep -n 'WorkingDirectory\|ConditionPathExists\|EnvironmentFile\|ExecStart' ~/.config/systemd/user/samuel-portal-chat.service
 ```
 
-端口还要同步改：第 8 节 Nginx 的 `proxy_pass`；用 PM2 时 `ecosystem.config.cjs` 里的 `--port`；你脚本、监控、书签里的所有 `curl ...:3001`。`NEXT_PUBLIC_SITE_URL` 是站点对外域名，不含内部端口，不用改。
+端口还要同步改：第 8 节 Nginx 的 `proxy_pass`；以及脚本、监控、书签里的所有 `curl ...:3001`。仓库里的 `ecosystem.config.cjs` 是早期 PM2 的遗留配置，当前线上不使用，换端口时不用改它。`NEXT_PUBLIC_SITE_URL` 是站点对外域名，不含内部端口，不用改。
 
 同一台机器上已有线上实例在跑时，演练/灰度实例**不要覆盖线上 unit**，用另一个名字和端口：
 
@@ -327,7 +348,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3001/api/health
 
 ## 7. 每日资料同步（可选）
 
-这一步需要人工输入 `sudo` 密码（本机没有免密 sudo）；不装 timer 不影响上线。
+这一步需要人工输入 `sudo` 密码（本机没有免密 sudo）；不装 timer 不影响上线。核对时这台机器**尚未安装**该 timer（系统级和用户级都没有），最近一次资料同步是手动执行的，因此语料不会每日自动更新。
 
 ```bash
 sudo cp deploy/systemd/samuel-portal-reference-sync.* /etc/systemd/system/
@@ -400,13 +421,16 @@ server {
 | 8 | 真实提问 | 见下方 curl | 200 + `text/event-stream`，有 `text-delta` 内容 |
 | 9 | 反向代理 | `curl -sS -o /dev/null -w '%{http_code}\n' https://portal.example.com/api/health` | 200 |
 | 10 | 日志干净 | `journalctl --user -u samuel-portal-chat.service -n 50 --no-pager` | 没有反复出现的 500 / `skillUnavailable` / `referencesUnavailable` |
-| 11 | 版本一致 | `cat .next/BUILD_ID` 与 journal 里的 `starting BUILD_ID=` 对比（第 6 节已先 restart 一次） | 两者完全相同 |
+| 11 | 版本一致 | `cat .next/BUILD_ID` 与 journal 里的 `starting BUILD_ID=` 对比（第 6 节已先 restart 一次）；新版也可以直接看 `/api/health` 的 `buildId` | 三者完全相同 |
+
+`buildId` 是本次新增字段，老版本没有；自更新/回滚靠它确认线上版本，不用再翻 journal。
 
 第 2 步的响应结构（字段名以代码为准，值为示例）：
 
 ```json
 {
   "ok": true,
+  "buildId": "Lh-Alv6UQqvBohFCXAaN8",
   "referenceCount": 89,
   "modelMode": "live",
   "modelTarget": { "mode": "live", "model": "gpt-4o-mini", "baseUrlHost": "api.openai.com", "apiKeyConfigured": true },
@@ -593,7 +617,7 @@ ss -lntp | grep ':3001'
 systemctl --user status samuel-portal-chat.service --no-pager | head -5
 ```
 
-如果占用的是本服务的另一个实例（常见于手动 `npm start` 没退、又开了 systemd），停掉多余的那个。如果确实要换端口，按第 6 节的表改 unit 的 `--port`，并同步改 Nginx `proxy_pass`、`ecosystem.config.cjs`（用 PM2 时）和所有 `curl`，然后：
+如果占用的是本服务的另一个实例（常见于手动 `npm start` 没退、又开了 systemd），停掉多余的那个。如果确实要换端口，按第 6 节的表改 unit 的 `--port`，并同步改 Nginx `proxy_pass` 和所有 `curl`，然后：
 
 ```bash
 systemctl --user daemon-reload
@@ -603,7 +627,9 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:<新端口>/api/healt
 
 ## 12. 更新、回滚与日常运维
 
-更新：
+### 12.1 原地更新只是人工兜底，不是推荐流程
+
+下面这组命令在**正在运行的目录里原地执行**，只在维护窗口里人工兜底时使用：
 
 ```bash
 cd /home/lnb/SamuelPortal-Chat-answer
@@ -614,20 +640,36 @@ systemctl --user restart samuel-portal-chat.service
 curl -sS http://127.0.0.1:3001/api/health | head -c 200
 ```
 
-回滚：检出上一个可用 commit，重复 `npm ci` → `npm run build` → `systemctl --user restart samuel-portal-chat.service`。
+风险：
 
-日常：
+- `npm ci` 先删 `node_modules`、`npm run build` 原地覆盖 `.next`，运行中的进程会读到半截产物，期间请求可能 500；
+- unit 的 `ConditionPathExists=.next/BUILD_ID` 让「构建失败或先删目录再 restart」直接变成服务起不来；
+- `KillMode=control-group` 会终止 service cgroup 内的所有子进程，在应用进程里发起 restart 会把自己一起杀掉。
+
+**推荐流程见 [自更新](self-update.md)**：新 release 目录内安装依赖并构建 → 校验 `.next/BUILD_ID` → 原子切换 `current` 软链 → 重启 → 健康检查（`ok`、`referenceCount`、`modelMode`、`buildId`）→ 失败自动切回上一版。定时器每 15 分钟跟随 `main`，更新成功后顺带跑资料同步。
+
+### 12.2 回滚
+
+```bash
+cd /home/lnb/SamuelPortal-Chat-answer
+node scripts/self-update.mjs --rollback
+```
+
+原地回滚（检出上一个可用 commit，重复 `npm ci` → `npm run build` → `systemctl --user restart`）仍然受 12.1 的风险约束，只在没有 release 布局时使用。
+
+### 12.3 日常
 
 ```bash
 journalctl --user -u samuel-portal-chat.service -f           # 应用日志
-journalctl -u samuel-portal-reference-sync.service -n 100   # 同步日志
-tail -n 50 .cache/translation-prewarm.log                   # 预热日志
-rm -rf .cache && systemctl --user restart samuel-portal-chat.service   # 强制刷新远程资料与译文缓存
+journalctl --user -u samuel-portal-update.service -n 100     # 自更新日志（装了 timer 才有）
+journalctl -u samuel-portal-reference-sync.service -n 100    # 同步日志（timer 未安装时没有输出）
+tail -n 50 .cache/translation-prewarm.log                    # 预热日志
+rm -rf /home/lnb/portal/shared/cache && systemctl --user restart samuel-portal-chat.service   # 强制刷新远程资料与译文缓存
 ```
 
 安全边界：
 
-- `.env.local` 权限 `600`，绝不提交；`.gitignore` 已忽略。
+- `.env.local` 权限 `600`，绝不提交；`.gitignore` 已忽略。迁移到 release 布局后真实文件在 `/home/lnb/portal/shared/env.local`。
 - 只监听 `127.0.0.1`，公网入口只走反向代理。
 - 限流是进程内 Map：重启清零、多实例不共享；代理头未清洗时可能被绕过。
 - 访客自带模型配置只存在其浏览器 `localStorage`，服务端不持久化。
