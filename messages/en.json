@@ -29,6 +29,9 @@
     "export": "Export",
     "exportAria": "Export conversation"
   },
+  "A11y": {
+    "skipToContent": "Skip to conversation"
+  },
   "History": {
     "label": "Conversation history",
     "open": "Open conversation history",
@@ -137,16 +140,17 @@
     "content": "Conversation",
     "current": "Current conversation",
     "questionCount": "{count, plural, one {# question} other {# questions}}",
-    "retryDivider": "Answering the previous question again; the old answer is preserved",
+    "retryDivider": "Answered again; the old content is preserved",
     "userQuestion": "Your question",
     "assistantAnswer": "Samuel's answer",
     "you": "You",
     "assistant": "Samuel",
     "thinking": "Thinking",
     "incomplete": "Content may be incomplete",
-    "actions": "Answer actions",
+    "actions": "Message actions",
     "copied": "Copied",
     "copy": "Copy",
+    "edit": "Edit and ask again",
     "retry": "Regenerate",
     "retrieving": "Finding the relevant projects…",
     "generating": "Shaping the answer…",
@@ -173,15 +177,27 @@
     "failed": "The answer failed. Your current content is preserved; you can retry.",
     "retrying": "Regenerating the answer; the previous content is preserved.",
     "retryFailed": "Could not send the retry. Please try again later.",
-    "copied": "Answer copied to the clipboard.",
-    "copyFailed": "Could not copy. Select the answer text manually.",
+    "copied": "Content copied to the clipboard.",
+    "copyFailed": "Could not copy. Select the content manually.",
     "exported": "Conversation exported as {format}.",
     "exportFailed": "Could not export the conversation. Please try again.",
     "cleared": "All conversations in this browser have been cleared.",
     "newChat": "New chat started. The previous conversation stays in history.",
     "switched": "Switched to that conversation.",
     "deleted": "Conversation deleted.",
+    "questionLoaded": "The question is back in the composer. Edit it and send when ready.",
     "apiSettingsSaved": "API settings saved in this browser."
+  },
+  "Search": {
+    "label": "Search in this conversation",
+    "open": "Search conversation",
+    "inputLabel": "Search this conversation",
+    "placeholder": "Search this conversation…",
+    "position": "{current} / {total}",
+    "noResults": "No matches",
+    "previous": "Previous match",
+    "next": "Next match",
+    "close": "Close search"
   },
   "Markdown": {
     "image": "Image: {alt}"

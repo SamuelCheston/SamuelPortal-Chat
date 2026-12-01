@@ -56,6 +56,31 @@
   }
 }
 
+.skip-link {
+  position: fixed;
+  top: -56px;
+  left: 12px;
+  z-index: 2000;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #1f6b4f;
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 120ms ease;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .skip-link {
+    background: #83c7a4;
+    color: #111713;
+  }
+}
+
 .fallback-page {
   display: grid;
   place-items: center;

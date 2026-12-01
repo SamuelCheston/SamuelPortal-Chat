@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
@@ -15,13 +15,17 @@ import ContentCopyRounded from "@mui/icons-material/ContentCopyRounded";
 import DataObjectRounded from "@mui/icons-material/DataObjectRounded";
 import DescriptionRounded from "@mui/icons-material/DescriptionRounded";
 import DownloadRounded from "@mui/icons-material/DownloadRounded";
+import EditRounded from "@mui/icons-material/EditRounded";
 import ExploreRounded from "@mui/icons-material/ExploreRounded";
 import ForumRounded from "@mui/icons-material/ForumRounded";
 import HistoryRounded from "@mui/icons-material/HistoryRounded";
 import HubRounded from "@mui/icons-material/HubRounded";
+import KeyboardArrowDownRounded from "@mui/icons-material/KeyboardArrowDownRounded";
+import KeyboardArrowUpRounded from "@mui/icons-material/KeyboardArrowUpRounded";
 import LocalLibraryRounded from "@mui/icons-material/LocalLibraryRounded";
 import NorthEastRounded from "@mui/icons-material/NorthEastRounded";
 import ReplayRounded from "@mui/icons-material/ReplayRounded";
+import SearchRounded from "@mui/icons-material/SearchRounded";
 import ShieldRounded from "@mui/icons-material/ShieldRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
 import TuneRounded from "@mui/icons-material/TuneRounded";
@@ -55,6 +59,7 @@ import { ChatHistoryDrawer } from "@/components/chat-history-drawer";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MarkdownMessage } from "@/components/markdown-message";
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
+import { findMessageMatches } from "@/lib/chat-search";
 import { emptyModelApiConfig, hasCustomModelConfig } from "@/lib/model-config";
 import { loadBrowserModelApiConfig, saveBrowserModelApiConfig } from "@/lib/model-config-storage";
 import {
@@ -93,12 +98,17 @@ export function ChatPortal() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchIndex, setSearchIndex] = useState(0);
   const [exportAnchorEl, setExportAnchorEl] = useState<HTMLElement | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const messageRefs = useRef(new Map<string, HTMLElement>());
   const followOutputRef = useRef(true);
   const interruptedRef = useRef(false);
   const messagesRef = useRef<ChatUIMessage[]>([]);
@@ -135,7 +145,10 @@ export function ChatPortal() {
   });
 
   const busy = status === "submitted" || status === "streaming";
-  const lastMessageId = messages.at(-1)?.id;
+  const searchMatches = useMemo(() => findMessageMatches(messages, searchQuery), [messages, searchQuery]);
+  const activeSearchId = searchMatches.length
+    ? searchMatches[Math.min(searchIndex, searchMatches.length - 1)]
+    : undefined;
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -255,6 +268,17 @@ export function ChatPortal() {
   }, []);
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k" || busy) return;
+      if (messagesRef.current.length === 0) return;
+      event.preventDefault();
+      setSearchOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy]);
+
+  useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const container = scrollRef.current;
       if (!container) return;
@@ -311,7 +335,7 @@ export function ChatPortal() {
     textareaRef.current?.focus();
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       formRef.current?.requestSubmit();
@@ -369,6 +393,46 @@ export function ChatPortal() {
     }
   };
 
+  const resetSearch = () => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchIndex(0);
+  };
+
+  const editQuestion = (message: ChatUIMessage) => {
+    const text = messageText(message);
+    if (!text) return;
+    setInput(text);
+    setAnnouncement(t("Announcement.questionLoaded"));
+    textareaRef.current?.focus();
+  };
+
+  const goToMatch = (delta: number) => {
+    if (searchMatches.length === 0) return;
+    const base = Math.min(searchIndex, searchMatches.length - 1);
+    const next = (base + delta + searchMatches.length) % searchMatches.length;
+    setSearchIndex(next);
+    const element = messageRefs.current.get(searchMatches[next]);
+    element?.scrollIntoView({
+      block: "center",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  };
+
+  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      goToMatch(event.shiftKey ? -1 : 1);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setSearchOpen(false);
+      setSearchQuery("");
+      textareaRef.current?.focus();
+    }
+  };
+
   const exportChat = (format: ChatExportFormat) => {
     setExportAnchorEl(null);
     if (messages.length === 0) return;
@@ -389,6 +453,7 @@ export function ChatPortal() {
 
   const startNewChat = () => {
     if (busy) return;
+    resetSearch();
     setHistoryOpen(false);
     setCopiedMessageId(null);
     if (messagesRef.current.length === 0) {
@@ -410,6 +475,7 @@ export function ChatPortal() {
 
   const switchConversation = (id: string) => {
     if (busy) return;
+    resetSearch();
     setHistoryOpen(false);
     if (id === activeConversationIdRef.current) {
       textareaRef.current?.focus();
@@ -429,6 +495,7 @@ export function ChatPortal() {
 
   const deleteConversation = (id: string) => {
     if (busy) return;
+    if (id === activeConversationIdRef.current) resetSearch();
     const removingActive = id === activeConversationIdRef.current;
     const remaining = conversationsRef.current.filter((conversation) => conversation.id !== id);
     let nextActiveId = activeConversationIdRef.current;
@@ -454,6 +521,7 @@ export function ChatPortal() {
 
   const clearAllConversations = () => {
     if (busy) return;
+    resetSearch();
     try {
       clearChatHistory(window.localStorage);
     } catch {
@@ -489,6 +557,7 @@ export function ChatPortal() {
         bgcolor: "background.default",
       }}
     >
+      <MuiLink href="#portal-main" className="skip-link">{t("A11y.skipToContent")}</MuiLink>
       <Box
         component="nav"
         aria-label={t("Nav.otherPortals")}
@@ -621,8 +690,64 @@ export function ChatPortal() {
         </Stack>
       </AppBar>
 
+      {searchOpen && (
+        <Box
+          component="section"
+          aria-label={t("Search.label")}
+          sx={{ flex: "0 0 auto", px: { xs: 1.5, sm: 2.5, md: 5 }, py: 1, borderBottom: 1, borderColor: "divider", bgcolor: "background.default" }}
+        >
+          <Stack direction="row" sx={{ width: "min(840px, 100%)", mx: "auto", alignItems: "center", gap: 0.75 }}>
+            <TextField
+              autoFocus
+              inputRef={searchInputRef}
+              size="small"
+              fullWidth
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                setSearchIndex(0);
+              }}
+              onKeyDown={handleSearchKeyDown}
+              placeholder={t("Search.placeholder")}
+              slotProps={{ htmlInput: { maxLength: 200, "aria-label": t("Search.inputLabel") } }}
+            />
+            <Typography
+              component="span"
+              role="status"
+              aria-live="polite"
+              sx={{ minWidth: 72, textAlign: "center", color: "text.secondary", fontSize: 12, whiteSpace: "nowrap" }}
+            >
+              {searchQuery.trim()
+                ? searchMatches.length
+                  ? t("Search.position", { current: Math.min(searchIndex, searchMatches.length - 1) + 1, total: searchMatches.length })
+                  : t("Search.noResults")
+                : ""}
+            </Typography>
+            <IconButton size="small" onClick={() => goToMatch(-1)} disabled={searchMatches.length === 0} aria-label={t("Search.previous")}>
+              <KeyboardArrowUpRounded fontSize="small" />
+            </IconButton>
+            <IconButton size="small" onClick={() => goToMatch(1)} disabled={searchMatches.length === 0} aria-label={t("Search.next")}>
+              <KeyboardArrowDownRounded fontSize="small" />
+            </IconButton>
+            <IconButton
+              size="small"
+              aria-label={t("Search.close")}
+              onClick={() => {
+                setSearchOpen(false);
+                setSearchQuery("");
+                textareaRef.current?.focus();
+              }}
+            >
+              <CloseRounded fontSize="small" />
+            </IconButton>
+          </Stack>
+        </Box>
+      )}
+
       <Box
         component="main"
+        id="portal-main"
+        tabIndex={-1}
         ref={scrollRef}
         onScroll={handleScroll}
         aria-busy={busy}
@@ -690,9 +815,22 @@ export function ChatPortal() {
             </Box>
           ) : (
             <Box role="log" aria-label={t("Messages.content")} aria-live="off" onDragStart={(event) => event.preventDefault()} sx={{ display: "grid", gap: { xs: 3.125, sm: 3.75 } }}>
-              <Stack direction="row" sx={{ pb: 1.75, borderBottom: 1, borderColor: "divider", color: "text.disabled", fontSize: 11, justifyContent: "space-between", alignItems: "center" }}>
+              <Stack direction="row" sx={{ pb: 1.75, borderBottom: 1, borderColor: "divider", color: "text.disabled", fontSize: 11, justifyContent: "space-between", alignItems: "center", gap: 1 }}>
                 <Typography color="text.secondary" sx={{ fontWeight: 600 }}>{t("Messages.current")}</Typography>
-                <Typography>{t("Messages.questionCount", { count: messages.filter((message) => message.role === "user").length })}</Typography>
+                <Stack direction="row" sx={{ alignItems: "center", gap: 0.5 }}>
+                  <Typography>{t("Messages.questionCount", { count: messages.filter((message) => message.role === "user").length })}</Typography>
+                  <Button
+                    size="small"
+                    variant="text"
+                    startIcon={<SearchRounded fontSize="small" />}
+                    onClick={() => setSearchOpen((current) => !current)}
+                    aria-label={t("Search.open")}
+                    aria-keyshortcuts="Control+K Meta+K"
+                    sx={{ minHeight: 32, px: 1 }}
+                  >
+                    <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>{t("Search.open")}</Box>
+                  </Button>
+                </Stack>
               </Stack>
 
               {messages.map((message) => {
@@ -706,7 +844,21 @@ export function ChatPortal() {
                   );
                 }
                 return (
-                  <Box component="article" key={message.id} aria-label={message.role === "user" ? t("Messages.userQuestion") : t("Messages.assistantAnswer")} sx={{ minWidth: 0 }}>
+                  <Box
+                    component="article"
+                    key={message.id}
+                    ref={(element: HTMLElement | null) => {
+                      if (element) messageRefs.current.set(message.id, element);
+                      else messageRefs.current.delete(message.id);
+                    }}
+                    aria-label={message.role === "user" ? t("Messages.userQuestion") : t("Messages.assistantAnswer")}
+                    sx={{
+                      minWidth: 0,
+                      ...(activeSearchId === message.id
+                        ? { outline: "2px solid", outlineColor: "primary.main", outlineOffset: "6px", borderRadius: 1 }
+                        : {}),
+                    }}
+                  >
                     <Stack direction={message.role === "user" ? "row-reverse" : "row"} sx={{ mb: 1.25, color: "text.secondary", fontSize: 12, fontWeight: 600, alignItems: "center", gap: 1.25 }}>
                       <Avatar sx={{ width: 30, height: 30, borderRadius: "8px", border: 1, borderColor: "divider", bgcolor: "background.paper", color: "primary.main", fontSize: 11 }}>
                         {message.role === "user" ? t("Messages.you") : <PortalMark width={23} height={23} />}
@@ -733,7 +885,7 @@ export function ChatPortal() {
                             <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>
                                 {copiedMessageId === message.id ? t("Messages.copied") : t("Messages.copy")}
                             </Button>
-                            {!busy && message.id === lastMessageId && (
+                            {!busy && (
                               <Button size="small" variant="text" startIcon={<ReplayRounded />} onClick={() => retryMessage(message.id)}>
                                 {t("Messages.retry")}
                               </Button>
@@ -742,9 +894,31 @@ export function ChatPortal() {
                         )}
                       </Box>
                     ) : (
-                      <Paper elevation={0} sx={{ maxWidth: { xs: "90%", sm: "min(82%, 650px)" }, ml: "auto", px: { xs: 1.75, sm: 2 }, py: 1.5, borderRadius: "18px 18px 5px 18px", bgcolor: "secondary.main", color: "secondary.contrastText", "& ::selection": { bgcolor: "primary.main", color: "primary.contrastText" } }}>
-                        <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</Typography>
-                      </Paper>
+                      <>
+                        <Paper elevation={0} sx={{ maxWidth: { xs: "90%", sm: "min(82%, 650px)" }, ml: "auto", px: { xs: 1.75, sm: 2 }, py: 1.5, borderRadius: "18px 18px 5px 18px", bgcolor: "secondary.main", color: "secondary.contrastText", "& ::selection": { bgcolor: "primary.main", color: "primary.contrastText" } }}>
+                          <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</Typography>
+                        </Paper>
+                        <Stack
+                          component="div"
+                          direction="row"
+                          sx={{ mt: 1, flexWrap: "wrap", gap: 0.5, justifyContent: "flex-end", "& .MuiButton-root": { minHeight: 36 } }}
+                          aria-label={t("Messages.actions")}
+                        >
+                          <Button
+                            size="small"
+                            variant="text"
+                            startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />}
+                            onClick={() => void copyMessage(message)}
+                          >
+                            {copiedMessageId === message.id ? t("Messages.copied") : t("Messages.copy")}
+                          </Button>
+                          {!busy && (
+                            <Button size="small" variant="text" startIcon={<EditRounded />} onClick={() => editQuestion(message)}>
+                              {t("Messages.edit")}
+                            </Button>
+                          )}
+                        </Stack>
+                      </>
                     )}
                   </Box>
                 );
