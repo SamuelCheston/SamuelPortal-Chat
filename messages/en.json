@@ -57,7 +57,9 @@
     "clearAllTitle": "Clear all conversations?",
     "clearAllBody": "Every conversation will be removed from this browser and cannot be recovered.",
     "clearAllConfirm": "Clear all",
-    "close": "Close conversation history"
+    "close": "Close conversation history",
+    "queued": "Still generating. History will open when the answer finishes.",
+    "cancelQueue": "Cancel"
   },
   "Export": {
     "title": "Conversation export",
@@ -193,6 +195,9 @@
     "switched": "Switched to that conversation.",
     "deleted": "Conversation deleted.",
     "renamed": "Conversation renamed.",
+    "historyQueued": "Still generating. Conversation history will open when the answer finishes.",
+    "historyOpened": "Answer finished. Conversation history opened.",
+    "historyCancelled": "Cancelled automatic opening of conversation history.",
     "questionLoaded": "The question is back in the composer. Edit it and send when ready.",
     "apiSettingsSaved": "API settings saved in this browser."
   },
