@@ -36,6 +36,20 @@ describe("proactive retrieval decisions", () => {
     expect(needsProactiveReferences("Open WebUI 的系统提示为什么重？", local)).toBe(true);
   });
 
+  it("does not let our own research notes suppress external retrieval", () => {
+    const note = chunk({
+      id: "note",
+      documentId: "generated-samuelportal-chat.docs.en",
+      title: "2.1 What each request actually carries",
+      locator: "2.1 What each request actually carries",
+      url: "https://github.com/SamuelCheston/SamuelPortal-Chat/blob/main/docs/research/2026-11-30-prompt-token-budget/README.md",
+      content: "Open WebUI forwards tool definitions and prior tool results on every request.",
+    });
+    const question = "Open WebUI 的系统提示为什么重？";
+    expect(needsProactiveReferences(question, [note])).toBe(true);
+    expect(selectLocalEvidence(question, [note])).toEqual([]);
+  });
+
   it("does not search for a pronoun-only ambiguous question", () => {
     expect(needsProactiveReferences("它和另一个比哪个更好？", [])).toBe(false);
   });
