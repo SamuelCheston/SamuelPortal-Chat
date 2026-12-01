@@ -372,6 +372,17 @@ async function doUpdate() {
   const state = await readJson(statePath);
   const currentSha = state?.sha || (await readFile(path.join(current, ".release-sha"), "utf8").catch(() => "")).trim();
   if (currentSha === sha) {
+    if (cfg.syncEnabled && state?.syncOk === false) {
+      log(`已是最新（${sha}），但上次资料同步失败，重试同步`);
+      try {
+        await runSync();
+      } catch (error) {
+        fail(`资料同步仍失败：${error.message}`);
+        return EXIT.syncFailed;
+      }
+      await writeJsonAtomic(statePath, { ...state, syncOk: true, syncedAt: new Date().toISOString() });
+      return EXIT.ok;
+    }
     log(`已是最新（${sha}）`);
     return EXIT.ok;
   }
@@ -411,6 +422,7 @@ async function doUpdate() {
     buildId,
     current: releaseDir,
     previous: current,
+    syncOk: !cfg.syncEnabled,
     updatedAt: new Date().toISOString(),
   });
 
@@ -421,6 +433,14 @@ async function doUpdate() {
     await cleanupReleases({ current: releaseDir, previous: current });
     return EXIT.syncFailed;
   }
+  await writeJsonAtomic(statePath, {
+    sha,
+    buildId,
+    current: releaseDir,
+    previous: current,
+    syncOk: true,
+    updatedAt: new Date().toISOString(),
+  });
 
   await cleanupReleases({ current: releaseDir, previous: current });
   log(`更新完成：${sha}`);

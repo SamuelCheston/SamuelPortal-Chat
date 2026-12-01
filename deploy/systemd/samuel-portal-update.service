@@ -12,6 +12,8 @@ Type=oneshot
 WorkingDirectory=/home/lnb/SamuelPortal-Chat-answer
 EnvironmentFile=-/home/lnb/SamuelPortal-Chat-answer/.env.local
 Environment=NODE_ENV=production
+# systemd 服务的默认 PATH 不含 nvm；构建命令要用 npm/node，必须显式给出。
+Environment=PATH=/home/lnb/.nvm/versions/node/v24.18.0/bin:/usr/local/bin:/usr/bin:/bin
 # 构建与资料同步可能很久，不能套用 90 秒默认启动超时。
 TimeoutStartSec=0
 Nice=10
