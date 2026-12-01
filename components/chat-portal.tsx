@@ -583,7 +583,7 @@ export function ChatPortal() {
   const remoteDegraded = health?.remoteReferences?.outcome === "degraded" || health?.remoteReferences?.outcome === "failed";
   const modelLabel = customApi ? t("Health.custom") : health ? t(`Health.${health.modelMode}`) : t("Health.checking");
   const healthLabel = remoteDegraded ? t("Health.remoteDegraded") : modelLabel;
-  const healthDetail = remoteDegraded ? `${modelLabel} · ${healthLabel}` : healthLabel;
+  const healthDetail = remoteDegraded ? `${modelLabel} · ${healthLabel} — ${t("Health.remoteDegradedDetail")}` : healthLabel;
 
   return (
     <Box
@@ -812,7 +812,7 @@ export function ChatPortal() {
               <Typography color="text.secondary">{t("Loading.preparing")}</Typography>
             </Stack>
           ) : messages.length === 0 ? (
-            <Box sx={{ width: "min(720px, 100%)", textAlign: "center" }}>
+            <Box sx={{ width: "min(840px, 100%)", textAlign: "center" }}>
               <Avatar sx={{ width: { xs: 44, sm: 48 }, height: { xs: 44, sm: 48 }, mx: "auto", mb: { xs: 1.5, sm: 1.75 }, borderRadius: "12px", bgcolor: "secondary.main", color: "primary.main" }}>
                 <Box sx={{ width: { xs: 32, sm: 35 }, height: { xs: 32, sm: 35 } }}>
                   <PortalMark width="100%" height="100%" />
@@ -824,16 +824,25 @@ export function ChatPortal() {
               <Typography component="h1" sx={{ fontFamily: '"Iowan Old Style", "Palatino Linotype", "Noto Serif SC", "Songti SC", Georgia, serif', fontSize: { xs: "clamp(34px, 9vw, 44px)", sm: "clamp(40px, 5vw, 58px)" }, fontWeight: 500, lineHeight: 1.16, letterSpacing: "-0.035em" }}>
                 {t("Welcome.title")}
               </Typography>
-              <Typography color="text.secondary" sx={{ maxWidth: 560, mx: "auto", mt: { xs: 1.75, sm: 2.25 }, fontSize: { xs: 15, sm: 16 }, lineHeight: 1.75 }}>
+              <Typography color="text.secondary" sx={{ maxWidth: 620, mx: "auto", mt: { xs: 1.75, sm: 2.25 }, fontSize: { xs: 15, sm: 16 }, lineHeight: 1.75 }}>
                 {t("Welcome.description")}
               </Typography>
+              <MuiLink
+                href="https://classic.samuelcheston.com"
+                target="_blank"
+                rel="noreferrer"
+                underline="hover"
+                sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, mt: 1.25, fontSize: 12.5, fontWeight: 600 }}
+              >
+                {t("Welcome.classicLink")} <NorthEastRounded sx={{ fontSize: 14 }} />
+              </MuiLink>
 
-              <Box component="section" aria-label={t("Suggestions.label")} sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" }, gap: { xs: 1.125, sm: 1.5 }, mt: { xs: 3, sm: 3.75 }, textAlign: "left" }}>
+              <Box component="section" aria-label={t("Suggestions.label")} sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" }, gap: { xs: 1.125, sm: 1.25 }, mt: { xs: 2.5, sm: 3 }, textAlign: "left" }}>
                 {SUGGESTION_IDS.map((id, index) => {
                   const PromptIcon = PROMPT_ICONS[index];
                   return (
                     <Card key={id} className="prompt-card" variant="outlined" sx={{ minWidth: 0, borderColor: "divider", bgcolor: "background.paper", transition: "border-color 160ms ease, background 160ms ease", "&:hover": { borderColor: "primary.main" } }}>
-                      <CardActionArea onClick={() => askSuggestion(t(`Suggestions.${id}.prompt`))} sx={{ display: "flex", alignItems: { xs: "center", sm: "flex-start" }, gap: 1.5, p: { xs: 1.75, sm: 2 }, height: "100%", "&:hover": { bgcolor: "action.hover" } }}>
+                      <CardActionArea onClick={() => askSuggestion(t(`Suggestions.${id}.prompt`))} sx={{ display: "flex", alignItems: { xs: "center", sm: "flex-start" }, gap: 1.25, p: { xs: 1.5, sm: 1.75 }, height: "100%", "&:hover": { bgcolor: "action.hover" } }}>
                         <Avatar sx={{ width: { xs: 38, sm: 40 }, height: { xs: 38, sm: 40 }, borderRadius: "10px", bgcolor: "secondary.main", color: "secondary.contrastText", flex: "none" }}>
                           <PromptIcon sx={{ fontSize: 22 }} />
                         </Avatar>
