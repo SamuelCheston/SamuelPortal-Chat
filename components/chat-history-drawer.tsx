@@ -5,6 +5,8 @@ import AddCommentRounded from "@mui/icons-material/AddCommentRounded";
 import CloseRounded from "@mui/icons-material/CloseRounded";
 import DeleteOutlineRounded from "@mui/icons-material/DeleteOutlineRounded";
 import DeleteSweepRounded from "@mui/icons-material/DeleteSweepRounded";
+import EditRounded from "@mui/icons-material/EditRounded";
+import SearchRounded from "@mui/icons-material/SearchRounded";
 import {
   Box,
   Button,
@@ -15,14 +17,17 @@ import {
   Divider,
   Drawer,
   IconButton,
+  InputAdornment,
   List,
   ListItem,
   ListItemButton,
   ListItemText,
   Stack,
+  TextField,
   Typography,
 } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
+import { filterConversations } from "@/lib/chat-search";
 import type { ChatConversation } from "@/lib/chat-storage";
 
 type ChatHistoryDrawerProps = {
@@ -34,6 +39,7 @@ type ChatHistoryDrawerProps = {
   onSelect: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  onRename: (id: string, title: string) => void;
   onClearAll: () => void;
 };
 
@@ -46,20 +52,56 @@ export function ChatHistoryDrawer({
   onSelect,
   onNew,
   onDelete,
+  onRename,
   onClearAll,
 }: ChatHistoryDrawerProps) {
   const t = useTranslations("History");
   const locale = useLocale();
+  const [query, setQuery] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [clearAllOpen, setClearAllOpen] = useState(false);
 
   const ordered = useMemo(
     () => [...conversations].sort((a, b) => b.updatedAt - a.updatedAt),
     [conversations],
   );
-  const saved = ordered.filter((conversation) => conversation.messages.length > 0);
+  const saved = useMemo(
+    () => ordered.filter((conversation) => conversation.messages.length > 0),
+    [ordered],
+  );
+  const visible = useMemo(() => filterConversations(saved, query), [saved, query]);
   const deleteTarget = deleteId ? conversations.find((conversation) => conversation.id === deleteId) : undefined;
+  const renameTarget = renameId ? conversations.find((conversation) => conversation.id === renameId) : undefined;
   const hasContent = saved.length > 0;
+
+  const closeDrawer = () => {
+    setQuery("");
+    setDeleteId(null);
+    setRenameId(null);
+    onClose();
+  };
+
+  const selectConversation = (id: string) => {
+    setQuery("");
+    onSelect(id);
+  };
+
+  const startNewChat = () => {
+    setQuery("");
+    onNew();
+  };
+
+  const openRename = (conversation: ChatConversation) => {
+    setRenameId(conversation.id);
+    setRenameValue(conversation.title || t("untitled"));
+  };
+
+  const confirmRename = () => {
+    if (renameId && renameValue.trim()) onRename(renameId, renameValue);
+    setRenameId(null);
+  };
 
   const formatDate = (timestamp: number) =>
     new Date(timestamp).toLocaleDateString(locale, { month: "short", day: "numeric" });
@@ -79,7 +121,7 @@ export function ChatHistoryDrawer({
       <Drawer
         anchor="left"
         open={open}
-        onClose={onClose}
+        onClose={closeDrawer}
         aria-label={t("label")}
         slotProps={{ paper: { sx: { width: { xs: "86vw", sm: 340 }, maxWidth: 360 } } }}
       >
@@ -93,7 +135,7 @@ export function ChatHistoryDrawer({
                 {t("storageNote")}
               </Typography>
             </Box>
-            <IconButton onClick={onClose} aria-label={t("close")} size="small" sx={{ mt: -0.25 }}>
+            <IconButton onClick={closeDrawer} aria-label={t("close")} size="small" sx={{ mt: -0.25 }}>
               <CloseRounded fontSize="small" />
             </IconButton>
           </Stack>
@@ -103,7 +145,7 @@ export function ChatHistoryDrawer({
               fullWidth
               variant="outlined"
               startIcon={<AddCommentRounded />}
-              onClick={onNew}
+              onClick={startNewChat}
               disabled={busy}
               sx={{ minHeight: 40 }}
             >
@@ -111,15 +153,35 @@ export function ChatHistoryDrawer({
             </Button>
           </Box>
 
+          <Box sx={{ px: 2, pb: 1.5 }}>
+            <TextField
+              size="small"
+              fullWidth
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t("searchPlaceholder")}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchRounded fontSize="small" />
+                    </InputAdornment>
+                  ),
+                },
+                htmlInput: { maxLength: 120, "aria-label": t("searchLabel") },
+              }}
+            />
+          </Box>
+
           <Divider />
 
           <List dense aria-label={t("label")} sx={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", px: 1, py: 0.75 }}>
-            {saved.length === 0 ? (
+            {visible.length === 0 ? (
               <Typography color="text.secondary" sx={{ px: 1.5, py: 3, fontSize: 13, lineHeight: 1.7 }}>
-                {t("empty")}
+                {saved.length === 0 ? t("empty") : t("searchEmpty")}
               </Typography>
             ) : (
-              saved.map((conversation) => {
+              visible.map((conversation) => {
                 const questionCount = conversation.messages.filter((message) => message.role === "user").length;
                 const title = conversation.title || t("untitled");
                 return (
@@ -127,22 +189,33 @@ export function ChatHistoryDrawer({
                     key={conversation.id}
                     disablePadding
                     secondaryAction={
-                      <IconButton
-                        edge="end"
-                        size="small"
-                        onClick={() => setDeleteId(conversation.id)}
-                        disabled={busy}
-                        aria-label={t("deleteAria", { title })}
-                      >
-                        <DeleteOutlineRounded fontSize="small" />
-                      </IconButton>
+                      <Stack direction="row" sx={{ gap: 0.25 }}>
+                        <IconButton
+                          edge="end"
+                          size="small"
+                          onClick={() => openRename(conversation)}
+                          disabled={busy}
+                          aria-label={t("renameAria", { title })}
+                        >
+                          <EditRounded fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          edge="end"
+                          size="small"
+                          onClick={() => setDeleteId(conversation.id)}
+                          disabled={busy}
+                          aria-label={t("deleteAria", { title })}
+                        >
+                          <DeleteOutlineRounded fontSize="small" />
+                        </IconButton>
+                      </Stack>
                     }
                   >
                     <ListItemButton
                       selected={conversation.id === activeId}
-                      onClick={() => onSelect(conversation.id)}
+                      onClick={() => selectConversation(conversation.id)}
                       disabled={busy}
-                      sx={{ borderRadius: 2, pr: 6 }}
+                      sx={{ borderRadius: 2, pr: 9 }}
                     >
                       <ListItemText
                         slotProps={{
@@ -175,6 +248,41 @@ export function ChatHistoryDrawer({
           </Box>
         </Stack>
       </Drawer>
+
+      <Dialog
+        open={Boolean(renameTarget)}
+        onClose={() => setRenameId(null)}
+        maxWidth="xs"
+        fullWidth
+        aria-labelledby="rename-conversation-title"
+      >
+        <DialogTitle id="rename-conversation-title" sx={{ fontSize: 18 }}>
+          {t("renameTitle")}
+        </DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            fullWidth
+            margin="dense"
+            label={t("renameLabel")}
+            value={renameValue}
+            onChange={(event) => setRenameValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                confirmRename();
+              }
+            }}
+            slotProps={{ htmlInput: { maxLength: 120 } }}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setRenameId(null)}>{t("cancel")}</Button>
+          <Button variant="contained" onClick={confirmRename} disabled={!renameValue.trim()}>
+            {t("save")}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog
         open={Boolean(deleteTarget)}
