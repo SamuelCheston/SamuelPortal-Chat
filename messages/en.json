@@ -10,7 +10,8 @@
   "Header": {
     "home": "Samuel's personal portal home",
     "brand": "Samuel's Personal Portal",
-    "brandCaption": "PERSONAL PORTAL · AI CHAT"
+    "brandCaption": "PERSONAL PORTAL · AI CHAT",
+    "more": "More actions"
   },
   "Language": {
     "label": "Change language"
@@ -31,7 +32,8 @@
     "exportAria": "Export conversation"
   },
   "A11y": {
-    "skipToContent": "Skip to conversation"
+    "skipToContent": "Skip to conversation",
+    "skipToComposer": "Skip to the question box"
   },
   "History": {
     "label": "Conversation history",
@@ -179,7 +181,7 @@
     "stop": "Stop generating",
     "stopAnnouncement": "Generation stopped. The content shown may be incomplete.",
     "send": "Send question",
-    "keyboardHint": "Enter to send · Shift + Enter for a new line"
+    "keyboardHint": "Enter to send · Shift + Enter for a new line · / to focus"
   },
   "Announcement": {
     "retrieving": "Finding the relevant projects and shaping the answer.",

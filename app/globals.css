@@ -56,22 +56,30 @@
   }
 }
 
-.skip-link {
+.skip-links {
   position: fixed;
-  top: -56px;
+  top: -64px;
   left: 12px;
   z-index: 2000;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  transition: top 120ms ease;
+}
+
+.skip-links:focus-within {
+  top: 12px;
+}
+
+.skip-link {
   padding: 10px 14px;
   border-radius: 8px;
   background: #1f6b4f;
   color: #ffffff;
   font-weight: 600;
   text-decoration: none;
-  transition: top 120ms ease;
-}
-
-.skip-link:focus {
-  top: 12px;
+  white-space: nowrap;
 }
 
 @media (prefers-color-scheme: dark) {
