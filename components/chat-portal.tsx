@@ -48,6 +48,7 @@ import {
   Menu,
   MenuItem,
   Paper,
+  Snackbar,
   Stack,
   TextField,
   Tooltip,
@@ -96,6 +97,7 @@ export function ChatPortal() {
   const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
   const [modelConfig, setModelConfig] = useState<ModelApiConfig>(emptyModelApiConfig);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyNoticeOpen, setHistoryNoticeOpen] = useState(false);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -114,6 +116,7 @@ export function ChatPortal() {
   const messagesRef = useRef<ChatUIMessage[]>([]);
   const conversationsRef = useRef<ChatConversation[]>([]);
   const activeConversationIdRef = useRef("");
+  const pendingHistoryOpenRef = useRef(false);
   const refreshHealth = useCallback(() => {
     fetch("/api/health", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
@@ -139,6 +142,12 @@ export function ChatPortal() {
     onFinish: ({ isAbort, isDisconnect, isError }) => {
       if (isAbort || isDisconnect || isError) interruptedRef.current = true;
       if (!isAbort && !isDisconnect && !isError) setAnnouncement(t("Announcement.completed"));
+      if (pendingHistoryOpenRef.current) {
+        pendingHistoryOpenRef.current = false;
+        setHistoryNoticeOpen(false);
+        setHistoryOpen(true);
+        setAnnouncement(t("Announcement.historyOpened"));
+      }
       refreshHealth();
     },
     onError: () => setAnnouncement(t("Announcement.failed")),
@@ -451,6 +460,24 @@ export function ChatPortal() {
     }
   };
 
+  const requestHistoryOpen = () => {
+    if (busy) {
+      pendingHistoryOpenRef.current = true;
+      setHistoryNoticeOpen(true);
+      setAnnouncement(t("Announcement.historyQueued"));
+      return;
+    }
+    pendingHistoryOpenRef.current = false;
+    setHistoryNoticeOpen(false);
+    setHistoryOpen(true);
+  };
+
+  const cancelQueuedHistory = () => {
+    pendingHistoryOpenRef.current = false;
+    setHistoryNoticeOpen(false);
+    setAnnouncement(t("Announcement.historyCancelled"));
+  };
+
   const startNewChat = () => {
     if (busy) return;
     resetSearch();
@@ -613,7 +640,7 @@ export function ChatPortal() {
           <Stack direction="row" sx={{ alignItems: "center", gap: { xs: 0.25, sm: 1 } }}>
             <Tooltip title={t("History.open")}>
               <IconButton
-                onClick={() => setHistoryOpen(true)}
+                onClick={requestHistoryOpen}
                 disabled={!hydrated}
                 aria-label={t("History.open")}
                 sx={{ width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: conversations.length > 1 ? "primary.main" : "text.secondary" }}
@@ -1072,6 +1099,19 @@ export function ChatPortal() {
       </Box>
 
       <Box component="p" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</Box>
+      <Snackbar
+        open={historyNoticeOpen}
+        autoHideDuration={8000}
+        onClose={() => setHistoryNoticeOpen(false)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        message={t("History.queued")}
+        action={
+          <Button color="inherit" size="small" onClick={cancelQueuedHistory}>
+            {t("History.cancelQueue")}
+          </Button>
+        }
+        slotProps={{ root: { role: "status", "aria-live": "polite" } }}
+      />
       <ChatHistoryDrawer
         open={historyOpen}
         conversations={conversations}
