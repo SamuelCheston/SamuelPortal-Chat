@@ -13,6 +13,60 @@ const MAX_CHUNKS_PER_DOCUMENT = 2;
 const MAX_CHUNKS_PER_REPOSITORY = 4;
 const MIN_SCORE = 0.18;
 
+type EvidenceBreadth = "enumerated" | "detailed" | "default";
+
+// Questions such as "M0–M7 各自做到哪一步" ask for every item in a series.
+// Expand the range into concrete members so middle sections (M1–M6) match the
+// question instead of only the endpoints. Only prefixed ranges (M0–M7, v1–v4)
+// are expanded; four-digit years and plain numbers stay untouched.
+const RANGE_PATTERN = /\b([A-Za-z]{1,3})(\d{1,2})\s*(?:[-–—~～]|至|到|to)\s*(?:([A-Za-z]{1,3}))?(\d{1,2})\b/gi;
+
+function enumeratedRangeTerms(question: string): string[] {
+  const terms: string[] = [];
+  for (const match of question.matchAll(RANGE_PATTERN)) {
+    const prefix = match[1].toLowerCase();
+    const endPrefix = (match[3] || match[1]).toLowerCase();
+    const start = Number(match[2]);
+    const end = Number(match[4]);
+    if (prefix !== endPrefix || end < start || end - start > 12) continue;
+    for (let value = start; value <= end; value += 1) terms.push(`${prefix}${value}`);
+  }
+  return unique(terms);
+}
+
+function questionBreadth(question: string): EvidenceBreadth {
+  if (enumeratedRangeTerms(question).length >= 3) return "enumerated";
+  if (STRONG_DETAIL_INTENT.test(question)) return "detailed";
+  return "default";
+}
+
+// A question that enumerates a series needs one section per item, so it gets a
+// larger total budget instead of squeezing those sections out of the default
+// eight. Single-subject questions keep the old caps.
+function selectionBudget(question: string, external: boolean): {
+  total: number;
+  perDocument: number;
+  perRepository: number;
+} {
+  const breadth = questionBreadth(question);
+  const budget = breadth === "enumerated"
+    ? { total: 20, perDocument: 12, perRepository: 24 }
+    : breadth === "detailed"
+      ? { total: 12, perDocument: 4, perRepository: 6 }
+      : { total: MAX_SELECTED_CHUNKS, perDocument: MAX_CHUNKS_PER_DOCUMENT, perRepository: MAX_CHUNKS_PER_REPOSITORY };
+  // External product docs are the only source for that question and the answer
+  // is spread over several pages, so their repository cap stays wide.
+  if (external) budget.perRepository = Math.max(budget.perRepository, 8);
+  return budget;
+}
+
+function genericRemoteBudget(question: string): { total: number; perDocument: number } {
+  const breadth = questionBreadth(question);
+  if (breadth === "enumerated") return { total: 24, perDocument: 8 };
+  if (breadth === "detailed") return { total: 12, perDocument: 4 };
+  return { total: MAX_GENERIC_REMOTE_CHUNKS, perDocument: MAX_GENERIC_PER_DOCUMENT };
+}
+
 const DETAIL_INTENT = /哪几|哪些|分别|各自|哪一步|具体|步骤|流程|优先级|机制|原理|细节|怎么|如何|技术栈|用什么|roadmap|结局|第二因子|清单|名单|入口|架构|配置/i;
 const STRONG_DETAIL_INTENT = /哪几|哪些|分别|各自|哪一步|步骤|清单|名单|优先级|结局|roadmap|阶段|第二因子|七步|几步/i;
 const AMBIGUOUS_ONLY = /^(它|他们|她们|这个|那个|其|另一个)|另一个比|这俩|那两个/i;
@@ -63,6 +117,8 @@ function topicHints(question: string): string {
   const hints = TOPIC_HINTS
     .filter(([pattern]) => pattern.test(question))
     .map(([, hint]) => hint);
+  const ranges = enumeratedRangeTerms(question);
+  if (ranges.length > 0) hints.push(ranges.join(" "));
   return hints.length > 0 ? hints.join(" ") : "knowledge docs architecture";
 }
 
@@ -235,7 +291,8 @@ export function selectProactiveChunks(
       .map((repo) => repo.toLowerCase()),
   );
   const evidenceTerms = topicTerms(question);
-  const queryTokens = unique(tokenize(question))
+  const rangeTerms = enumeratedRangeTerms(question);
+  const queryTokens = unique([...tokenize(question), ...rangeTerms])
     .filter((token) => token.length > 1 && !SCORE_STOP_WORDS.has(token));
   if (queryTokens.length === 0) return [];
 
@@ -273,21 +330,13 @@ export function selectProactiveChunks(
   const selected: ReferenceChunk[] = [];
   const perDocument = new Map<string, number>();
   const perRepository = new Map<string, number>();
-  const roadmapQuestion = /roadmap|里程碑|阶段|m[0-7]/i.test(question);
-  const maxPerDocument = roadmapQuestion ? 8 : MAX_CHUNKS_PER_DOCUMENT;
-  // External product docs are the only source for that question, and the
-  // explanation of a request's weight is spread over several pages
-  // (context window, follow-up prompts, task models). The project cap would
-  // let the first page exhaust the docs repository quota, so external
-  // questions use the same wider cap as roadmap questions.
-  const externalDocs = Boolean(external);
-  const maxPerRepository = roadmapQuestion || externalDocs ? 8 : MAX_CHUNKS_PER_REPOSITORY;
+  const budget = selectionBudget(question, Boolean(external));
   for (const { chunk } of scored) {
-    if (selected.length >= MAX_SELECTED_CHUNKS) break;
+    if (selected.length >= budget.total) break;
     const documentCount = perDocument.get(chunk.documentId) || 0;
-    if (documentCount >= maxPerDocument) continue;
+    if (documentCount >= budget.perDocument) continue;
     const repositoryCount = perRepository.get(repositoryKey(chunk)) || 0;
-    if (repositoryCount >= maxPerRepository) continue;
+    if (repositoryCount >= budget.perRepository) continue;
     perDocument.set(chunk.documentId, documentCount + 1);
     perRepository.set(repositoryKey(chunk), repositoryCount + 1);
     selected.push(chunk);
@@ -381,7 +430,8 @@ function topicTerms(question: string): string[] {
   if (/路由|优先级|routing|priority/i.test(question)) {
     terms.push("routing", "priority", "prefix", "default", "preregister");
   }
-  if (/roadmap|里程碑|阶段/i.test(question)) terms.push("roadmap", "milestone", "m0", "m7");
+  if (/roadmap|里程碑|阶段/i.test(question)) terms.push("roadmap", "milestone");
+  terms.push(...enumeratedRangeTerms(question));
   if (/第二因子|认证|账号|auth|factor|2fa/i.test(question)) {
     terms.push("second", "factor", "totp", "webauthn", "recovery", "email");
   }
@@ -484,6 +534,7 @@ export function filterGenericRemoteChunks(
     .filter((term) => !projects.some((project) => project.toLowerCase().includes(term.toLowerCase())))
     .map((term) => term.toLowerCase().replace(/[^a-z0-9]/g, ""))
     .filter((term) => term.length > 3);
+  const genericBudget = genericRemoteBudget(question);
   return chunks.filter((chunk) => {
     const repository = repoFromUrl(chunk.url).toLowerCase();
     if (!repository) return false;
@@ -492,9 +543,9 @@ export function filterGenericRemoteChunks(
     if (knownRepositories.has(repository)) return true;
     return comparisonKeys.some((key) => normalizedRepository.includes(key));
   }).reduce<ReferenceChunk[]>((selected, chunk) => {
-    if (selected.length >= MAX_GENERIC_REMOTE_CHUNKS) return selected;
+    if (selected.length >= genericBudget.total) return selected;
     const documentCount = selected.filter((item) => item.documentId === chunk.documentId).length;
-    if (documentCount >= MAX_GENERIC_PER_DOCUMENT) return selected;
+    if (documentCount >= genericBudget.perDocument) return selected;
     selected.push(chunk);
     return selected;
   }, []);

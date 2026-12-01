@@ -63,6 +63,24 @@ describe("proactive retrieval decisions", () => {
     const selected = selectProactiveChunks(question, local, [unrelated, relevant]);
     expect(selected.map(({ id }) => id)).toEqual(["wizard"]);
   });
+
+  it("widens the evidence budget for a question that enumerates a range", () => {
+    const scribe = [chunk({
+      id: "scribe",
+      documentId: "project-further",
+      locator: "Scribe",
+      content: "定位：惰性迁移。项目入口：[仓库](https://github.com/CoreMatch/Scribe)。",
+    })];
+    const roadmap = Array.from({ length: 8 }, (_, index) => chunk({
+      id: `m${index}`,
+      documentId: "scribe-roadmap",
+      locator: `M${index} 阶段`,
+      url: "https://raw.githubusercontent.com/CoreMatch/Scribe/main/docs/roadmap.md",
+      content: `M${index} 阶段说明。`,
+    }));
+    const selected = selectProactiveChunks("Scribe 的 roadmap 里 M0–M7 各自做到哪一步？", scribe, roadmap);
+    expect(selected.map(({ id }) => id).sort()).toEqual(["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7"]);
+  });
 });
 
 describe("generic remote trimming", () => {
