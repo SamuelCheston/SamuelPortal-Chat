@@ -1,0 +1,26 @@
+[Unit]
+Description=Samuel Portal Chat (Next.js production server)
+Documentation=file:///home/lnb/SamuelPortal-Chat-answer/docs/deployment-acceptance.md
+After=network-online.target
+Wants=network-online.target
+# 没有构建产物时直接失败，不要把空目录当生产跑
+ConditionPathExists=/home/lnb/SamuelPortal-Chat-answer/.next/BUILD_ID
+
+[Service]
+Type=simple
+User=lnb
+Group=lnb
+WorkingDirectory=/home/lnb/SamuelPortal-Chat-answer
+# 每次启动把构建标识写进 journal，便于核对线上版本
+ExecStartPre=/bin/sh -c 'echo "starting BUILD_ID=$(cat .next/BUILD_ID)"'
+Environment=NODE_ENV=production
+# next start 会自己加载 .env.local；这里显式声明来源，便于 systemd 侧审计
+EnvironmentFile=-/home/lnb/SamuelPortal-Chat-answer/.env.local
+ExecStart=/home/lnb/.nvm/versions/node/v24.18.0/bin/node /home/lnb/SamuelPortal-Chat-answer/node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3001
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

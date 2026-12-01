@@ -1,6 +1,6 @@
 # 部署与验收
 
-这份文档是给实际操作者用的：从空机器或空目录开始，按顺序做完就能在浏览器里访问，并在最后自检确认“不是假绿灯”。文中命令默认部署在 `/home/lnb/SamuelPortal-Chat`；换路径时替换该前缀即可。
+这份文档是给实际操作者用的：从空机器或空目录开始，按顺序做完就能在浏览器里访问，并在最后自检确认“不是假绿灯”。文中命令默认部署在 `/home/lnb/SamuelPortal-Chat-answer`（当前线上使用的干净检出）；换目录时同步替换 unit 里的 `WorkingDirectory` 与 `ExecStart`。
 
 ## 0. 先确认需要什么
 
@@ -10,7 +10,7 @@
 | 数据库 | **不需要**。没有数据库、没有迁移脚本 |
 | 持久化 | 只有文件系统：`content/`（资料，随仓库走）、`.cache/`（远程资料与译文缓存，可随时删）、`.env.local`（密钥） |
 | 会话数据 | 存在访客浏览器 `localStorage`，服务端不落库 |
-| 常驻方式 | PM2（进程）+ systemd timer（每日资料同步，可选） |
+| 常驻方式 | systemd 用户级 service（`deploy/systemd/samuel-portal-chat.service`，配合 linger 开机自启）+ systemd timer（每日资料同步，可选） |
 | 端口 | `127.0.0.1:3001`，只监听本机，对外由 Nginx/Caddy 终止 TLS |
 | 出网 | 运行时要访问模型接口与 `github.com` / `api.github.com` / `raw.githubusercontent.com`；资料同步同样需要 |
 | 磁盘 | `node_modules` 约 0.9G，`.next` 约 0.6G，`.cache` 会随远程资料增长（当前约 25M） |
@@ -23,7 +23,7 @@
 ## 1. 准备代码与依赖
 
 ```bash
-cd /home/lnb/SamuelPortal-Chat
+cd /home/lnb/SamuelPortal-Chat-answer
 node -v          # 期望 v20.9 及以上
 git pull
 npm ci
@@ -65,7 +65,7 @@ MOCK_MODEL=true
 | `OPENAI_API_KEY` | 视情况 | 空 | 服务端模型密钥；`MOCK_MODEL=true` 或访客自带配置时可不填 |
 | `OPENAI_BASE_URL` | 否 | `https://api.openai.com/v1` | OpenAI 兼容接口地址 |
 | `OPENAI_MODEL` | 否 | `gpt-4o-mini` | 默认模型名 |
-| `GITHUB_TOKEN` | 强烈建议 | 空 | 只发给 `api.github.com`；全量同步 43 个仓库，未认证只有 60 次/小时，会被限流且可能不完整 |
+| `GITHUB_TOKEN` | 强烈建议 | 空 | 只发给 `api.github.com`；全量同步 43 个仓库，未认证只有 60 次/小时，会被限流且可能不完整；认证后 5000 次/小时 |
 | `MOCK_MODEL` | 否 | `false` | `true` 时不调用模型，返回内置示例 |
 | `CHUNK_TRANSLATION` | 否 | 开启 | `false` 关闭中文片段预翻译与预热 |
 | `TRANSLATION_PREWARM_LIMIT` | 否 | `50` | 每次预热最多新增译文片段数（1–500） |
@@ -79,6 +79,27 @@ node -e "for (const l of require('fs').readFileSync('.env.local','utf8').split('
 ```
 
 预期：`OPENAI_API_KEY=<已设置>`、`GITHUB_TOKEN=<已设置>`、`MOCK_MODEL=false`。
+
+### 获取 GitHub 令牌
+
+优先复用本机已登录的 `gh` 凭据，不要再手工创建：
+
+```bash
+gh auth status          # 确认已登录
+printf '\nGITHUB_TOKEN=%s\n' "$(gh auth token)" >> .env.local
+chmod 600 .env.local
+grep -c '^GITHUB_TOKEN=' .env.local   # 期望 1
+```
+
+验证配额是否生效（不要打印令牌）：
+
+```bash
+T=$(grep '^GITHUB_TOKEN=' .env.local | cut -d= -f2-)
+curl -sS -H "Authorization: Bearer $T" https://api.github.com/rate_limit \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['resources']['core']['limit'])"
+```
+
+预期输出 `5000`。未认证时是 `60`，全量同步 43 个仓库会中途被限流；`gh auth token` 不可用时（未登录），先 `gh auth login`，或在 GitHub 设置里创建只读 `public_repo` 令牌。
 
 ## 3. 生产构建
 
@@ -109,7 +130,7 @@ Route (app)
 `content/references/generated/` 的 readme/docs/build/license/api/stack 分片不入库，新机器必须自己拉一次：
 
 ```bash
-cd /home/lnb/SamuelPortal-Chat
+cd /home/lnb/SamuelPortal-Chat-answer
 set -a; . ./.env.local; set +a
 npm run sync:references
 ```
@@ -152,7 +173,7 @@ npm run prewarm:translations
 
 ## 6. 启动服务
 
-先手动跑一遍确认，再交给 PM2。
+先用前台进程确认构建和配置没问题（可选），确认后停掉，再交给 systemd 常驻。
 
 ```bash
 npm start -- --hostname 127.0.0.1 --port 3001
@@ -172,24 +193,57 @@ npm start -- --hostname 127.0.0.1 --port 3001
 curl -sS http://127.0.0.1:3001/api/health | head -c 300
 ```
 
-### 用 PM2 常驻
+### 用 systemd 用户级 service 常驻
+
+**为什么是用户级而不是系统级**：3001 高于 1024，不需要 root 绑定端口；这台机器没有免密 sudo，系统级 unit 的安装、`enable`、重启每次都要人工输密码，无法自动化。用户级 unit 以 `lnb` 身份运行，和仓库文件、`.env.local`、`.cache` 的属主一致，也不会出现 root 写坏生成物的问题。
 
 ```bash
-npm i -g pm2            # 已安装可跳过
-pm2 start ecosystem.config.cjs
-pm2 save
-pm2 startup             # 按输出提示执行那条 sudo 命令，配置开机自启
-pm2 status
-pm2 logs samuel-portal-chat
+mkdir -p ~/.config/systemd/user
+cp deploy/systemd/samuel-portal-chat.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now samuel-portal-chat.service
+loginctl enable-linger lnb
 ```
 
-预期：`pm2 status` 中 `samuel-portal-chat` 为 `online`，`restart` 为 0，`memory` 稳定在 1G 以下（超过会自动重启）。
+`deploy/systemd/samuel-portal-chat.service` 就是线上实际运行的那份：工作目录 `/home/lnb/SamuelPortal-Chat-answer`、`ConditionPathExists=.next/BUILD_ID`、`EnvironmentFile=.env.local`、`ExecStart` 用绝对路径 Node、`Restart=always`。换目录或换 Node 版本时，先改 unit 再安装。
+
+**开机自启靠两件事**：
+
+- `systemctl --user enable` 生成 `~/.config/systemd/user/default.target.wants/samuel-portal-chat.service` 软链；
+- `loginctl enable-linger lnb` 让该用户的 systemd 实例在无人登录时也启动，`Linger=yes` 是记住的状态。
+
+两者缺一，机器重启后进程都不会自己起来。
+
+### 验证受管状态
+
+```bash
+systemctl --user is-enabled samuel-portal-chat.service   # 期望 enabled
+systemctl --user is-active  samuel-portal-chat.service   # 期望 active
+loginctl show-user lnb | grep Linger                     # 期望 Linger=yes
+cat .next/BUILD_ID                                       # 当前构建标识
+journalctl --user -u samuel-portal-chat.service -n 20 --no-pager | grep BUILD_ID
+```
+
+journal 里应有 `starting BUILD_ID=<与 .next/BUILD_ID 相同>`。
+
+模拟崩溃，确认 `Restart=always` 生效（3 秒内拉起）：
+
+```bash
+OLD=$(systemctl --user show samuel-portal-chat.service -p MainPID --value)
+kill -9 "$OLD"
+sleep 5
+systemctl --user is-active samuel-portal-chat.service    # 期望 active
+systemctl --user show samuel-portal-chat.service -p MainPID -p NRestarts --value
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3001/api/health
+```
+
+预期：PID 变化、`NRestarts` 增加、健康接口恢复 200。
 
 注意：
 
-- PM2 只负责 `npm start`，**部署前必须先 `npm run build`**，否则启动报找不到生产构建。
-- `ecosystem.config.cjs` 把 `cwd` 固定为仓库根目录，因为 `content/` 在运行时按 `process.cwd()` 读取；换目录部署必须保持同样结构。
+- **部署前必须先 `npm run build`**，没有 `.next/BUILD_ID` 时 unit 会直接判定条件不满足而不启动。
 - 进程只监听 `127.0.0.1:3001`，不要在公网直接暴露 3001。
+- 这个 service 只负责应用进程；资料同步仍是第 7 步的 timer。
 
 ## 7. 每日资料同步（可选）
 
@@ -210,7 +264,7 @@ journalctl -u samuel-portal-reference-sync.service -n 100
 
 预期：日志结构与第 4 步一致；timer 显示下次执行时间（默认每天 04:17，带最多 15 分钟随机延迟）。
 
-unit 已固定 `User=lnb`，必须与运行 PM2 的用户一致，否则生成物和 `.cache` 会变成 root 所有，应用写不进译文缓存。换机器时同时修改 `WorkingDirectory`、`ExecStart` 和 `User/Group`。
+unit 已固定 `User=lnb`，必须与运行应用 service 的用户一致，否则生成物和 `.cache` 会变成 root 所有，应用写不进译文缓存。换机器时同时修改 `WorkingDirectory`、`ExecStart` 和 `User/Group`。
 
 ## 8. 反向代理与 TLS
 
@@ -248,7 +302,7 @@ server {
 
 | # | 检查 | 命令 | 通过标准 |
 | --- | --- | --- | --- |
-| 1 | 进程在线 | `pm2 status` | `samuel-portal-chat` 为 `online`，`restart` 为 0 |
+| 1 | 进程在线 | `systemctl --user is-active samuel-portal-chat.service` | 输出 `active`；`is-enabled` 为 `enabled` |
 | 2 | 健康接口 | `curl -sS -w '\n%{http_code}\n' http://127.0.0.1:3001/api/health` | HTTP 200，`"ok":true` |
 | 3 | 模型模式 | 读第 2 步输出 | `modelMode` 为 `live`（或有意设置的 `mock`）；`modelTarget.model` 与 `OPENAI_MODEL` 一致；`modelTarget.baseUrlHost` 是预期域名；`apiKeyConfigured` 为 `true` |
 | 4 | 语料数量 | 同上 | `referenceCount` 全量同步后约 88（≥80）；只有约 25 说明没跑同步 |
@@ -257,7 +311,8 @@ server {
 | 7 | 页面可访问 | `curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3001/` | 200 |
 | 8 | 真实提问 | 见下方 curl | 200 + `text/event-stream`，有 `text-delta` 内容 |
 | 9 | 反向代理 | `curl -sS -o /dev/null -w '%{http_code}\n' https://portal.example.com/api/health` | 200 |
-| 10 | 日志干净 | `pm2 logs --nostream --lines 50` | 没有反复出现的 500 / `skillUnavailable` / `referencesUnavailable` |
+| 10 | 日志干净 | `journalctl --user -u samuel-portal-chat.service -n 50 --no-pager` | 没有反复出现的 500 / `skillUnavailable` / `referencesUnavailable` |
+| 11 | 版本一致 | `cat .next/BUILD_ID` 与 journal 里的 `starting BUILD_ID=` 对比 | 两者完全相同 |
 
 第 2 步的响应结构（字段名以代码为准，值为示例）：
 
@@ -300,10 +355,10 @@ curl -N -sS http://127.0.0.1:3001/api/chat \
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| `next start` 报找不到 `.next` / 生产构建 | 没执行 `npm run build`，或构建目录被清 | 重新 `npm run build` 后 `pm2 reload` |
+| `next start` 报找不到 `.next` / 生产构建 | 没执行 `npm run build`，或构建目录被清 | 重新 `npm run build` 后 `systemctl --user restart samuel-portal-chat.service` |
 | `npm ci` 报 `EBADENGINE` | Node < 20.9 | 升级 Node |
-| 启动报 `EADDRINUSE` | 3001 被占用 | `ss -lntp \| grep 3001` 找到进程；确认没有重复的 PM2 实例 |
-| 浏览器打不开公网域名，502 | 后端没起或代理端口不符 | `pm2 status`、`curl 127.0.0.1:3001/api/health` 对照 |
+| 启动报 `EADDRINUSE` | 3001 被占用 | `ss -lntp \| grep 3001` 找到进程；确认没有重复实例（`systemctl --user status` 与端口占用对照） |
+| 浏览器打不开公网域名，502 | 后端没起或代理端口不符 | `systemctl --user is-active samuel-portal-chat.service`、`curl 127.0.0.1:3001/api/health` 对照 |
 | 聊天返回 503 `modelUnconfigured` | 没有 `OPENAI_API_KEY` 且没开 `MOCK_MODEL` | 填 Key 或临时开 mock，重启进程 |
 | 回答像模板 | `MOCK_MODEL=true`，或访客浏览器里存了错误的自定义配置 | 检查 `.env.local` 与页面模型设置 |
 | 回答一次性刷出、不是逐字 | 代理开了缓冲 | Nginx `proxy_buffering off` |
@@ -317,7 +372,7 @@ curl -N -sS http://127.0.0.1:3001/api/chat \
 | 同步大量 `failed` / 401 / 403 | 令牌失效、私有仓无权限、网络不通 | 换令牌、确认仓库权限、核对出网 |
 | `referenceSync.status` 一直 `not-run` | 从没成功写出分片 | 跑同步并查看 stderr 的 `FAIL` 行 |
 | 中文问答没变快 | 预热未完成或 `.cache` 不可写 | 重复 `npm run prewarm:translations`；确认运行用户可写 `.cache/` |
-| 远程资料一直为空 | 出网/DNS/令牌问题，或资料里的链接是相对路径 | 检查网络与白名单，必要时 `rm -rf .cache` 后 `pm2 reload` |
+| 远程资料一直为空 | 出网/DNS/令牌问题，或资料里的链接是相对路径 | 检查网络与白名单，必要时 `rm -rf .cache` 后 `systemctl --user restart samuel-portal-chat.service` |
 | 访客自定义模型地址被拒绝 | 非 `https`、内网/保留地址、带账号密码或 query | 这是 SSRF 防护，换公网 HTTPS 地址 |
 
 ## 11. 更新、回滚与日常运维
@@ -325,23 +380,23 @@ curl -N -sS http://127.0.0.1:3001/api/chat \
 更新：
 
 ```bash
-cd /home/lnb/SamuelPortal-Chat
+cd /home/lnb/SamuelPortal-Chat-answer
 git pull
 npm ci
 npm run build
-pm2 reload samuel-portal-chat
+systemctl --user restart samuel-portal-chat.service
 curl -sS http://127.0.0.1:3001/api/health | head -c 200
 ```
 
-回滚：检出上一个可用 commit，重复 `npm ci` → `npm run build` → `pm2 reload`。
+回滚：检出上一个可用 commit，重复 `npm ci` → `npm run build` → `systemctl --user restart samuel-portal-chat.service`。
 
 日常：
 
 ```bash
-pm2 logs samuel-portal-chat            # 应用日志
+journalctl --user -u samuel-portal-chat.service -f           # 应用日志
 journalctl -u samuel-portal-reference-sync.service -n 100   # 同步日志
 tail -n 50 .cache/translation-prewarm.log                   # 预热日志
-rm -rf .cache && pm2 reload samuel-portal-chat              # 强制刷新远程资料与译文缓存
+rm -rf .cache && systemctl --user restart samuel-portal-chat.service   # 强制刷新远程资料与译文缓存
 ```
 
 安全边界：
@@ -350,3 +405,24 @@ rm -rf .cache && pm2 reload samuel-portal-chat              # 强制刷新远程
 - 只监听 `127.0.0.1`，公网入口只走反向代理。
 - 限流是进程内 Map：重启清零、多实例不共享；代理头未清洗时可能被绕过。
 - 访客自带模型配置只存在其浏览器 `localStorage`，服务端不持久化。
+
+## 12. 已知问题
+
+### 两个同步分片会稳定 FAIL
+
+```
+FAIL HRPAuth-Legacy/readme: readme body empty after cleaning (no shard written)
+FAIL SamuelPortal-Classic/readme: readme body empty after cleaning (no shard written)
+```
+
+这是**内容问题，不是权限或令牌问题**：两个仓库的 README 只有图片和徽章，清洗后没有可检索正文，脚本按约定不写空分片。由此导致：
+
+- `referenceSync.lastFullSuccessAt` 会一直是 `null`；
+- `referenceSync.status` 仍是 `ran`，`lastSuccessAt` 正常，其余 185 个分片成功；
+- 不要去查 `GITHUB_TOKEN`、API 配额或仓库权限。
+
+要消除只能改同步脚本的空正文判定，或在对应仓库补上可清洗的正文，不属于部署故障。
+
+### 预热未完成时 `translationPending` 非 0
+
+初次同步后 `translationPending` 可能为 1（当前是 `HASkinLib/docs`），后台预热跑完会归零，不是故障。
