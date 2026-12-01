@@ -218,8 +218,13 @@ function externalEntity(question: string, localChunks: ReferenceChunk[]): string
   const known = terms.length === 1
     ? localChunks.some((chunk) => chunk.tokens.includes(terms[0].toLowerCase()))
     : localChunks.some((chunk) => {
-      const text = `${chunk.title} ${chunk.locator} ${chunk.content}`.toLowerCase();
-      return text.includes(entity) || text.includes(compact);
+      // A multi-word product name only counts as locally known when the chunk's
+      // own metadata names it. A passing mention in our research notes must not
+      // suppress external retrieval: those notes are not first-hand evidence for
+      // the product, and keeping them as "known" made Q26 answer from our own
+      // summary instead of Open WebUI's docs.
+      const metadata = `${chunk.title} ${chunk.locator} ${chunk.url || ""}`.toLowerCase();
+      return metadata.includes(entity) || metadata.includes(compact);
     });
   if (known) return "";
   return terms.join("-").toLowerCase();

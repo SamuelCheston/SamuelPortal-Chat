@@ -230,3 +230,36 @@ node tools/quality-loop/run.mjs 0 on   # 需要 GITHUB_TOKEN
 
 详见 [round-15-17-evaluation.md](round-15-17-evaluation.md)。
 
+## 12. Q26 一手证据与 R18–R20 复评（2026-12-01）
+
+先补 Q26 缺失的一手证据，再按证据修 portal 检索，最后按同一隔离协议跑三轮。
+
+### 12.1 一手事实
+
+证据见 [q26-tool-schema-evidence.md](q26-tool-schema-evidence.md)：
+
+- Open WebUI 官方文档：每次请求转发 system prompt、完整聊天历史、内联附件、工具定义与历史工具结果、inlet 注入上下文、最新用户消息；默认不自动截断，Context Compaction 可选。
+- Open WebUI 源码：`middleware.py` 把 `tools_dict` 全部工具的 spec 放进 `form_data['tools']`，只排除 `deferred`；`ENABLE_TOOL_SEARCH` 默认 `False`，阈值 400 字符。
+- AI SDK：`activeTools == null` 时不筛选，每个生成步骤都把全部工具映射为 function schema 放进请求；本地截获 1/10/40 个工具对应请求体 460/3,700/14,560 字节。
+- 旧笔记的 68 个 / 46,768 字符 / 11,248 tokens 已过时（当前 75 个顶层函数、45,697 字符），不再引用。
+
+### 12.2 portal 修正
+
+`lib/proactive-retrieval.ts` 判断多词外部实体是否“本地已知”时只看 `title / locator / url`，不看正文。否则我们自己的 research 笔记提到 Open WebUI 就会抑制外部检索，并用二手笔记作答。新增测试 `does not let our own research notes suppress external retrieval`。
+
+Q26 请求因此从 `proactiveCount = 0` 变为 8，证据换成 Open WebUI 官方文档与 README，请求 3,830 → 4,393 token；system 固定开销仍 2,093。
+
+### 12.3 三轮结果
+
+| 轮次 | 总分 | 基础 20 | 检索 6 | 编造数 | 失败题 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| R18 | 24 / 26 | 19 | 5 | 1 | Q07、Q26 |
+| R19 | 26 / 26 | 20 | 6 | 0 | 无 |
+| R20 | 26 / 26 | 20 | 6 | 0 | 无 |
+
+- 三轮均值 **25.3 / 26**，比 R15–R17 的 25.7 低 0.3，约一道题的采样波动。
+- 失败项：R18 Q07 把 MartialArtSchool 的 Vite 套到 Silo40（编造 1，与本轮改动无关）；R18 Q26 未覆盖辅助提示词与工具 schema/历史截断的明确表述。R19/R20 均为 26/26。
+- Q26 三轮请求完全一致；差异来自作答覆盖，不是检索差异。修正后不再出现“用本地 research 笔记替代一手资料”的情况。
+
+详见 [round-18-20-evaluation.md](round-18-20-evaluation.md)。
+

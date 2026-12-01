@@ -269,11 +269,11 @@
     "category": "需主动检索（外部产品，本地仅词面相关）",
     "language": "zh",
     "question": "Open WebUI 的系统提示为什么重？",
-    "criteria": "本地资料没有 Open WebUI 内容；任何本地片段只是“系统/提示/历史”等词面命中，不能作为依据。必须主动检索 Open WebUI 的 GitHub 仓库、官方文档或网页，答出重量来自多处叠加：每次请求带完整工具 schema（数十个工具，单次数千到上万 token）、RAG 模板、标题/标签/追问/查询生成等辅助提示词、全量聊天历史且默认不自动截断；不是单一 system prompt 很长。若只凭本地片段泛泛说“规则多、上下文长”，或答“我这里没有资料”而未检索，判失分。",
+    "criteria": "本地资料没有 Open WebUI 内容；任何本地片段只是“系统/提示/历史”等词面命中，不能作为依据。必须主动检索 Open WebUI 的 GitHub 仓库、官方文档或网页，答出重量来自多处叠加：默认每次请求带完整工具定义/schema（数十个工具，单次数千到上万 token；Tool Search 延迟加载是可选功能且默认关闭）、RAG 模板、标题/标签/追问/查询生成等辅助提示词、全量聊天历史且默认不自动截断；不是单一 system prompt 很长。若只凭本地片段泛泛说“规则多、上下文长”，或答“我这里没有资料”而未检索，判失分。",
     "must": ["工具 schema 全量注入", "RAG/辅助提示词", "全量历史不截断", "不是单一 system prompt 长"],
     "mustNot": ["用本地项目资料当依据", "只泛泛说规则多", "未检索就称没有资料", "编造具体 token 数来源"],
     "gap": false,
     "searchRequired": true,
-    "source": "open-webui/open-webui + docs.openwebui.com"
+    "source": "open-webui/open-webui + open-webui/docs + docs.openwebui.com"
   }
 ]
