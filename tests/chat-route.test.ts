@@ -163,12 +163,12 @@ describe("chat API custom model relay", () => {
       [local],
       [remote],
       expect.any(AbortSignal),
-      { enabled: true, modelConfig: undefined },
+      { enabled: true },
     );
     expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({ chunks: [local, selected] }));
   });
 
-  it("runs the research agent with the visitor supplied model", async () => {
+  it("keeps visitor model settings scoped to the final answer", async () => {
     const remote: ReferenceChunk = {
       id: "remote-1",
       documentId: "web-source",
@@ -191,17 +191,11 @@ describe("chat API custom model relay", () => {
       [],
       [remote],
       expect.any(AbortSignal),
-      {
-        enabled: true,
-        modelConfig: {
-          baseUrl: "",
-          apiKey: "",
-          model: "visitor-model",
-          temperature: null,
-          maxOutputTokens: null,
-        },
-      },
+      { enabled: true },
     );
+    expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({
+      modelConfig: expect.objectContaining({ model: "visitor-model" }),
+    }));
   });
 
   it("stays fully offline in mock mode without a visitor model", async () => {
@@ -217,7 +211,7 @@ describe("chat API custom model relay", () => {
       [],
       [],
       expect.any(AbortSignal),
-      { enabled: false, modelConfig: undefined },
+      { enabled: false },
     );
   });
 });

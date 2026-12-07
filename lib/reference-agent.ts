@@ -3,14 +3,16 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { ToolLoopAgent, isStepCount, tool } from "ai";
 import { z } from "zod";
-import { getModel } from "@/lib/model";
+import { getResearchModel } from "@/lib/model";
 import { recordReferenceAgentUsage, type ReferenceAgentRelevance } from "@/lib/reference-agent-status";
 import { referenceAgentCache, type ReferenceCache } from "@/lib/reference-cache";
+import { runInteractiveResearch } from "@/lib/research-model-queue";
+import { getResearchModelTarget, type ServerModelTarget } from "@/lib/server-model-targets.mjs";
 import { CONTEXT_BUDGET, estimateTokens, truncateToTokenBudget } from "@/lib/context-budget";
 import { referenceContentQuality } from "@/lib/references";
 import { comparisonSubjects, identitySubject, isOverviewChunk, needsRemoteReferences, retrieveRemoteReferences } from "@/lib/remote-references";
 import { tokenize } from "@/lib/text";
-import type { ModelApiConfig, ReferenceChunk } from "@/lib/types";
+import type { ReferenceChunk } from "@/lib/types";
 
 const AGENT_VERSION = "v3";
 const MAX_AGENT_STEPS = 5;
@@ -315,16 +317,10 @@ function selectionFromResult(result: { staticToolCalls: Array<{ toolName: string
   return result.staticToolCalls.find((call) => call.toolName === "selectReferences")?.input;
 }
 
-function modelCacheIdentity(config?: ModelApiConfig): string {
-  const baseUrl = config?.baseUrl || process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
-  const model = config?.model || process.env.OPENAI_MODEL?.trim() || "default";
-  return `${baseUrl}#${model}`;
-}
-
-function cacheKey(query: string, candidates: ReferenceChunk[], modelConfig?: ModelApiConfig): string {
+function cacheKey(query: string, candidates: ReferenceChunk[], target: ServerModelTarget): string {
   const digest = createHash("sha256").update(JSON.stringify({
     version: AGENT_VERSION,
-    model: modelCacheIdentity(modelConfig),
+    model: `${target.baseUrl}#${target.model}`,
     query: query.trim(),
     candidates: candidates.map(({ id }) => id),
   })).digest("hex");
@@ -394,9 +390,9 @@ async function runAgent(
   candidates: ReferenceChunk[],
   relevance: LocalRelevance,
   signal: AbortSignal,
-  modelConfig?: ModelApiConfig,
+  target: ServerModelTarget,
 ): Promise<ReferenceChunk[]> {
-  const model = getModel(modelConfig);
+  const model = getResearchModel(target);
   const tools = createResearchTools(candidates);
   const agent = new ToolLoopAgent({
     model,
@@ -419,10 +415,10 @@ async function runAgent(
     },
   });
   const timeout = AbortSignal.timeout(AGENT_TIMEOUT_MS);
-  const result = await agent.generate({
+  const result = await runInteractiveResearch(() => agent.generate({
     prompt: buildResearchPrompt(query, localChunks, candidates.length, relevance),
     abortSignal: AbortSignal.any([signal, timeout]),
-  });
+  }));
   const selected = selectReferenceChunks(candidates, selectionFromResult(result));
   return withComparisonCoverage(query, selected.length > 0 ? selected : fallbackChunks(query, candidates), candidates);
 }
@@ -432,7 +428,7 @@ export async function researchRemoteReferences(
   localChunks: ReferenceChunk[],
   remoteChunks: ReferenceChunk[],
   signal: AbortSignal,
-  options: { cache?: ReferenceCache | null; enabled?: boolean; modelConfig?: ModelApiConfig } = {},
+  options: { cache?: ReferenceCache | null; enabled?: boolean } = {},
 ): Promise<ReferenceChunk[]> {
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
   const relevance = assessLocalRelevance(query, localChunks);
@@ -459,12 +455,14 @@ export async function researchRemoteReferences(
   }
 
   const fallback = withComparisonCoverage(query, fallbackChunks(query, candidates), candidates);
-  if (candidates.length === 0 || (candidates.length === 1 && relevance.level === "strong")) {
+  const target = getResearchModelTarget();
+  if (!target.configured || process.env.MOCK_MODEL === "true" ||
+      candidates.length === 0 || (candidates.length === 1 && relevance.level === "strong")) {
     return finalizeSelection(relevance, candidates, fallback, { modelInvoked: false, forcedRetrieval });
   }
 
   const cache = options.cache === undefined ? referenceAgentCache : options.cache;
-  const key = cacheKey(query, candidates, options.modelConfig);
+  const key = cacheKey(query, candidates, target);
   const cached = await cache?.get<unknown>(key);
   if (Array.isArray(cached) && cached.every((id): id is string => typeof id === "string")) {
     const selected = selectedFromIds(candidates, cached);
@@ -493,7 +491,7 @@ export async function researchRemoteReferences(
   const pending = (async () => {
     try {
       modelInvoked = true;
-      const selected = await runAgent(query, localChunks, candidates, relevance, signal, options.modelConfig);
+      const selected = await runAgent(query, localChunks, candidates, relevance, signal, target);
       await cache?.set(key, selected.map(({ id }) => id), CACHE_TTL_MS);
       return selected.map(({ id }) => id);
     } catch (error) {

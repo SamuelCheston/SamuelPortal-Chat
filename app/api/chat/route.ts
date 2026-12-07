@@ -175,22 +175,6 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return jsonError(t("referencesUnavailable"), 500);
   }
-  const previousQuestion = messages.slice(0, -1).reverse().find((message) => message.role === "user")
-    ?.parts.find((part) => part.type === "text")?.text || "";
-  const query = contextualizeQuery(question, previousQuestion);
-  // Retrieval always resolves against English canonicals; the visitor question
-  // itself is preserved for intent detection and for the final answer.
-  const routing = await resolveRetrievalQuery(query, { modelConfig });
-  // Keep the original question's project-specific evidence and add the mapped
-  // English canonical as an increment instead of replacing it.
-  let localChunks = retrieveReferencesWithMapping(query, corpus).chunks;
-  if (localChunks.length === 0 && routing.query !== query) {
-    localChunks = retrieveReferencesWithMapping(routing.query, corpus).chunks;
-  }
-  // Remote search gets both the original terms and the English canonical, so
-  // product/project names are not replaced by generic mapping words.
-  const remoteQuery = routing.source === "fallback" ? query : `${query} ${routing.query}`;
-
   const modelEnabled = process.env.MOCK_MODEL !== "true" || hasCustomModelConfig(modelConfig);
   if (modelEnabled) {
     try {
@@ -200,11 +184,25 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
 
+  if (activeRequests >= MAX_CONCURRENT_REQUESTS) {
+    return jsonError(t("busy"), 503);
+  }
   const timeoutController = new AbortController();
   const timeout = setTimeout(() => timeoutController.abort(), 120_000);
   const signal = AbortSignal.any([request.signal, timeoutController.signal]);
   activeRequests += 1;
   try {
+    const previousQuestion = messages.slice(0, -1).reverse().find((message) => message.role === "user")
+      ?.parts.find((part) => part.type === "text")?.text || "";
+    const query = contextualizeQuery(question, previousQuestion);
+    // Keep original project names and augment the query for English canonicals.
+    const routing = await resolveRetrievalQuery(query, { signal });
+    let localChunks = retrieveReferencesWithMapping(query, corpus).chunks;
+    if (localChunks.length === 0 && routing.query !== query) {
+      localChunks = retrieveReferencesWithMapping(routing.query, corpus).chunks;
+    }
+    const remoteQuery = routing.source === "fallback" ? query : `${query} ${routing.query}`;
+
     const proactiveChunks = modelEnabled
       ? await retrieveProactiveReferences(query, localChunks, signal)
       : [];
@@ -213,7 +211,6 @@ export async function POST(request: Request): Promise<Response> {
       : [];
     const researchedChunks = await researchRemoteReferences(query, localChunks, remoteChunks, signal, {
       enabled: modelEnabled,
-      modelConfig,
     });
     const mergedChunks: ReferenceChunk[] = [];
     const seen = new Set<string>();

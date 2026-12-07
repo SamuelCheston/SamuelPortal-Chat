@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readlink, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readlink, rename, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -107,15 +107,20 @@ describe("self-update orchestrator (sandbox)", () => {
       return { status: result.status, stdout: result.stdout, stderr: result.stderr };
     };
 
-    // 1. 首次上线：只构建，不切换
+    // 1. 旧部署仍在真实目录中：首次构建不修改旧产物
+    await mkdir(path.join(deployDir, ".next"), { recursive: true });
+    await writeFile(path.join(deployDir, ".next", "BUILD_ID"), "legacy\n");
     const boot = runUpdater("--bootstrap");
     expect(boot.status, boot.stderr).toBe(0);
     const releaseDir = boot.stdout.match(/RELEASE_DIR=(.+)/)?.[1]?.trim();
     expect(releaseDir).toBeTruthy();
     expect(await readFile(path.join(releaseDir!, ".next", "BUILD_ID"), "utf8")).toBe("good-1\n");
+    expect(await readFile(path.join(deployDir, ".next", "BUILD_ID"), "utf8")).toBe("legacy\n");
 
     // 模拟迁移完成：部署目录变成指向 release 的软链
+    await rename(deployDir, path.join(sandbox, "legacy"));
     await symlink(path.relative(path.dirname(deployDir), releaseDir!), deployDir);
+    expect(runUpdater("--bootstrap").status).toBe(60);
 
     // 2. 远端出现新提交，更新成功
     await writeFile(path.join(work, "release-build-id"), "good-2\n");

@@ -2,21 +2,31 @@ import "server-only";
 
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createGuardedModelFetch } from "@/lib/model-target";
+import { getChatModelTarget, getResearchModelTarget } from "@/lib/server-model-targets.mjs";
 import type { ModelApiConfig } from "@/lib/types";
 
-export function getModel(config?: ModelApiConfig) {
-  const apiKey = config?.apiKey || (config?.baseUrl ? "" : process.env.OPENAI_API_KEY?.trim() || "");
-  if (!apiKey && !config?.baseUrl) throw new Error("OPENAI_API_KEY is not configured");
-
-  const baseURL = config?.baseUrl || process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+function createModel(baseURL: string, apiKey: string, model: string, useGuardedFetch = false) {
   const provider = createOpenAICompatible({
     name: "openai-compatible",
     apiKey,
     baseURL,
-    fetch: config?.baseUrl ? createGuardedModelFetch() : undefined,
+    fetch: useGuardedFetch ? createGuardedModelFetch() : undefined,
     includeUsage: true,
   });
-  return provider(config?.model || process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini");
+  return provider(model);
+}
+
+export function getModel(config?: ModelApiConfig) {
+  const target = getChatModelTarget();
+  const apiKey = config?.apiKey || (config?.baseUrl ? "" : target.apiKey);
+  if (!apiKey && !config?.baseUrl) throw new Error("OPENAI_API_KEY is not configured");
+
+  return createModel(config?.baseUrl || target.baseUrl, apiKey, config?.model || target.model, Boolean(config?.baseUrl));
+}
+
+export function getResearchModel(target = getResearchModelTarget()) {
+  if (!target.configured) throw new Error("Research model is not configured");
+  return createModel(target.baseUrl, target.apiKey, target.model);
 }
 
 export function isMockModelEnabled(): boolean {

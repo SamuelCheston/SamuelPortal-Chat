@@ -78,8 +78,10 @@ cp -a /home/lnb/SamuelPortal-Chat-answer/content/references/generated/. /home/ln
 
 ### 3.3 构建第一个 release（不切换）
 
+从包含最新自更新脚本的开发检出执行。旧部署目录可以继续运行。
+
 ```bash
-cd /home/lnb/SamuelPortal-Chat-answer
+cd /home/lnb/SamuelPortal-Chat
 node scripts/self-update.mjs --bootstrap
 ```
 
@@ -191,7 +193,7 @@ git worktree remove --force /home/lnb/portal/legacy-answer
 cd /home/lnb/SamuelPortal-Chat-answer && node scripts/self-update.mjs --check
 
 # 立刻手动更一次（定时器每 15 分钟也会做同样的事）
-node scripts/self-update.mjs --once
+systemctl --user start samuel-portal-update.service
 
 # 回滚到上一版并重启
 node scripts/self-update.mjs --rollback
@@ -200,12 +202,7 @@ node scripts/self-update.mjs --rollback
 journalctl --user -u samuel-portal-update.service -n 100 --no-pager
 ```
 
-手动跑 `--once` 时如果还要跑资料同步，先把密钥加载进当前 shell（systemd 触发时由 unit 的 `EnvironmentFile` 注入，不需要这一步）：
-
-```bash
-set -a; . /home/lnb/portal/shared/env.local; set +a
-node scripts/self-update.mjs --once
-```
+手动启动更新 unit 和定时触发共用同一套配置，由 systemd 的 `EnvironmentFile` 加载生产环境变量。
 
 ## 6. 回滚
 

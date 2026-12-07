@@ -29,6 +29,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import {
   access,
+  lstat,
   mkdir,
   readdir,
   readFile,
@@ -69,7 +70,7 @@ const cfg = {
   syncEnabled: process.env.PORTAL_SYNC !== "0",
   syncCmd: process.env.PORTAL_SYNC_CMD || "node scripts/sync-references.mjs",
   // 以下三个命令留给沙箱验证替换，生产环境保持默认值。
-  buildCmd: process.env.PORTAL_BUILD_CMD || "npm ci --no-audit --no-fund && npm run build",
+  buildCmd: process.env.PORTAL_BUILD_CMD || "npm ci --include=dev --no-audit --no-fund && npm run build",
   restartCmd: process.env.PORTAL_RESTART_CMD || `systemctl --user restart ${process.env.PORTAL_SERVICE || "samuel-portal-chat.service"}`,
   healthCmd: process.env.PORTAL_HEALTH_CMD || "",
   lockFile: path.resolve(process.env.PORTAL_LOCK_FILE || path.join(process.env.PORTAL_ROOT || "/home/lnb/portal", "update.lock")),
@@ -353,8 +354,12 @@ async function doCheck() {
 }
 
 async function doBootstrap() {
-  if (await exists(cfg.deployDir)) {
-    throw new Error(`${cfg.deployDir} 已存在（文件、目录或软链）。bootstrap 只用于首次上线，迁移完成后再跑 --once`);
+  const deployEntry = await lstat(cfg.deployDir).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (deployEntry && !deployEntry.isDirectory()) {
+    throw new Error(`${cfg.deployDir} 已存在且不是真实目录。已迁移到 release 软链的实例请用 --once`);
   }
   const sha = await fetchTarget();
   const releaseDir = await createRelease(sha);

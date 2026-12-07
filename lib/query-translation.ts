@@ -4,9 +4,9 @@ import {
   recordQueryRouting,
   type QueryRoutingSource,
 } from "@/lib/query-routing-status";
+import { runInteractiveResearch } from "@/lib/research-model-queue";
 import { retrieveReferences, type RetrievalResult } from "@/lib/retrieval";
 import type { ReferenceChunk } from "@/lib/types";
-import type { ModelApiConfig } from "@/lib/types";
 
 type QueryMappingRule = {
   id: string;
@@ -186,20 +186,22 @@ export function mapQueryToEnglish(query: string): QueryMapping {
 
 async function translateQueryWithModel(
   query: string,
-  options: { modelConfig?: ModelApiConfig; signal?: AbortSignal } = {},
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
-  const [{ generateText }, { getModel }] = await Promise.all([
+  const [{ generateText }, { getResearchModel }] = await Promise.all([
     import("ai"),
     import("@/lib/model"),
   ]);
-  const result = await generateText({
-    model: getModel(options.modelConfig),
+  const timeout = AbortSignal.timeout(5_000);
+  const result = await runInteractiveResearch(() => generateText({
+    model: getResearchModel(),
     system: "Translate the user's question into a short English search query. Keep project names, repository names, product names and version numbers unchanged. Output only the English query, no explanation.",
     prompt: query,
     temperature: 0,
     maxOutputTokens: 120,
-    abortSignal: options.signal,
-  });
+    maxRetries: 0,
+    abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  }));
   const text = result.text.trim().replace(/\s+/g, " ");
   if (!text || hasCjk(text)) return undefined;
   return text;
@@ -217,7 +219,6 @@ export type RetrievalQueryResolution = {
 export async function resolveRetrievalQuery(
   question: string,
   options: {
-    modelConfig?: ModelApiConfig;
     signal?: AbortSignal;
     translate?: (query: string) => Promise<string | undefined>;
   } = {},
@@ -232,11 +233,11 @@ export async function resolveRetrievalQuery(
     return { query: question, source: "fallback", matched: [] };
   }
 
-  if (isQueryModelTranslationEnabled()) {
+  if (isQueryModelTranslationEnabled() && process.env.MOCK_MODEL !== "true" && !options.signal?.aborted) {
     try {
       const translated = await (options.translate
         ? options.translate(question)
-        : translateQueryWithModel(question, options));
+        : translateQueryWithModel(question, options.signal));
       if (translated) {
         recordQueryRouting({ source: "model" });
         return { query: translated, source: "model", matched: [] };

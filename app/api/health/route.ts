@@ -8,6 +8,7 @@ import { getReferenceAgentHealth } from "@/lib/reference-agent-status";
 import { getReferenceLanguageStatus, loadReferenceCorpus } from "@/lib/references";
 import { getReferenceSyncHealth } from "@/lib/reference-sync-status";
 import { getRemoteReferenceHealth } from "@/lib/remote-reference-status";
+import { getChatModelTarget, getResearchModelTarget, type ServerModelTarget } from "@/lib/server-model-targets.mjs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -28,25 +29,25 @@ const BUILD_ID = getBuildId();
 // Server-side model target, without the key itself. Deployment acceptance needs
 // to confirm which endpoint and model the process actually picked up; the key
 // is only reported as a boolean.
-function getModelTargetHealth() {
-  const baseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
-  let baseUrlHost = baseUrl;
+function getModelTargetHealth(target: ServerModelTarget) {
+  let baseUrlHost = "(invalid URL)";
   try {
-    baseUrlHost = new URL(baseUrl).host;
+    baseUrlHost = new URL(target.baseUrl).host;
   } catch {
-    // Keep the raw value so a malformed OPENAI_BASE_URL is visible instead of hidden.
+    // Keep malformed target values out of the public response.
   }
   return {
-    mode: process.env.MOCK_MODEL === "true" ? "mock" : process.env.OPENAI_API_KEY?.trim() ? "live" : "unconfigured",
-    model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+    mode: process.env.MOCK_MODEL === "true" ? "mock" : target.configured ? "live" : "unconfigured",
+    model: target.model,
     baseUrlHost,
-    apiKeyConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
+    apiKeyConfigured: Boolean(target.apiKey),
   };
 }
 
 export async function GET(): Promise<Response> {
   const referenceSync = await getReferenceSyncHealth();
-  const modelTarget = getModelTargetHealth();
+  const modelTarget = getModelTargetHealth(getChatModelTarget());
+  const researchModelTarget = getModelTargetHealth(getResearchModelTarget());
   try {
     const corpus = await loadReferenceCorpus();
     return Response.json(
@@ -56,6 +57,7 @@ export async function GET(): Promise<Response> {
         referenceCount: new Set(corpus.map((chunk) => chunk.documentId)).size,
         modelMode: modelTarget.mode,
         modelTarget,
+        researchModelTarget,
         remoteReferences: getRemoteReferenceHealth(),
         referenceSync,
         referenceAgent: getReferenceAgentHealth(),
@@ -77,6 +79,7 @@ export async function GET(): Promise<Response> {
         referenceCount: 0,
         modelMode: modelTarget.mode,
         modelTarget,
+        researchModelTarget,
         remoteReferences: getRemoteReferenceHealth(),
         referenceSync,
         referenceAgent: getReferenceAgentHealth(),

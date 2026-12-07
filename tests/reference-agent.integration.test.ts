@@ -3,12 +3,12 @@ import { MockLanguageModelV3 } from "ai/test";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 
-const { getModelMock } = vi.hoisted(() => ({
-  getModelMock: vi.fn(),
+const { getResearchModelMock } = vi.hoisted(() => ({
+  getResearchModelMock: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/model", () => ({ getModel: getModelMock }));
+vi.mock("@/lib/model", () => ({ getResearchModel: getResearchModelMock }));
 
 import { researchRemoteReferences } from "@/lib/reference-agent";
 
@@ -26,6 +26,7 @@ function chunk(id: string, content: string): ReferenceChunk {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("OPENAI_MODEL", "mock-agent-model");
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
 });
 
 afterEach(() => {
@@ -50,7 +51,7 @@ describe("reference agent SDK integration", () => {
         warnings: [],
       },
     });
-    getModelMock.mockReturnValue(model);
+    getResearchModelMock.mockReturnValue(model);
     const candidates = [chunk("remote-1", "Background evidence."), chunk("remote-2", "Direct answer evidence.")];
 
     const result = await researchRemoteReferences("What is the answer?", [], candidates, new AbortController().signal, { cache: null });

@@ -75,19 +75,24 @@ GITHUB_TOKEN=你的GitHub令牌
 MOCK_MODEL=false
 ```
 
+研究模型负责查询改写、远端 Reference 选证、后台翻译和译文预热。`RESEARCH_OPENAI_*` 留空时继承服务端对话模型配置，可以先让两者共用原来的模型，再独立更换任一角色。
+
 **B. 仅联调界面（不产生真实回答）**
 
 ```dotenv
 MOCK_MODEL=true
 ```
 
-**C. 访客自带模型**：服务端不填 `OPENAI_API_KEY`。访客必须在页面里填写自己的地址和 Key，每次请求随请求体发送；检索 Agent 与最终回答都会使用访客配置，但片段预翻译固定走服务端 Key，没有 Key 时不会预热。这种模式完全依赖访客自己配置，不建议作为生产默认。
+**C. 访客自带对话模型**：访客在页面填写自己的地址和 Key，每次请求随请求体发送。访客设置用于最终回答，研究模型由服务器单独配置。研究模型不可用时，检索按后端规则选证，中文问题仍可使用已缓存的译文或原文。
 
 | 变量 | 必填 | 默认值 | 作用 |
 | --- | --- | --- | --- |
 | `OPENAI_API_KEY` | 视情况 | 空 | 服务端模型密钥；`MOCK_MODEL=true` 或访客自带配置时可不填 |
 | `OPENAI_BASE_URL` | 否 | `https://api.openai.com/v1` | OpenAI 兼容接口地址 |
 | `OPENAI_MODEL` | 否 | `gpt-4o-mini` | 默认模型名 |
+| `RESEARCH_OPENAI_API_KEY` | 视情况 | 同一端点时继承服务端 Key | 研究模型密钥。更换端点时使用该端点自己的 Key，免鉴权端点可留空 |
+| `RESEARCH_OPENAI_BASE_URL` | 否 | 继承 `OPENAI_BASE_URL` | 研究模型的 OpenAI 兼容接口地址 |
+| `RESEARCH_OPENAI_MODEL` | 否 | 继承 `OPENAI_MODEL` | 研究模型名 |
 | `GITHUB_TOKEN` | 强烈建议 | 空 | 只发给 `api.github.com`；全量同步 43 个仓库，未认证只有 60 次/小时，会被限流且可能不完整；认证后 5000 次/小时 |
 | `MOCK_MODEL` | 否 | `false` | `true` 时不调用模型，返回内置示例 |
 | `CHUNK_TRANSLATION` | 否 | 开启 | `false` 关闭中文片段预翻译与预热 |
@@ -98,7 +103,7 @@ MOCK_MODEL=true
 
 未填时的可观察结果（都能在 `/api/health` 或提问响应里看到）：
 
-- 没有 `OPENAI_API_KEY` 且 `MOCK_MODEL` 不是 `true`：`modelMode` 为 `unconfigured`，提问返回 503 `modelUnconfigured`（见第 11 节）。
+- 没有 `OPENAI_API_KEY` 且 `MOCK_MODEL` 不是 `true`：`modelMode` 为 `unconfigured`。访客也未配置对话模型时，提问返回 503 `modelUnconfigured`（见第 11 节）。
 - 没有 `GITHUB_TOKEN`：`referenceSync.github.tokenConfigured` 为 `false`、`limitPerHour` 为 `60`、`mayBeIncomplete` 为 `true`；同步仍能跑，但会中途被限流，分片可能不全。
 - `MOCK_MODEL=true`：`modelMode` 为 `mock`，回答是内置示例。
 
@@ -208,8 +213,8 @@ npm run prewarm:translations
 - 每次最多新增 50 条，反复执行直到 `translated=0` 即可补齐；缓存上限 2000 条，自动淘汰旧条目。单条约 10 秒，一轮 50 条约 8–10 分钟，属正常，不是卡死。
 - 同步触发的后台预热要跑几分钟；刚同步完查 `/api/health` 时 `translationCache.prewarm` 可能仍是 `null`，等 `.cache/translation-prewarm.log` 出现 `done` 行再查第 9 节第 6 项。
 - 偶发 `failed=1`（`fetch failed` 或超时）是模型侧单条请求失败，脚本仍以 0 退出；重跑一次即可，与部署无关。
-- `MOCK_MODEL=true`、`CHUNK_TRANSLATION=false` 或没有 Key 时脚本会打印 `skipped` 并正常退出。
-- 这不是上线前置条件：没有预热时，首次中文提问先看英文原文，译文在后台生成，下一次请求命中缓存。
+- `MOCK_MODEL=true`、`CHUNK_TRANSLATION=false` 或研究模型未配置时，脚本会打印 `skipped` 并正常退出。
+- 首次中文提问遇到缓存未命中时使用英文原文。在线翻译每个进程一次处理一条，选证或查询改写进行时暂停启动新的翻译。预热脚本是独立进程，逐条发送请求。
 
 ## 6. 启动服务
 
@@ -413,7 +418,7 @@ server {
 | --- | --- | --- | --- |
 | 1 | 进程在线 | `systemctl --user is-active samuel-portal-chat.service` | 输出 `active`；`is-enabled` 为 `enabled` |
 | 2 | 健康接口 | `curl -sS -w '\n%{http_code}\n' http://127.0.0.1:3001/api/health` | HTTP 200，`"ok":true` |
-| 3 | 模型模式 | 读第 2 步输出 | `modelMode` 为 `live`（或有意设置的 `mock`）；`modelTarget.model` 与 `OPENAI_MODEL` 一致；`modelTarget.baseUrlHost` 是预期域名；`apiKeyConfigured` 为 `true` |
+| 3 | 模型模式 | 读第 2 步输出 | `modelMode` 为 `live`（或有意设置的 `mock`）；`modelTarget` 与 `researchModelTarget` 分别显示预期的对话、研究模型和端点 |
 | 4 | 语料数量 | 同上 | `referenceCount` 全量同步后为 89（≥80）；只有 24 说明没跑同步 |
 | 5 | 同步状态 | 同上 | `referenceSync.status` 为 `ran`，`lastSuccessAt` 非 null，`github.tokenConfigured` 为 `true`，`translationPending` 为 0；若为 1 且是 `HASkinLib/docs`，属正常（见第 13 节最后一小节） |
 | 6 | 译文缓存 | 同上 | `translationCache.enabled` 为 `true`；预热跑过后 `translationCache.prewarm` 不为 null |

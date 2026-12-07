@@ -231,4 +231,34 @@ describe("Chinese query -> English mapping", () => {
     expect(result.source).toBe("fallback");
     expect(translate).not.toHaveBeenCalled();
   });
+
+  it("sends optional model rewrites to the server research target", async () => {
+    vi.stubEnv("MOCK_MODEL", "false");
+    vi.stubEnv("QUERY_MODEL_TRANSLATION", "true");
+    vi.stubEnv("RESEARCH_OPENAI_BASE_URL", "https://research.example.com/v1");
+    vi.stubEnv("RESEARCH_OPENAI_MODEL", "query-model");
+    vi.stubEnv("RESEARCH_OPENAI_API_KEY", "research-key");
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({
+      id: "completion",
+      model: "query-model",
+      choices: [{
+        index: 0,
+        message: { role: "assistant", content: "mars base power supply wattage" },
+        finish_reason: "stop",
+      }],
+      usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const routing = await resolveRetrievalQuery("火星基地的供电功率是多少？");
+      expect(routing).toMatchObject({ source: "model", query: "mars base power supply wattage" });
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toBe("https://research.example.com/v1/chat/completions");
+      expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer research-key");
+      expect(JSON.parse(String(init?.body)).model).toBe("query-model");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -12,6 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { getResearchModelTarget } from "../lib/server-model-targets.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REFERENCE_DIR = path.join(ROOT, "content", "references");
@@ -195,13 +196,6 @@ async function translate(content, config) {
   }
 }
 
-function modelConfig() {
-  const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
-  const baseUrl = (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/$/, "");
-  if (!apiKey && baseUrl === "https://api.openai.com/v1") return undefined;
-  return { apiKey, baseUrl, model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini" };
-}
-
 async function main() {
   if (process.env.CHUNK_TRANSLATION === "false") {
     log("skipped: CHUNK_TRANSLATION=false");
@@ -211,9 +205,9 @@ async function main() {
     log("skipped: MOCK_MODEL=true");
     return;
   }
-  const config = modelConfig();
-  if (!config) {
-    log("skipped: OPENAI_API_KEY is not configured");
+  const config = getResearchModelTarget();
+  if (!config.configured) {
+    log("skipped: research model is not configured");
     return;
   }
 

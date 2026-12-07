@@ -8,6 +8,7 @@ import {
   translateChunksForVisitor,
 } from "@/lib/chunk-translation-cache";
 import { createReferenceChunks } from "@/lib/references";
+import { getPendingBackgroundTranslationCount, runInteractiveResearch } from "@/lib/research-model-queue";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 // @ts-expect-error - 预热脚本是独立 ESM 脚本，没有类型声明
@@ -105,6 +106,32 @@ describe("chunk translation cache", () => {
 
     release("后台译文");
     await vi.waitFor(async () => expect(await cache.get("English source")).toBe("后台译文"));
+  });
+
+  it("queues each miss once and lets interactive research finish before starting the next translation", async () => {
+    const first = Promise.withResolvers<string>();
+    const research = Promise.withResolvers<void>();
+    const translator = vi.fn(async (content: string) =>
+      content === "First reference" ? first.promise : "第二段译文");
+    const chunks = [chunk("First reference"), chunk("Second reference")];
+
+    await translateChunksForVisitor(chunks, { cache, translate: translator });
+    await translateChunksForVisitor(chunks, { cache, translate: translator });
+    await vi.waitFor(() => expect(translator).toHaveBeenCalledExactlyOnceWith("First reference"));
+
+    const pendingResearch = runInteractiveResearch(() => research.promise);
+    try {
+      first.resolve("第一段译文");
+      await vi.waitFor(() => expect(getPendingBackgroundTranslationCount()).toBe(1));
+      expect(await cache.get("First reference")).toBe("第一段译文");
+      expect(translator).toHaveBeenCalledTimes(1);
+    } finally {
+      research.resolve();
+      await pendingResearch;
+    }
+    await vi.waitFor(async () => expect(await cache.get("Second reference")).toBe("第二段译文"));
+    expect(translator.mock.calls).toEqual([["First reference"], ["Second reference"]]);
+    await vi.waitFor(() => expect(getPendingBackgroundTranslationCount()).toBe(0));
   });
 
   it("skips translation when CHUNK_TRANSLATION=false", async () => {

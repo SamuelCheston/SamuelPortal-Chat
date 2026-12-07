@@ -14,7 +14,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@ai-sdk/openai-compatible", () => ({ createOpenAICompatible: createProviderMock }));
 vi.mock("@/lib/model-target", () => ({ createGuardedModelFetch: guardedFetchMock }));
 
-import { getModel } from "@/lib/model";
+import { getModel, getResearchModel } from "@/lib/model";
 
 describe("request-scoped model provider", () => {
   beforeEach(() => {
@@ -22,6 +22,9 @@ describe("request-scoped model provider", () => {
     vi.stubEnv("OPENAI_API_KEY", "server-key");
     vi.stubEnv("OPENAI_BASE_URL", "https://server.example.com/v1");
     vi.stubEnv("OPENAI_MODEL", "server-model");
+    vi.stubEnv("RESEARCH_OPENAI_API_KEY", "");
+    vi.stubEnv("RESEARCH_OPENAI_BASE_URL", "");
+    vi.stubEnv("RESEARCH_OPENAI_MODEL", "");
   });
 
   afterEach(() => {
@@ -63,6 +66,32 @@ describe("request-scoped model provider", () => {
     expect(process.env.OPENAI_API_KEY).toBe("server-key");
     expect(process.env.OPENAI_BASE_URL).toBe("https://server.example.com/v1");
     expect(process.env.OPENAI_MODEL).toBe("server-model");
+  });
+
+  it("shares the server source until a research model is configured", () => {
+    expect(getResearchModel()).toEqual(getModel());
+    expect(createProviderMock.mock.calls[0]).toEqual(createProviderMock.mock.calls[1]);
+
+    vi.stubEnv("RESEARCH_OPENAI_MODEL", "research-model");
+    expect(getResearchModel()).toEqual({ modelId: "research-model" });
+    expect(createProviderMock.mock.calls[0]).toEqual(createProviderMock.mock.calls[2]);
+    expect(getModel()).toEqual({ modelId: "server-model" });
+  });
+
+  it("uses a separate research endpoint without sending it the chat key", () => {
+    vi.stubEnv("RESEARCH_OPENAI_BASE_URL", "http://127.0.0.1:8080/v1/");
+    getResearchModel();
+    expect(createProviderMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      apiKey: "",
+      baseURL: "http://127.0.0.1:8080/v1",
+      fetch: undefined,
+    }));
+
+    vi.stubEnv("RESEARCH_OPENAI_API_KEY", "research-key");
+    getResearchModel();
+    expect(createProviderMock).toHaveBeenLastCalledWith(expect.objectContaining({ apiKey: "research-key" }));
+    getModel();
+    expect(createProviderMock).toHaveBeenLastCalledWith(expect.objectContaining({ apiKey: "server-key" }));
   });
 
   it("never sends the server key to a custom endpoint when the browser key is blank", () => {

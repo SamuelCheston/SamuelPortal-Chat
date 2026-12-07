@@ -105,6 +105,8 @@ journalctl --user -u samuel-portal-chat.service -n 20 --no-pager | grep BUILD_ID
 
 完整步骤（构建、`.env.local`、资料同步、反向代理、验收自检）见 [docs/deployment-acceptance.md](docs/deployment-acceptance.md)，README 不再维护第二份流程。
 
+日常更新可以交给 systemd 定时器，每约 15 分钟检查一次 `origin/main`。首次迁移到独立 release 目录并启用定时器后，也可以用 `systemctl --user start samuel-portal-update.service` 立即检查并部署。具体步骤见 [自更新手册](docs/self-update.md)。
+
 部署相关的固定约定：
 
 - 应用只监听 `127.0.0.1:3001`，对外请用 Nginx/Caddy 等反向代理并配置 TLS，同时覆盖 `X-Forwarded-For`。
@@ -215,7 +217,7 @@ Skill 内容会追加到系统提示词之后，属于“主人预先配置的�
 
 这里有两件事，别混淆：
 
-1. **部署侧同步**：`content/` 是普通文件，随仓库走。线上更新就是 `git pull` + `npm ci` + `npm run build` + `systemctl --user restart samuel-portal-chat.service`。资料本身改动不需要重新构建，但重启能确保进程状态干净。
+1. **部署侧同步**：`content/` 随代码版本发布。启用定时器后，由[自更新流程](docs/self-update.md)构建并切换版本。
 2. **运行时远程资料**：本地检索覆盖不足、问题涉及“最新/对比”、或本地证据覆盖率低于阈值时，服务器会按需抓取公开资料：
    - 来源：`content/references` 里登记的链接，加上 GitHub 仓库搜索发现的结果；
    - GitHub 链接会解析成 README / 文件内容，必要时展开同目录的关联 README；

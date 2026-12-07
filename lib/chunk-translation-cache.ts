@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { enqueueBackgroundTranslation, getPendingBackgroundTranslationCount } from "@/lib/research-model-queue";
+import { getResearchModelTarget } from "@/lib/server-model-targets.mjs";
 import type { ReferenceChunk } from "@/lib/types";
-import type { ModelApiConfig } from "@/lib/types";
 
 const CACHE_VERSION = 1;
 const MAX_ENTRIES = 2_000;
@@ -165,14 +166,12 @@ export async function translateChunkContent(
   }
 }
 
-export async function modelChunkTranslator(
-  options: { modelConfig?: ModelApiConfig } = {},
-): Promise<ChunkTranslator> {
-  const [{ generateText }, { getModel }] = await Promise.all([
+export async function modelChunkTranslator(): Promise<ChunkTranslator> {
+  const [{ generateText }, { getResearchModel }] = await Promise.all([
     import("ai"),
     import("@/lib/model"),
   ]);
-  const model = getModel(options.modelConfig);
+  const model = getResearchModel();
   return async (content: string) => {
     const result = await generateText({
       model,
@@ -186,8 +185,6 @@ export async function modelChunkTranslator(
   };
 }
 
-const inFlightTranslations = new Map<string, Promise<void>>();
-
 // Fire-and-forget translation: the current answer uses the English original,
 // the cached Chinese version is picked up next time. Deduplicated per content
 // hash so concurrent requests do not pay for the same chunk twice.
@@ -196,25 +193,18 @@ export function scheduleChunkTranslation(
   translate: () => Promise<ChunkTranslator>,
   cache: ChunkTranslationCache = chunkTranslationCache,
 ): void {
-  const key = cache.key(content);
-  if (inFlightTranslations.has(key)) return;
-  const task = (async () => {
+  enqueueBackgroundTranslation(cache.key(content), async () => {
     try {
       await translateChunkContent(content, await translate(), cache);
     } catch {
       cache.recordFailure();
     }
-  })().finally(() => {
-    inFlightTranslations.delete(key);
   });
-  inFlightTranslations.set(key, task);
-  void task;
 }
 
 export type TranslateChunksOptions = {
   cache?: ChunkTranslationCache;
   translate?: ChunkTranslator;
-  modelConfig?: ModelApiConfig;
 };
 
 // Visitor-facing projection of retrieved chunks. Retrieval and ranking always
@@ -232,10 +222,11 @@ export async function translateChunksForVisitor(
   const translated = chunks.map((chunk, index) =>
     cached[index] ? { ...chunk, content: cached[index] as string } : chunk);
 
+  if (!options.translate && !getResearchModelTarget().configured) return translated;
   let translatorPromise: Promise<ChunkTranslator> | undefined;
   const requestTranslator = () => {
     if (options.translate) return Promise.resolve(options.translate);
-    translatorPromise ??= modelChunkTranslator({ modelConfig: options.modelConfig });
+    translatorPromise ??= modelChunkTranslator();
     return translatorPromise;
   };
   for (let index = 0; index < chunks.length; index += 1) {
@@ -250,6 +241,6 @@ export function getChunkTranslationCacheHealth(): ChunkTranslationCacheHealth {
   return {
     ...chunkTranslationCache.stats,
     enabled: isChunkTranslationEnabled(),
-    inFlight: inFlightTranslations.size,
+    inFlight: getPendingBackgroundTranslationCount(),
   };
 }

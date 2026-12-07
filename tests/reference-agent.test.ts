@@ -6,15 +6,15 @@ import { ReferenceCache } from "@/lib/reference-cache";
 import { tokenize } from "@/lib/text";
 import type { ReferenceChunk } from "@/lib/types";
 
-const { generateMock, getModelMock, retrieveRemoteReferencesMock, agentSettings } = vi.hoisted(() => ({
+const { generateMock, getResearchModelMock, retrieveRemoteReferencesMock, agentSettings } = vi.hoisted(() => ({
   generateMock: vi.fn(),
-  getModelMock: vi.fn(() => ({ modelId: "agent-model" })),
+  getResearchModelMock: vi.fn(() => ({ modelId: "agent-model" })),
   retrieveRemoteReferencesMock: vi.fn(),
   agentSettings: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/model", () => ({ getModel: getModelMock }));
+vi.mock("@/lib/model", () => ({ getResearchModel: getResearchModelMock }));
 vi.mock("@/lib/remote-references", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/remote-references")>();
   return { ...actual, retrieveRemoteReferences: retrieveRemoteReferencesMock };
@@ -56,6 +56,7 @@ beforeEach(() => {
   agentSettings.length = 0;
   retrieveRemoteReferencesMock.mockResolvedValue([]);
   vi.stubEnv("OPENAI_MODEL", "agent-model");
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
   generateMock.mockResolvedValue(selection("remote-2"));
 });
 
@@ -109,7 +110,7 @@ describe("reference research agent", () => {
     const result = await researchRemoteReferences("How does OAuth work?", [], candidates, new AbortController().signal, { cache: null });
 
     expect(result.map(({ id }) => id)).toEqual(["remote-2"]);
-    expect(getModelMock).toHaveBeenCalledOnce();
+    expect(getResearchModelMock).toHaveBeenCalledOnce();
     expect(agentSettings[0]?.tools).toEqual(expect.objectContaining({
       searchReferences: expect.any(Object),
       readReference: expect.any(Object),
@@ -213,19 +214,20 @@ describe("reference research agent", () => {
     expect(result.map(({ id }) => id)).toEqual(["remote-1", "remote-2"]);
   });
 
-  it("uses the visitor model configuration for research", async () => {
-    const modelConfig = {
-      baseUrl: "https://custom.example.com/v1",
-      apiKey: "visitor-key",
-      model: "visitor-model",
-      temperature: null,
-      maxOutputTokens: null,
-    };
+  it("uses the dedicated research model configuration", async () => {
+    vi.stubEnv("RESEARCH_OPENAI_BASE_URL", "https://research.example.com/v1");
+    vi.stubEnv("RESEARCH_OPENAI_API_KEY", "research-key");
+    vi.stubEnv("RESEARCH_OPENAI_MODEL", "research-model");
     const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
 
-    await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, { cache: null, modelConfig });
+    await researchRemoteReferences("Evidence", [], candidates, new AbortController().signal, { cache: null });
 
-    expect(getModelMock).toHaveBeenCalledWith(modelConfig);
+    expect(getResearchModelMock).toHaveBeenCalledWith({
+      baseUrl: "https://research.example.com/v1",
+      apiKey: "research-key",
+      model: "research-model",
+      configured: true,
+    });
   });
 
   it("skips the model when research is disabled", async () => {
@@ -236,7 +238,7 @@ describe("reference research agent", () => {
     });
 
     expect(result.map(({ id }) => id)).toEqual(["remote-1", "remote-2"]);
-    expect(getModelMock).not.toHaveBeenCalled();
+    expect(getResearchModelMock).not.toHaveBeenCalled();
   });
 
   it("caches selected IDs without storing the raw question", async () => {
@@ -253,6 +255,12 @@ describe("reference research agent", () => {
       const cachedText = (await Promise.all(files.map((file) => readFile(path.join(directory, file), "utf8")))).join("\n");
       expect(cachedText).toContain("remote-2");
       expect(cachedText).not.toContain("Secret raw question");
+
+      vi.stubEnv("RESEARCH_OPENAI_MODEL", "other-research-model");
+      generateMock.mockResolvedValueOnce(selection("remote-1"));
+      const afterSwitch = await researchRemoteReferences("Secret raw question", [], candidates, new AbortController().signal, { cache });
+      expect(afterSwitch.map(({ id }) => id)).toEqual(["remote-1"]);
+      expect(generateMock).toHaveBeenCalledTimes(2);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -263,7 +271,7 @@ describe("reference research agent", () => {
     controller.abort();
     await expect(researchRemoteReferences("Evidence", [], [chunk("remote-1", "First")], controller.signal, { cache: null }))
       .rejects.toThrow("Aborted");
-    expect(getModelMock).not.toHaveBeenCalled();
+    expect(getResearchModelMock).not.toHaveBeenCalled();
   });
 });
 
