@@ -3,45 +3,40 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=20.9"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "vite --config web/vite.config.mjs",
     "build": "npm run build:web",
+    "build:web": "vite build --config web/vite.config.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "build:web": "vite build --config web/vite.config.mjs"
+    "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/openai-compatible": "3.0.94",
     "@ai-sdk/react": "4.0.186",
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",
-    "@formatjs/intl-localematcher": "^0.10.2",
-    "@llamaindex/core": "^0.6.22",
     "@mui/icons-material": "9.6.0",
     "@mui/material": "9.6.0",
     "ai": "7.0.181",
-    "llamaindex": "^0.12.1",
-    "negotiator": "^1.1.0",
-    "next": "16.4.6",
-    "next-intl": "^4.16.2",
-    "octokit": "^5.0.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
-    "zod": "4.6.7"
+    "use-intl": "4.15.1"
   },
   "devDependencies": {
-    "@types/negotiator": "^0.6.5",
+    "@eslint/js": "9.39.5",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@typescript-eslint/eslint-plugin": "8.74.0",
+    "@typescript-eslint/parser": "8.74.0",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.6",
+    "eslint-plugin-react-hooks": "7.1.1",
     "typescript": "6.0.3",
+    "vite": "8.3.8",
     "vitest": "5.1.1"
   }
 }
