@@ -19,3 +19,8 @@ Ask by project name ("What is Scribe?"), by a complete chain ("Which projects ma
 
 ## Privacy and conversation storage
 Conversation history stays in the visitor's own browser, not on the server; each browser keeps its own copy and can clear it. A visitor may also save OpenAI-compatible API settings, including a key, in browser storage. Those settings are relayed with each request but are not persisted or logged by the portal server, and are not written into exported conversations. Questions are sent to the configured model service to generate an answer, and the server may fetch public documents from a maintained allowlist when local evidence is insufficient. Do not enter passwords, identity numbers or contact details.
+
+## Health endpoint response
+The Portal's GET /api/health normally returns HTTP 200 with ok: true. If loading the reference corpus or building the success response throws inside the handler's try block, its catch explicitly returns HTTP 500 with ok: false. This branch covers failures inside the try block.
+
+The server reads .next/BUILD_ID once at module load. buildId is null if reading the file fails or the trimmed file is empty. Model diagnostics expose apiKeyConfigured as a boolean for each target and omit the API key itself. Source: [app/api/health/route.ts](https://github.com/SamuelCheston/SamuelPortal-Chat/blob/main/app/api/health/route.ts).

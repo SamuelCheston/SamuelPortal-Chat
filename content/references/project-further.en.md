@@ -223,9 +223,13 @@ This is the second layer of the project catalogue. When a project is named direc
 ## Silo40
 - Role: silo-survival strategy game built on the Silo40 simulation engine.
 - Further: Wails v2, a Go authoritative simulation, a React UI, SQLite and a goja event layer form a layered architecture; knowledge and ADRs record design decisions, while docs/research, story, features and roadmap cover the world view, endings and implementation status. It is the most thoroughly documented game project.
-- Links: [knowledge](https://github.com/SamuelCheston/Silo40/tree/main/knowledge) · [ADR](https://github.com/SamuelCheston/Silo40/tree/main/knowledge/adr) · [roadmap](https://github.com/SamuelCheston/Silo40/blob/main/docs/roadmap.md) · [features](https://github.com/SamuelCheston/Silo40/blob/main/docs/features.md).
+- Links: [knowledge](https://github.com/SamuelCheston/Silo40/tree/main/knowledge) · [ADR](https://github.com/SamuelCheston/Silo40/tree/main/knowledge/adr) · [roadmap](https://github.com/SamuelCheston/Silo40/blob/main/docs/roadmap.md) · [features](https://github.com/SamuelCheston/Silo40/blob/main/docs/features.md) · [ending test coverage](https://github.com/SamuelCheston/Silo40/blob/main/docs/HANDOVER.md).
 
 ## MartialArtSchool
 - Role: theme-swappable strategy game framework evolved on the Silo40 engine.
 - Further: `gameTheme` configuration controls theme copy, and the first instance is a martial arts school; the repository keeps a compatibility layer for Silo40 domain naming, most capabilities outside the theme layer are inherited from Silo40, and there are no formal docs or ADRs yet, only events documentation.
 - Links: [README](https://github.com/SamuelCheston/MartialArtSchool/blob/main/README.md) · [events docs](https://github.com/SamuelCheston/MartialArtSchool/tree/main/events).
+
+## Ending count and acceptance coverage
+
+Silo40 has ten ending lines: five positive endings and five failure endings. Each of the ten was exercised by a headless fixed-seed acceptance run.
