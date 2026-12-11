@@ -68,6 +68,19 @@ describe("chat API custom model relay", () => {
     vi.unstubAllEnvs();
   });
 
+  it.each([
+    ["high", "high"],
+    ["low", "low"],
+    ["max", undefined],
+    [undefined, undefined],
+  ])("forwards supported reasoning effort %s to the answer model", async (value, expected) => {
+    const response = await POST(request({ messages, reasoningEffort: value }));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("ok");
+    expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({ reasoningEffort: expected }));
+  });
+
   it("sanitizes browser settings and passes them only to the response builder", async () => {
     const response = await POST(request({
       messages: [{ ...messages[0], metadata: { modelConfig: { apiKey: "history-key" } } }],

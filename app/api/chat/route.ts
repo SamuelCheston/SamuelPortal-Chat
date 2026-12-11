@@ -161,6 +161,9 @@ export async function POST(request: Request): Promise<Response> {
   if (!question || question.length > 4_000) {
     return jsonError(t("invalidQuestion"), 400);
   }
+  const reasoningEffort = body.reasoningEffort === "low" || body.reasoningEffort === "high"
+    ? body.reasoningEffort
+    : undefined;
 
   let skill;
   try {
@@ -236,7 +239,7 @@ export async function POST(request: Request): Promise<Response> {
     // or reshape evidence, and truncating before them would drop fragments the
     // earlier stages still need. Relevance order is preserved.
     const { chunks } = budgetReferenceChunks(answerChunks);
-    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
+    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig, reasoningEffort });
     return trackCompletion(response, () => {
       activeRequests = Math.max(0, activeRequests - 1);
       clearTimeout(timeout);

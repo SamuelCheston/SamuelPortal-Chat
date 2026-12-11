@@ -68,6 +68,24 @@ describe("chat model response", () => {
     expect(getModelMock).toHaveBeenCalledWith(modelConfig);
   });
 
+  it.each([
+    ["high", { openaiCompatible: { enable_thinking: true } }],
+    ["low", { openaiCompatible: { enable_thinking: false } }],
+    [undefined, undefined],
+  ] as const)("maps %s effort to the selected SiliconFlow model", async (reasoningEffort, providerOptions) => {
+    const modelConfig = sanitizeModelApiConfig({ baseUrl: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen3.5-4B" });
+    await createChatResponse({ ...base, modelConfig, reasoningEffort });
+
+    expect(streamTextMock).toHaveBeenCalledWith(expect.objectContaining({ providerOptions }));
+  });
+
+  it("omits reasoning options for an unsupported provider", async () => {
+    const modelConfig = sanitizeModelApiConfig({ baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" });
+    await createChatResponse({ ...base, modelConfig, reasoningEffort: "high" });
+
+    expect(streamTextMock).toHaveBeenCalledWith(expect.objectContaining({ providerOptions: undefined }));
+  });
+
   it("keeps mock mode when no browser override exists", async () => {
     isMockModelEnabledMock.mockReturnValue(true);
     const response = await createChatResponse({ ...base, modelConfig: emptyModelApiConfig() });
