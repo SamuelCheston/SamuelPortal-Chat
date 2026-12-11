@@ -1,0 +1,150 @@
+package portal
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+const defaultBaseURL = "https://api.openai.com/v1"
+
+type target struct {
+	BaseURL string
+	Model   string
+	APIKey  string
+}
+
+type Config struct {
+	Root             string
+	DataRoot         string
+	ReferenceVersion string
+	CacheRoot        string
+	Web              string
+	BuildID          string
+	SiteURL          string
+	Mock             bool
+	Chat             target
+	Research         target
+	GitHubToken      string
+	QueryTranslation bool
+	ChunkTranslation bool
+}
+
+func ConfigFromEnvironment(root, web, buildID string) Config {
+	chat := target{
+		BaseURL: strings.TrimRight(env("OPENAI_BASE_URL", defaultBaseURL), "/"),
+		Model:   env("OPENAI_MODEL", "gpt-4o-mini"),
+		APIKey:  strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
+	}
+	research := target{
+		BaseURL: strings.TrimRight(env("RESEARCH_OPENAI_BASE_URL", chat.BaseURL), "/"),
+		Model:   env("RESEARCH_OPENAI_MODEL", chat.Model),
+		APIKey:  strings.TrimSpace(os.Getenv("RESEARCH_OPENAI_API_KEY")),
+	}
+	if research.APIKey == "" && research.BaseURL == chat.BaseURL {
+		research.APIKey = chat.APIKey
+	}
+	return Config{
+		Root: root, DataRoot: env("PORTAL_DATA_ROOT", root), CacheRoot: env("PORTAL_CACHE_ROOT", filepath.Join(root, ".cache")), Web: web, BuildID: buildID,
+		SiteURL:          env("PORTAL_SITE_URL", env("NEXT_PUBLIC_SITE_URL", "http://localhost:3000")),
+		Mock:             os.Getenv("MOCK_MODEL") == "true",
+		Chat:             chat,
+		Research:         research,
+		GitHubToken:      strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		QueryTranslation: os.Getenv("QUERY_MODEL_TRANSLATION") == "true",
+		ChunkTranslation: os.Getenv("CHUNK_TRANSLATION") != "false",
+	}
+}
+
+func env(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func (t target) configured() bool {
+	return t.APIKey != "" || (t.BaseURL != "" && t.BaseURL != defaultBaseURL)
+}
+
+func (t target) health(mock bool) map[string]any {
+	mode := "unconfigured"
+	if mock {
+		mode = "mock"
+	} else if t.configured() {
+		mode = "live"
+	}
+	host := "(invalid URL)"
+	if endpoint, err := url.Parse(t.BaseURL); err == nil && endpoint.Host != "" {
+		host = endpoint.Host
+	}
+	return map[string]any{"mode": mode, "model": t.Model, "baseUrlHost": host, "apiKeyConfigured": t.APIKey != ""}
+}
+
+type catalog struct {
+	Server   map[string]string
+	Mock     map[string]string
+	Metadata map[string]string
+	NotFound map[string]string
+}
+
+func loadCatalogs(root string) (map[string]catalog, error) {
+	catalogs := make(map[string]catalog)
+	for _, language := range []string{"en", "zh-CN"} {
+		raw, err := os.ReadFile(filepath.Join(root, "messages", language+".json"))
+		if err != nil {
+			return nil, err
+		}
+		var translated catalog
+		if err := json.Unmarshal(raw, &translated); err != nil {
+			return nil, fmt.Errorf("read %s messages: %w", language, err)
+		}
+		catalogs[language] = translated
+	}
+	return catalogs, nil
+}
+
+func requestLocale(r *http.Request) string {
+	if cookie, err := r.Cookie("samuel-portal-locale"); err == nil {
+		if cookie.Value == "en" || cookie.Value == "zh-CN" {
+			return cookie.Value
+		}
+	}
+	type preference struct {
+		tag string
+		q   float64
+	}
+	var preferences []preference
+	for _, raw := range strings.Split(r.Header.Get("Accept-Language"), ",") {
+		tag, params, hasParams := strings.Cut(strings.TrimSpace(raw), ";")
+		q := 1.0
+		if hasParams {
+			value, ok := strings.CutPrefix(strings.TrimSpace(params), "q=")
+			if !ok {
+				continue
+			}
+			var err error
+			q, err = strconv.ParseFloat(value, 64)
+			if err != nil || q <= 0 || q > 1 {
+				continue
+			}
+		}
+		preferences = append(preferences, preference{strings.ToLower(tag), q})
+	}
+	sort.SliceStable(preferences, func(i, j int) bool { return preferences[i].q > preferences[j].q })
+	for _, preference := range preferences {
+		switch primary, _, _ := strings.Cut(preference.tag, "-"); primary {
+		case "en":
+			return "en"
+		case "zh":
+			return "zh-CN"
+		}
+	}
+	return "en"
+}
