@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -110,6 +111,8 @@ func loadCatalogs(root string) (map[string]catalog, error) {
 	return catalogs, nil
 }
 
+var localeTag = regexp.MustCompile(`(?i)^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$`)
+
 func requestLocale(r *http.Request) string {
 	if cookie, err := r.Cookie("samuel-portal-locale"); err == nil {
 		if cookie.Value == "en" || cookie.Value == "zh-CN" {
@@ -135,14 +138,20 @@ func requestLocale(r *http.Request) string {
 				continue
 			}
 		}
+		if tag == "" {
+			continue
+		}
+		if !localeTag.MatchString(tag) {
+			return "en"
+		}
 		preferences = append(preferences, preference{strings.ToLower(tag), q})
 	}
 	sort.SliceStable(preferences, func(i, j int) bool { return preferences[i].q > preferences[j].q })
 	for _, preference := range preferences {
-		switch primary, _, _ := strings.Cut(preference.tag, "-"); primary {
-		case "en":
+		switch {
+		case preference.tag == "en" || strings.HasPrefix(preference.tag, "en-"):
 			return "en"
-		case "zh":
+		case preference.tag == "zh-cn" || strings.HasPrefix(preference.tag, "zh-cn-"):
 			return "zh-CN"
 		}
 	}

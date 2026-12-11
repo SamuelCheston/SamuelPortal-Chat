@@ -148,6 +148,14 @@ func (s *server) proactiveDocuments(ctx context.Context, query string, named []p
 			return cmp.Compare(strings.Count(strings.ToLower(b.URL), "docs"), strings.Count(strings.ToLower(a.URL), "docs"))
 		})
 		for _, item := range scoped {
+			parts := repoParts(item.URL)
+			if compactName(parts[0]) == compactName(external) {
+				add("https://github.com/" + parts[0] + "/docs")
+				add(item.URL)
+				break
+			}
+		}
+		for _, item := range scoped {
 			add(item.URL)
 		}
 	}
@@ -191,7 +199,7 @@ func (s *server) repositoryDocuments(ctx context.Context, query, repository stri
 			strings.Contains(name, "node_modules/") || strings.Contains(name, "vendor/") {
 			continue
 		}
-		score := 0
+		score := documentationPriority(query, name)
 		for _, topic := range evidenceTopics {
 			if topic.question.MatchString(query) && topic.path.MatchString(name) {
 				score += 10
@@ -234,4 +242,40 @@ func (s *server) repositoryDocuments(ctx context.Context, query, repository stri
 	}
 	workers.Wait()
 	return mergeReferences(groups...)
+}
+
+func specificProjects(query string, named []project) []project {
+	return slices.DeleteFunc(slices.Clone(named), func(item project) bool {
+		remaining := strings.ToLower(query)
+		for _, other := range named {
+			if item.Name != other.Name && strings.Contains(strings.ToLower(other.Name), strings.ToLower(item.Name)) {
+				remaining = strings.ReplaceAll(remaining, strings.ToLower(other.Name), " ")
+			}
+		}
+		return !item.pattern.MatchString(remaining)
+	})
+}
+
+var documentationCues = []struct {
+	question *regexp.Regexp
+	path     *regexp.Regexp
+	weight   int
+}{
+	{regexp.MustCompile(`(?i)好结局|good endings?`), regexp.MustCompile(`(?i)good-endings?\.md$`), 40},
+	{regexp.MustCompile(`(?i)好结局|good endings?`), regexp.MustCompile(`(?i)/good-endings?/`), 10},
+	{regexp.MustCompile(`(?i)第二因子|2fa|second factor`), regexp.MustCompile(`(?i)second[-_ ]factors?|2fa`), 25},
+	{regexp.MustCompile(`(?i)七步|向导|wizard|bootstrap`), regexp.MustCompile(`(?i)bootstrap.*wizard|wizard.*bootstrap`), 25},
+	{regexp.MustCompile(`(?i)roadmap|里程碑|阶段`), regexp.MustCompile(`(?i)(?:^|/)roadmap\.md$`), 20},
+	{regexp.MustCompile(`(?i)路由优先级|routing priority|房号`), regexp.MustCompile(`(?i)room[-_ ]code.*rout`), 20},
+	{regexp.MustCompile(`(?i)系统提示|system prompt`), regexp.MustCompile(`(?i)context[-_ ]length|context[-_ ]window|prompt|tool[-_ ]calling`), 18},
+}
+
+func documentationPriority(query, path string) int {
+	score := 0
+	for _, cue := range documentationCues {
+		if cue.question.MatchString(query) && cue.path.MatchString(path) {
+			score += cue.weight
+		}
+	}
+	return score
 }

@@ -99,7 +99,7 @@ func (s *server) researchReferences(ctx context.Context, query string, routing q
 		finish(nil, nil, "no-candidates")
 		return local, usage
 	}
-	named := s.projects.named(query)
+	named := specificProjects(query, s.projects.named(query))
 	external := externalEntity(query, named, local)
 	if external != "" {
 		local = nil
@@ -281,7 +281,7 @@ var detailedResearch = regexp.MustCompile(`(?i)哪几|哪些|分别|各自|哪�
 var numberedRange = regexp.MustCompile(`(?i)\b([a-z]{1,3})(\d{1,2})\s*(?:[-–—~～]|至|到|to)\s*(?:([a-z]{1,3}))?(\d{1,2})\b`)
 
 func proactiveReferences(query, lookup string, named []project, corpus, remote []reference) []reference {
-	if !detailedResearch.MatchString(query) && !numberedRange.MatchString(query) {
+	if !detailedResearch.MatchString(query) && !numberedRange.MatchString(query) && evidenceTerms(query) == "" {
 		return nil
 	}
 	limit, perDocument := 12, 4
@@ -298,7 +298,21 @@ func proactiveReferences(query, lookup string, named []project, corpus, remote [
 			pool = append(pool, chunk)
 		}
 	}
-	ranked := rankReferences(lookup, mergeReferences(pool))
+	combined := mergeReferences(pool)
+	ranked := rankReferences(lookup, combined)
+	var targeted []reference
+	for _, item := range combined {
+		if documentationPriority(query, item.URL) > 0 && substantive(item) {
+			targeted = append(targeted, item)
+		}
+	}
+	// A matching pathname provides document-level evidence, while the BM25
+	// ordering picks the most relevant passages within that evidence.
+	targeted = mergeReferences(rankReferences(lookup, targeted), targeted)
+	slices.SortStableFunc(targeted, func(a, b reference) int {
+		return cmp.Compare(documentationPriority(query, b.URL), documentationPriority(query, a.URL))
+	})
+	ranked = mergeReferences(targeted, ranked)
 	var result []reference
 	counts := make(map[string]int)
 	for _, chunk := range ranked {

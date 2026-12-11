@@ -360,3 +360,21 @@ func TestRateLimitAndConcurrentRequestLimit(t *testing.T) {
 		t.Fatalf("concurrency quota is missing: %d", response.Code)
 	}
 }
+
+func TestLocaleLookupMatchesLegacy(t *testing.T) {
+	for header, language := range map[string]string{
+		"zh-CN,zh;q=0.9":             "zh-CN",
+		"fr-FR,zh-CN;q=0.8,en;q=0.7": "zh-CN",
+		"zh-CN-x-test":               "zh-CN",
+		"zh-TW":                      "en",
+		"zh-Hans-CN":                 "en",
+		"not a locale,zh-CN":         "en",
+		"en-GB,zh-CN;q=0.5":          "en",
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.Header.Set("Accept-Language", header)
+		if actual := requestLocale(request); actual != language {
+			t.Errorf("Accept-Language %q got %q, want %q", header, actual, language)
+		}
+	}
+}

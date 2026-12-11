@@ -352,6 +352,16 @@ func (s *server) discoverSources(ctx context.Context, query string, owners map[s
 			}
 		}
 	}
+	if external != "" && len(sources) > 1 {
+		for _, source := range sources {
+			parts := repoParts(source.URL)
+			if len(parts) == 2 && compactName(parts[0]) == compactName(external) {
+				return slices.DeleteFunc(sources, func(item remoteSource) bool {
+					return !strings.EqualFold(repoParts(item.URL)[0], parts[0])
+				}), searches, lastError
+			}
+		}
+	}
 	return sources, searches, lastError
 }
 
