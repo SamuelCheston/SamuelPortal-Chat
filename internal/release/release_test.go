@@ -132,3 +132,27 @@ func TestStageRejectsModifiedReferencePack(t *testing.T) {
 		t.Fatalf("failed staging left an installable release: %v, %v", entries, err)
 	}
 }
+
+func TestFailedFirstReleaseStopsTheCandidate(t *testing.T) {
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer service.Close()
+	app, data := releaseInputs(t, "first", "dataset")
+	config := Config{
+		Root: t.TempDir(), HealthURL: service.URL, Timeout: 30 * time.Millisecond,
+		Restart: func(context.Context, string) error { return nil },
+	}
+	stopped := false
+	config.Stop = func(context.Context, string) error { stopped = true; return nil }
+	pair, err := Stage(config, app, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Activate(context.Background(), config, ID(pair)); err == nil || !stopped {
+		t.Fatalf("expected the initial unhealthy process to be stopped, got %v and stopped=%t", err, stopped)
+	}
+	if current, err := currentLink(config.Root, "current"); err != nil || current != "" {
+		t.Fatalf("failed initial deployment kept %q: %v", current, err)
+	}
+}

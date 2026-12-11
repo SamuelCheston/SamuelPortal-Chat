@@ -277,7 +277,8 @@ func findProject(chunks []reference, document, target string) reference {
 func projectDetails(query string, chunks []reference) []reference {
 	var details []reference
 	for _, chunk := range chunks {
-		if chunk.DocumentID != "project-further" || strings.HasPrefix(chunk.Locator, "Samuel") {
+		if chunk.DocumentID != "project-further" || chunk.Locator == "Samuel 项目进一步参考" ||
+			chunk.Locator == "Samuel's projects: further reference" {
 			continue
 		}
 		names := []string{entryName(chunk.Locator)}

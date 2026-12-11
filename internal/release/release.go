@@ -37,6 +37,7 @@ type Config struct {
 	MinCount  int
 	Timeout   time.Duration
 	Restart   func(context.Context, string) error
+	Stop      func(context.Context, string) error
 }
 
 type referenceManifest struct {
@@ -383,8 +384,17 @@ func switchRelease(ctx context.Context, config Config, next string) error {
 		return nil
 	}
 	if current == "" {
+		stop := config.Stop
+		if stop == nil {
+			stop = func(ctx context.Context, unit string) error {
+				return exec.CommandContext(ctx, "systemctl", "--user", "stop", unit).Run()
+			}
+		}
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		stopErr := stop(stopCtx, config.Unit)
 		removeErr := os.Remove(filepath.Join(config.Root, "current"))
-		return errors.Join(err, removeErr)
+		return errors.Join(err, stopErr, removeErr)
 	}
 	if restoreErr := setLink(config.Root, "current", current); restoreErr != nil {
 		return errors.Join(err, restoreErr)

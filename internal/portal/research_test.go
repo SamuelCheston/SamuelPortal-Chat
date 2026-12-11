@@ -107,3 +107,12 @@ func TestSnapshotsWithProvidedEvidence(t *testing.T) {
 		t.Fatalf("snapshot does not use supplied evidence: %s", output.String())
 	}
 }
+
+func TestNamedProjectDetailsSurviveNonEnglishQuestionVocabulary(t *testing.T) {
+	chunks := createReferences("project-further", "## SamuelClient-releaser\n\nThe Worker reads the stable manifest and platform artifacts from R2.", nil)
+	question := "Comment SamuelClient-releaser publie-t-il les mises à jour signées ?"
+	got := retrieve(question, chunks, projectsConfig{})
+	if len(got) == 0 || got[0].Locator != "SamuelClient-releaser" {
+		t.Fatalf("catalog project evidence was dropped: %#v", got)
+	}
+}
