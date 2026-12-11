@@ -51,6 +51,18 @@ function selection(...ids: string[]) {
   return { staticToolCalls: [{ toolName: "selectReferences", input: { references: ids.map((chunkId) => ({ chunkId })) } }] };
 }
 
+function selectAfterReading(query: string, ...ids: string[]) {
+  return async () => {
+    const tools = agentSettings.at(-1)?.tools as {
+      searchReferences: { execute: (input: { query: string }) => Promise<unknown> };
+      readReference: { execute: (input: { chunkId: string }) => Promise<unknown> };
+    };
+    await tools.searchReferences.execute({ query });
+    await Promise.all(ids.map((chunkId) => tools.readReference.execute({ chunkId })));
+    return selection(...ids);
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   agentSettings.length = 0;
@@ -107,9 +119,10 @@ describe("reference selection validation", () => {
 describe("reference research agent", () => {
   it("uses a bounded tool loop with read-only search and selection tools", async () => {
     const candidates = [chunk("remote-1", "OAuth clients use PKCE."), chunk("remote-2", "Database schema details.")];
+    generateMock.mockImplementationOnce(selectAfterReading("OAuth", "remote-1"));
     const result = await researchRemoteReferences("How does OAuth work?", [], candidates, new AbortController().signal, { cache: null });
 
-    expect(result.map(({ id }) => id)).toEqual(["remote-2"]);
+    expect(result.map(({ id }) => id)).toEqual(["remote-1"]);
     expect(getResearchModelMock).toHaveBeenCalledOnce();
     expect(agentSettings[0]?.tools).toEqual(expect.objectContaining({
       searchReferences: expect.any(Object),
@@ -130,7 +143,9 @@ describe("reference research agent", () => {
       searchReferences: { execute: (input: { query: string; limit?: number }) => Promise<unknown> };
       readReference: { execute: (input: { chunkId: string; offset?: number; length?: number }) => Promise<unknown> };
     };
-    await expect(tools.readReference.execute({ chunkId: "missing" })).resolves.toEqual({ error: "UNKNOWN_REFERENCE" });
+    await expect(tools.readReference.execute({ chunkId: "missing" })).resolves.toEqual({
+      chunkId: "missing", error: "UNDISCOVERED_REFERENCE",
+    });
     for (let index = 0; index < 7; index += 1) {
       await tools.searchReferences.execute({ query: "OAuth" });
     }
@@ -147,16 +162,16 @@ describe("reference research agent", () => {
     expect(result[0]?.id).toBe("remote-0");
   });
 
-  it("adds the missing side when a comparison selection is one-sided", async () => {
+  it("keeps a model-led comparison grounded in the side it actually read", async () => {
     const candidates = [
       chunk("armorial-1", "Armorial identity core.", "Armorial", "https://github.com/CoreMatch/Armorial-Core/blob/main/README.md"),
       chunk("blessing-1", "BlessingSkin is an independent texture server with player profiles.", "BlessingSkin", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
     ];
-    generateMock.mockResolvedValue(selection("armorial-1"));
+    generateMock.mockImplementationOnce(selectAfterReading("Armorial", "armorial-1"));
 
     const result = await researchRemoteReferences("Compare Armorial and BlessingSkin", [], candidates, new AbortController().signal, { cache: null });
 
-    expect(result.map(({ id }) => id)).toEqual(["blessing-1", "armorial-1"]);
+    expect(result.map(({ id }) => id)).toEqual(["armorial-1"]);
     expect(generateMock.mock.calls[0]?.[0].prompt).toContain("select evidence for every named project");
   });
 
@@ -168,7 +183,9 @@ describe("reference research agent", () => {
       chunk("blessing-overview", "Blessing Skin is a web application where you can upload, manage and share custom skins and capes.", "BlessingSkin README", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
       chunk("blessing-features", "## Features\n\nA fully functional skin hosting service with a visual page for user, player and texture management.", "BlessingSkin README", "https://github.com/bs-community/blessing-skin-server/blob/main/README.md"),
     ];
-    generateMock.mockResolvedValue(selection("bs2ha-1", "armorial-1"));
+    generateMock.mockImplementationOnce(selectAfterReading(
+      "Armorial BlessingSkin upload player texture", "blessing-overview", "blessing-features", "armorial-1",
+    ));
 
     const result = await researchRemoteReferences("Compare Armorial and BlessingSkin", [], candidates, new AbortController().signal, { cache: null });
 
@@ -246,6 +263,7 @@ describe("reference research agent", () => {
     const cache = new ReferenceCache(directory);
     const candidates = [chunk("remote-1", "First"), chunk("remote-2", "Second")];
     try {
+      generateMock.mockImplementationOnce(selectAfterReading("Second", "remote-2"));
       const first = await researchRemoteReferences("Secret raw question", [], candidates, new AbortController().signal, { cache });
       const second = await researchRemoteReferences("Secret raw question", [], candidates, new AbortController().signal, { cache });
 
@@ -257,7 +275,7 @@ describe("reference research agent", () => {
       expect(cachedText).not.toContain("Secret raw question");
 
       vi.stubEnv("RESEARCH_OPENAI_MODEL", "other-research-model");
-      generateMock.mockResolvedValueOnce(selection("remote-1"));
+      generateMock.mockImplementationOnce(selectAfterReading("First", "remote-1"));
       const afterSwitch = await researchRemoteReferences("Secret raw question", [], candidates, new AbortController().signal, { cache });
       expect(afterSwitch.map(({ id }) => id)).toEqual(["remote-1"]);
       expect(generateMock).toHaveBeenCalledTimes(2);
@@ -290,7 +308,7 @@ describe("weak local evidence", () => {
       chunk("remote-1", "Armorial Core provides OAuth identity services for Minecraft players."),
       chunk("remote-2", "Armorial Core also stores player profiles."),
     ]);
-    generateMock.mockResolvedValue(selection("remote-1"));
+    generateMock.mockImplementationOnce(selectAfterReading("Armorial", "remote-1"));
 
     const result = await researchRemoteReferences("Armorial identity", local, [], new AbortController().signal, { cache: null });
 
