@@ -6,14 +6,11 @@
     "node": ">=20.9"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "vite --config web/vite.config.mjs",
+    "build": "npm run build:web",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "sync:references": "node scripts/sync-references.mjs",
-    "prewarm:translations": "node scripts/prewarm-translations.mjs",
     "build:web": "vite build --config web/vite.config.mjs"
   },
   "dependencies": {
