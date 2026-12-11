@@ -14,7 +14,8 @@
     "test": "vitest run",
     "quality:gate": "node tools/quality-loop/gate.mjs",
     "sync:references": "node scripts/sync-references.mjs",
-    "prewarm:translations": "node scripts/prewarm-translations.mjs"
+    "prewarm:translations": "node scripts/prewarm-translations.mjs",
+    "build:web": "vite build --config web/vite.config.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.94",

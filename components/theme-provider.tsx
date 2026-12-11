@@ -1,5 +1,3 @@
-"use client";
-
 import { CssBaseline, ThemeProvider, createTheme, useMediaQuery } from "@mui/material";
 import { useMemo, type ReactNode } from "react";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import AddCommentRounded from "@mui/icons-material/AddCommentRounded";
 import CloseRounded from "@mui/icons-material/CloseRounded";
@@ -26,7 +24,7 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { filterConversations } from "@/lib/chat-search";
 import type { ChatConversation } from "@/lib/chat-storage";
 

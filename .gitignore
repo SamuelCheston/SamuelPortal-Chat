@@ -10,3 +10,5 @@ out/
 npm-debug.log*
 
 .quality-loop/
+
+/web/dist/

@@ -1,9 +1,7 @@
-"use client";
-
 import { Box, Link } from "@mui/material";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import type { Components } from "react-markdown";
 
 function safeHref(href?: string): string | undefined {
