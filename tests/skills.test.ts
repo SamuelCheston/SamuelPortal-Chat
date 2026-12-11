@@ -58,7 +58,7 @@ describe("fixed skill", () => {
     expect(prompt).toContain(SYSTEM_PROMPT);
     expect(prompt).toContain("<fixed_skill>");
     expect(prompt).toContain(skill.instructions);
-    expect(prompt).toContain("每次回答都必须遵循它");
+    expect(prompt).toContain("具体怎么组织、讲多深由你自行判断");
     expect(prompt).not.toContain("name: portal-fixed");
     expect(prompt).not.toContain("description: 固定技能测试");
   });
