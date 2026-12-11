@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useTranslations } from "next-intl";
@@ -29,7 +28,6 @@ import ReplayRounded from "@mui/icons-material/ReplayRounded";
 import SearchRounded from "@mui/icons-material/SearchRounded";
 import ShieldRounded from "@mui/icons-material/ShieldRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
-import TuneRounded from "@mui/icons-material/TuneRounded";
 import {
   Alert,
   AppBar,
@@ -56,7 +54,7 @@ import {
   Typography,
 } from "@mui/material";
 import { PortalMark } from "@/components/icons";
-import { ApiSettingsDialog, PrivacyDialog } from "@/components/dialogs";
+import { PrivacyDialog } from "@/components/dialogs";
 import { ChatHistoryDrawer } from "@/components/chat-history-drawer";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MarkdownMessage } from "@/components/markdown-message";
@@ -64,8 +62,6 @@ import { getAssistantDisplayState, getFinishAnnouncementKey, safeErrorMessage } 
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import { findMessageMatches } from "@/lib/chat-search";
 import { createSendGate } from "@/lib/send-gate";
-import { emptyModelApiConfig, hasCustomModelConfig } from "@/lib/model-config";
-import { loadBrowserModelApiConfig, saveBrowserModelApiConfig } from "@/lib/model-config-storage";
 import {
   clearChatHistory,
   createConversation,
@@ -78,7 +74,7 @@ import {
   type ChatConversation,
   type ChatHistory,
 } from "@/lib/chat-storage";
-import type { ChatUIMessage, ModelApiConfig } from "@/lib/types";
+import type { ChatUIMessage } from "@/lib/types";
 
 const SUGGESTION_IDS = ["portal", "topics", "guide", "ecosystem", "identity", "history"] as const;
 const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRounded, ShieldRounded, HistoryRounded];
@@ -98,8 +94,6 @@ export function ChatPortal() {
   const [online, setOnline] = useState(true);
   const [announcement, setAnnouncement] = useState("");
   const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
-  const [modelConfig, setModelConfig] = useState<ModelApiConfig>(emptyModelApiConfig);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyNoticeOpen, setHistoryNoticeOpen] = useState(false);
   const [mobileMenuAnchorEl, setMobileMenuAnchorEl] = useState<HTMLElement | null>(null);
@@ -130,9 +124,7 @@ export function ChatPortal() {
       .then((data: Health | null) => setHealth(data))
       .catch(() => setHealth(null));
   }, []);
-  const transport = useMemo(() => new DefaultChatTransport<ChatUIMessage>({
-    body: { modelConfig },
-  }), [modelConfig]);
+  const transport = useMemo(() => new DefaultChatTransport<ChatUIMessage>(), []);
 
   const {
     messages,
@@ -201,11 +193,6 @@ export function ChatPortal() {
       setActiveConversationId(loaded.activeId);
       const active = loaded.conversations.find((conversation) => conversation.id === loaded.activeId);
       setMessages(active?.messages ?? []);
-      try {
-        setModelConfig(loadBrowserModelApiConfig(window.localStorage));
-      } catch {
-        setStorageWarning(true);
-      }
       setHydrated(true);
     });
     return () => {
@@ -341,16 +328,6 @@ export function ChatPortal() {
 
   const openPrivacy = () => setPrivacyOpen(true);
   const closePrivacy = () => setPrivacyOpen(false);
-
-  const saveApiSettings = (config: ModelApiConfig) => {
-    setModelConfig(config);
-    try {
-      if (!saveBrowserModelApiConfig(window.localStorage, config)) setStorageWarning(true);
-    } catch {
-      setStorageWarning(true);
-    }
-    setAnnouncement(t("Announcement.apiSettingsSaved"));
-  };
 
   const sendQuestion = async (question: string) => {
     if (!question.trim() || busy || !hydrated || !online) return;
@@ -632,10 +609,9 @@ export function ChatPortal() {
     textareaRef.current?.focus();
   };
 
-  const customApi = hydrated && hasCustomModelConfig(modelConfig);
   const remoteDegraded = health?.remoteReferences?.outcome === "degraded" || health?.remoteReferences?.outcome === "failed";
   const syncInterrupted = health?.referenceSync?.status === "interrupted";
-  const modelLabel = customApi ? t("Health.custom") : health ? t(`Health.${health.modelMode}`) : t("Health.checking");
+  const modelLabel = health ? t(`Health.${health.modelMode}`) : t("Health.checking");
   const healthLabel = syncInterrupted ? t("Health.syncIncomplete") : remoteDegraded ? t("Health.remoteDegraded") : modelLabel;
   const healthDetail = syncInterrupted
     ? `${modelLabel} · ${healthLabel} — ${t("Health.syncIncompleteDetail")}`
@@ -684,7 +660,7 @@ export function ChatPortal() {
         sx={{ minHeight: { xs: 66, sm: 76 }, justifyContent: "center", px: { xs: 1.5, sm: 2.5, md: 5 }, borderBottom: 1, borderColor: "divider", bgcolor: "background.default" }}
       >
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: { xs: 1, sm: 2.5 } }}>
-          <MuiLink component={Link} href="/" underline="none" color="inherit" aria-label={t("Header.home")} sx={{ display: "inline-flex", alignItems: "center", gap: { xs: 1, sm: 1.5 }, minWidth: 0, borderRadius: 2 }}>
+          <MuiLink href="/" underline="none" color="inherit" aria-label={t("Header.home")} sx={{ display: "inline-flex", alignItems: "center", gap: { xs: 1, sm: 1.5 }, minWidth: 0, borderRadius: 2 }}>
             <Box className="brand-mark" sx={{ width: { xs: 34, sm: 40 }, height: { xs: 34, sm: 40 }, color: "primary.main", flex: "none" }}>
               <PortalMark width="100%" height="100%" />
             </Box>
@@ -724,7 +700,7 @@ export function ChatPortal() {
                     height: 7,
                     flex: "none",
                     borderRadius: "50%",
-                    bgcolor: health?.modelMode === "unconfigured" && !customApi
+                    bgcolor: health?.modelMode === "unconfigured"
                       ? "error.main"
                       : remoteDegraded ? "warning.main" : "primary.main",
                   }}
@@ -769,17 +745,6 @@ export function ChatPortal() {
                 </Box>
               </Button>
             )}
-
-            <Tooltip title={t("ApiSettings.tooltip")}>
-              <IconButton
-                onClick={() => setApiSettingsOpen(true)}
-                disabled={!hydrated}
-                aria-label={t("ApiSettings.open")}
-                sx={{ display: { xs: "none", sm: "inline-flex" }, width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: customApi ? "primary.main" : "text.secondary" }}
-              >
-                <TuneRounded />
-              </IconButton>
-            </Tooltip>
 
             <Tooltip title={t("Privacy.tooltip")}>
               <IconButton onClick={openPrivacy} aria-label={t("Privacy.open")} sx={{ display: { xs: "none", sm: "inline-flex" }, width: { xs: 40, sm: 44 }, height: { xs: 40, sm: 44 }, color: "primary.main" }}>
@@ -831,13 +796,6 @@ export function ChatPortal() {
           </MenuItem>
         )}
         {messages.length > 0 && <Divider />}
-        <MenuItem
-          onClick={() => { setMobileMenuAnchorEl(null); setApiSettingsOpen(true); }}
-          disabled={!hydrated}
-        >
-          <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><TuneRounded fontSize="small" /></ListItemIcon>
-          <ListItemText>{t("ApiSettings.tooltip")}</ListItemText>
-        </MenuItem>
         <MenuItem onClick={() => { setMobileMenuAnchorEl(null); openPrivacy(); }}>
           <ListItemIcon sx={{ minWidth: 32, color: "primary.main" }}><ShieldRounded fontSize="small" /></ListItemIcon>
           <ListItemText>{t("Privacy.tooltip")}</ListItemText>
@@ -1254,9 +1212,6 @@ export function ChatPortal() {
         onClearAll={clearAllConversations}
       />
       <PrivacyDialog open={privacyOpen} onClose={closePrivacy} />
-      {apiSettingsOpen && (
-        <ApiSettingsDialog open onClose={() => setApiSettingsOpen(false)} value={modelConfig} onSave={saveApiSettings} />
-      )}
       <Menu
         id="chat-export-menu"
         anchorEl={exportAnchorEl}
