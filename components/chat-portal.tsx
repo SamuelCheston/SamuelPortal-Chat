@@ -65,8 +65,10 @@ import {
   createConversation,
   createConversationId,
   emptyChatHistory,
+  higherAnswerRoute,
   loadChatHistory,
   messageText,
+  parseAnswerRoute,
   saveChatHistory,
   titleFromMessages,
   type ChatConversation,
@@ -122,7 +124,24 @@ export function ChatPortal() {
       .then((data: Health | null) => setHealth(data))
       .catch(() => setHealth(null));
   }, []);
-  const transport = useMemo(() => new DefaultChatTransport<ChatUIMessage>(), []);
+  const transport = useMemo(() => new DefaultChatTransport<ChatUIMessage>({
+    prepareSendMessagesRequest: ({ id, messages, trigger, messageId, body }) => ({
+      body: { ...body, id, trigger, messageId, messages: messages.slice(-20) },
+    }),
+  }), []);
+
+  const answerRouteRequest = () => {
+    const conversationId = activeConversationIdRef.current;
+    const current = conversationsRef.current.find((item) => item.id === conversationId);
+    let answerRoute = current?.answerRoute;
+    try {
+      const stored = loadChatHistory(window.localStorage).conversations.find((item) => item.id === conversationId);
+      answerRoute = higherAnswerRoute(stored?.answerRoute, answerRoute);
+    } catch {
+      // A disabled browser store still supports the current in-memory conversation.
+    }
+    return { body: { conversationId, answerRouteReceipt: answerRoute?.receipt } };
+  };
 
   const {
     messages,
@@ -136,6 +155,29 @@ export function ChatPortal() {
     id: "reference-portal",
     transport,
     throttle: 80,
+    onData: (part) => {
+      if (part.type !== "data-answer-route" || !part.data || typeof part.data !== "object") return;
+      const data = part.data as { conversationId?: unknown };
+      if (typeof data.conversationId !== "string") return;
+      const receipt = parseAnswerRoute(part.data);
+      if (!receipt) return;
+      const current = conversationsRef.current.find((item) => item.id === data.conversationId);
+      if (!current) return;
+      const answerRoute = higherAnswerRoute(current.answerRoute, receipt);
+      if (answerRoute?.receipt === current.answerRoute?.receipt) return;
+      conversationsRef.current = conversationsRef.current.map((item) =>
+        item.id === current.id ? { ...item, answerRoute } : item,
+      );
+      setConversations(conversationsRef.current);
+      try {
+        if (!saveChatHistory(window.localStorage, {
+          activeId: activeConversationIdRef.current,
+          conversations: conversationsRef.current,
+        })) setStorageWarning(true);
+      } catch {
+        setStorageWarning(true);
+      }
+    },
     onFinish: ({ isAbort, isDisconnect, isError, message }) => {
       sendGateRef.current.release();
       if (isAbort || isDisconnect || isError) interruptedRef.current = true;
@@ -335,7 +377,7 @@ export function ChatPortal() {
     setShowJump(false);
     setAnnouncement(t("Announcement.retrieving"));
     try {
-      await sendMessage({ text: question.trim() });
+      await sendMessage({ text: question.trim() }, answerRouteRequest());
     } catch {
       sendGateRef.current.release();
       setAnnouncement(t("Announcement.sendFailed"));
@@ -393,7 +435,7 @@ export function ChatPortal() {
     if (!question) return;
     followOutputRef.current = true;
     setAnnouncement(t("Announcement.retrying"));
-    void sendMessage({ text: question, metadata: { retryOf: messageId } }).catch(() => {
+    void sendMessage({ text: question, metadata: { retryOf: messageId } }, answerRouteRequest()).catch(() => {
       sendGateRef.current.release();
       setAnnouncement(t("Announcement.retryFailed"));
     });

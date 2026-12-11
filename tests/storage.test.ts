@@ -52,6 +52,23 @@ describe("browser chat history", () => {
     });
   });
 
+  it("retains the highest signed route when an older tab saves the same conversation", () => {
+    const storage = new MemoryStorage();
+    const first = {
+      ...conversation("c1", messages, 10),
+      answerRoute: { tier: "T2" as const, receipt: `v1.T2.${"a".repeat(43)}` },
+    };
+    const older = {
+      ...conversation("c1", messages, 5),
+      answerRoute: { tier: "T0" as const, receipt: `v1.T0.${"b".repeat(43)}` },
+    };
+    saveChatHistory(storage, { activeId: "c1", conversations: [first] });
+    saveChatHistory(storage, { activeId: "c1", conversations: [older] });
+    expect(loadChatHistory(storage).conversations[0].answerRoute).toEqual(first.answerRoute);
+    clearChatHistory(storage);
+    expect(loadChatHistory(storage).conversations[0].answerRoute).toBeUndefined();
+  });
+
   it("migrates the previous single-conversation format", () => {
     const storage = new MemoryStorage();
     storage.setItem(CHAT_STORAGE_KEY, JSON.stringify({

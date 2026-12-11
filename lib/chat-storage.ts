@@ -6,12 +6,32 @@ const MAX_MESSAGES = 80;
 const MAX_STORAGE_CHARS = 1_000_000;
 const MAX_TITLE_CHARS = 48;
 
+export type AnswerRouteReceipt = { tier: "T0" | "T1" | "T2"; receipt: string };
+
+export function parseAnswerRoute(value: unknown): AnswerRouteReceipt | undefined {
+  if (!value || typeof value !== "object") return;
+  const { tier, receipt } = value as Partial<AnswerRouteReceipt>;
+  if ((tier === "T0" || tier === "T1" || tier === "T2") &&
+      typeof receipt === "string" && receipt.length === 49 &&
+      receipt.startsWith(`v1.${tier}.`) && /^[A-Za-z0-9_-]{43}$/.test(receipt.slice(6))) {
+    return { tier, receipt };
+  }
+}
+
+export function higherAnswerRoute(
+  a?: AnswerRouteReceipt,
+  b?: AnswerRouteReceipt,
+): AnswerRouteReceipt | undefined {
+  return a && (!b || a.tier > b.tier) ? a : b;
+}
+
 export type ChatConversation = {
   id: string;
   title: string;
   createdAt: number;
   updatedAt: number;
   messages: ChatUIMessage[];
+  answerRoute?: AnswerRouteReceipt;
 };
 
 export type ChatHistory = {
@@ -99,6 +119,7 @@ function parseConversation(value: unknown): ChatConversation | null {
     typeof candidate.updatedAt === "number" && Number.isFinite(candidate.updatedAt)
       ? candidate.updatedAt
       : createdAt;
+  const answerRoute = parseAnswerRoute(candidate.answerRoute);
   const title = typeof candidate.title === "string" ? candidate.title.trim() : "";
   return {
     id: candidate.id.slice(0, 128),
@@ -106,6 +127,7 @@ function parseConversation(value: unknown): ChatConversation | null {
     createdAt,
     updatedAt,
     messages,
+    ...(answerRoute && { answerRoute }),
   };
 }
 
@@ -160,12 +182,22 @@ export function loadChatHistory(storage: Storage): ChatHistory {
 }
 
 export function saveChatHistory(storage: Storage, history: ChatHistory): boolean {
+  let saved: ChatConversation[] = [];
+  try {
+    saved = loadChatHistory(storage).conversations;
+  } catch {
+    // Persist the current conversation even if reading the previous copy fails.
+  }
   const all = history.conversations
     .filter((conversation) => conversation.messages.length > 0 || conversation.id === history.activeId)
-    .map((conversation) => ({
-      ...conversation,
-      messages: conversation.messages.slice(-MAX_MESSAGES),
-    }))
+    .map((conversation) => {
+      const stored = saved.find((previous) => previous.id === conversation.id);
+      return {
+        ...conversation,
+        messages: conversation.messages.slice(-MAX_MESSAGES),
+        answerRoute: higherAnswerRoute(stored?.answerRoute, conversation.answerRoute),
+      };
+    })
     .sort((a, b) => b.updatedAt - a.updatedAt);
 
   let conversations = all.slice(0, MAX_CONVERSATIONS);
