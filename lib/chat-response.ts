@@ -2,9 +2,8 @@ import { createUIMessageStream, createUIMessageStreamResponse, streamText, toUIM
 import { createTranslator, type Locale } from "next-intl";
 import { getModel, isMockModelEnabled } from "@/lib/model";
 import { generationParameters, hasCustomModelConfig } from "@/lib/model-config";
-import { buildReferenceContext, buildSystemPrompt } from "@/lib/prompt";
+import { buildReferenceContext, buildSystemPrompt, isSpoilerFreeSiloEndingQuery } from "@/lib/prompt";
 import { trimHistoryMessages } from "@/lib/context-budget";
-import { vicarReasoningOptions, type VicarReasoningEffort } from "@/lib/vicar-reasoning";
 import type { FixedSkill } from "@/lib/skill";
 import type { ChatUIMessage, ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
@@ -39,7 +38,6 @@ export async function createChatResponse({
   signal,
   skill,
   modelConfig,
-  reasoningEffort,
 }: {
   messages: ChatUIMessage[];
   question: string;
@@ -48,7 +46,6 @@ export async function createChatResponse({
   signal: AbortSignal;
   skill: FixedSkill;
   modelConfig?: ModelApiConfig;
-  reasoningEffort?: VicarReasoningEffort;
 }): Promise<Response> {
   const catalog = (await import(`@/messages/${locale}.json`)).default;
   const tMock = createTranslator({ locale, messages: catalog, namespace: "Mock" });
@@ -56,18 +53,17 @@ export async function createChatResponse({
   const generationFailed = tServer("generationFailed");
   const mock = isMockModelEnabled() && !hasCustomModelConfig(modelConfig);
   const model = mock ? undefined : getModel(modelConfig);
-  const history = trimHistoryMessages(messages.slice(0, -1));
+  const history = isSpoilerFreeSiloEndingQuery(question) ? [] : trimHistoryMessages(messages.slice(0, -1));
   const modelMessages = mock ? [] : await convertToModelMessages(history);
   const result = model
     ? streamText({
         model,
-        system: buildSystemPrompt(skill),
+        system: buildSystemPrompt(skill, question),
         messages: [
           ...modelMessages,
           { role: "user", content: buildReferenceContext(chunks, question) },
         ],
         ...generationParameters(modelConfig),
-        providerOptions: vicarReasoningOptions(reasoningEffort, modelConfig),
         abortSignal: signal,
       })
     : undefined;

@@ -13,7 +13,7 @@ import { researchRemoteReferences } from "@/lib/reference-agent";
 import { retrieveRemoteReferences } from "@/lib/remote-references";
 import { loadFixedSkill } from "@/lib/skills";
 import { filterGenericRemoteChunks, retrieveProactiveReferences, selectLocalEvidence } from "@/lib/proactive-retrieval";
-import { contextualizeQuery } from "@/lib/retrieval";
+import { contextualizeQuery, retrieveFocusedReference } from "@/lib/retrieval";
 import type { ChatUIMessage, ModelApiConfig, ReferenceChunk } from "@/lib/types";
 
 export const maxDuration = 180;
@@ -161,9 +161,6 @@ export async function POST(request: Request): Promise<Response> {
   if (!question || question.length > 4_000) {
     return jsonError(t("invalidQuestion"), 400);
   }
-  const reasoningEffort = body.reasoningEffort === "low" || body.reasoningEffort === "high"
-    ? body.reasoningEffort
-    : undefined;
 
   let skill;
   try {
@@ -198,6 +195,16 @@ export async function POST(request: Request): Promise<Response> {
     const previousQuestion = messages.slice(0, -1).reverse().find((message) => message.role === "user")
       ?.parts.find((part) => part.type === "text")?.text || "";
     const query = contextualizeQuery(question, previousQuestion);
+    const respond = async (chunks: ReferenceChunk[]) => {
+      const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig });
+      return trackCompletion(response, () => {
+        activeRequests = Math.max(0, activeRequests - 1);
+        clearTimeout(timeout);
+      });
+    };
+    const focused = retrieveFocusedReference(question, corpus);
+    if (focused) return await respond([focused]);
+
     // Keep original project names and augment the query for English canonicals.
     const routing = await resolveRetrievalQuery(query, { signal });
     let localChunks = retrieveReferencesWithMapping(query, corpus).chunks;
@@ -214,6 +221,7 @@ export async function POST(request: Request): Promise<Response> {
       : [];
     const researchedChunks = await researchRemoteReferences(query, localChunks, remoteChunks, signal, {
       enabled: modelEnabled,
+      corpus,
     });
     const mergedChunks: ReferenceChunk[] = [];
     const seen = new Set<string>();
@@ -239,11 +247,7 @@ export async function POST(request: Request): Promise<Response> {
     // or reshape evidence, and truncating before them would drop fragments the
     // earlier stages still need. Relevance order is preserved.
     const { chunks } = budgetReferenceChunks(answerChunks);
-    const response = await createChatResponse({ messages, question, chunks, locale, signal, skill, modelConfig, reasoningEffort });
-    return trackCompletion(response, () => {
-      activeRequests = Math.max(0, activeRequests - 1);
-      clearTimeout(timeout);
-    });
+    return await respond(chunks);
   } catch {
     activeRequests = Math.max(0, activeRequests - 1);
     clearTimeout(timeout);

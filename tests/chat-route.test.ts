@@ -5,6 +5,7 @@ const {
   assertPublicModelTargetMock,
   getModelMock,
   retrieveReferencesMock,
+  retrieveFocusedReferenceMock,
   retrieveRemoteReferencesMock,
   retrieveProactiveReferencesMock,
   researchRemoteReferencesMock,
@@ -13,6 +14,7 @@ const {
   assertPublicModelTargetMock: vi.fn(async () => undefined),
   getModelMock: vi.fn(() => ({})),
   retrieveReferencesMock: vi.fn(),
+  retrieveFocusedReferenceMock: vi.fn(),
   retrieveRemoteReferencesMock: vi.fn(),
   retrieveProactiveReferencesMock: vi.fn(),
   researchRemoteReferencesMock: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock("@/lib/references", () => ({ loadReferenceCorpus: async () => [] }));
 vi.mock("@/lib/retrieval", () => ({
   contextualizeQuery: (question: string) => question,
   retrieveReferences: retrieveReferencesMock,
+  retrieveFocusedReference: retrieveFocusedReferenceMock,
 }));
 vi.mock("@/lib/remote-references", () => ({ retrieveRemoteReferences: retrieveRemoteReferencesMock }));
 vi.mock("@/lib/proactive-retrieval", () => ({
@@ -59,6 +62,7 @@ describe("chat API custom model relay", () => {
     vi.clearAllMocks();
     createChatResponseMock.mockResolvedValue(new Response("ok", { headers: { "Cache-Control": "no-store" } }));
     retrieveReferencesMock.mockReturnValue({ chunks: [] });
+    retrieveFocusedReferenceMock.mockReturnValue(undefined);
     retrieveRemoteReferencesMock.mockResolvedValue([]);
     retrieveProactiveReferencesMock.mockResolvedValue([]);
     researchRemoteReferencesMock.mockResolvedValue([]);
@@ -68,17 +72,17 @@ describe("chat API custom model relay", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each([
-    ["high", "high"],
-    ["low", "low"],
-    ["max", undefined],
-    [undefined, undefined],
-  ])("forwards supported reasoning effort %s to the answer model", async (value, expected) => {
-    const response = await POST(request({ messages, reasoningEffort: value }));
+  it("passes focused canonical evidence directly to the answer model", async () => {
+    const evidence = { id: "health", content: "HTTP 500 with ok: false" };
+    retrieveFocusedReferenceMock.mockReturnValueOnce(evidence);
+    const question = "When does /api/health return 500?";
+    const response = await POST(request({ messages: [{ ...messages[0], parts: [{ type: "text", text: question }] }] }));
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("ok");
-    expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({ reasoningEffort: expected }));
+    expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({ chunks: [evidence], question }));
+    expect(retrieveRemoteReferencesMock).not.toHaveBeenCalled();
+    expect(researchRemoteReferencesMock).not.toHaveBeenCalled();
   });
 
   it("sanitizes browser settings and passes them only to the response builder", async () => {
@@ -176,7 +180,7 @@ describe("chat API custom model relay", () => {
       [local],
       [remote],
       expect.any(AbortSignal),
-      { enabled: true },
+      { enabled: true, corpus: [] },
     );
     expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({ chunks: [local, selected] }));
   });
@@ -204,7 +208,7 @@ describe("chat API custom model relay", () => {
       [],
       [remote],
       expect.any(AbortSignal),
-      { enabled: true },
+      { enabled: true, corpus: [] },
     );
     expect(createChatResponseMock).toHaveBeenCalledWith(expect.objectContaining({
       modelConfig: expect.objectContaining({ model: "visitor-model" }),
@@ -224,7 +228,7 @@ describe("chat API custom model relay", () => {
       [],
       [],
       expect.any(AbortSignal),
-      { enabled: false },
+      { enabled: false, corpus: [] },
     );
   });
 });
