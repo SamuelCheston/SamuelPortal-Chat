@@ -1,3 +1,4 @@
+import { isPortalHealthQuery, isSpoilerFreeSiloEndingQuery } from "@/lib/prompt";
 import type { ReferenceChunk } from "@/lib/types";
 import { tokenize } from "@/lib/text";
 import { contentProjects, ecosystemRoutes as ECOSYSTEM_ROUTES, type EcosystemRoute } from "@/lib/content-config";
@@ -240,7 +241,7 @@ function stackDocumentId(projectName: string): string {
   return `generated-${slugFor(projectName)}.stack`;
 }
 
-function namedProjects(query: string): string[] {
+export function namedProjects(query: string): string[] {
   return contentProjects
     .filter(({ name, aliases }) => [name, ...aliases].some((candidate) => {
       const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -307,54 +308,104 @@ function rankChunks(query: string, corpus: ReferenceChunk[]): ReferenceChunk[] {
     .map(({ chunk }) => chunk);
 }
 
+export function retrieveFocusedReference(query: string, corpus: ReferenceChunk[]): ReferenceChunk | undefined {
+  if (isPortalHealthQuery(query)) {
+    return corpus.find((chunk) => chunk.documentId === "portal" && chunk.locator === "Health endpoint response");
+  }
+  if (isSpoilerFreeSiloEndingQuery(query)) {
+    return corpus.find((chunk) => chunk.documentId === "project-further" && chunk.locator === "Ending count and acceptance coverage");
+  }
+}
+
+type GapVariant = "contact" | "license" | "mobile" | "clarify" | "identity";
+
+type RetrievalIntent =
+  | { kind: "siteInfo" }
+  | { kind: "timeline"; sections: string[] }
+  | { kind: "stack"; projects: string[] }
+  | { kind: "singleProject" }
+  | { kind: "frontend" }
+  | { kind: "route"; route: EcosystemRoute }
+  | { kind: "details" }
+  | { kind: "startHere" }
+  | { kind: "portfolio"; listRequested: boolean }
+  | { kind: "navigation" }
+  | { kind: "gap"; variant: GapVariant }
+  | { kind: "default" };
+
+// Each question-type signal is judged only by the question text and the corpus.
+// They no longer negate one another: the single ordered table in `resolveIntent`
+// decides which one wins, so adding or reordering a rule cannot silently change
+// the others.
+function detectSignals(query: string, corpus: ReferenceChunk[]) {
+  return {
+    siteInfo: isSiteInfoQuery(query),
+    timelineSections: historySections(query),
+    details: projectDetails(query, corpus),
+    stackProjects: namedProjects(query),
+    route: ecosystemRoute(query),
+    conceptQuery: /生态|组合|配合|怎么|如何|哪些|哪个|make up|fit together|work with/i.test(query),
+    frontendQuery: FRONTEND_COMPONENT_QUERY.test(query) && FRONTEND_TECH_QUERY.test(query),
+    stackQuery: isStackQuery(query),
+    strongStackQuery: STRONG_STACK_QUERY.test(query),
+    startHereQuery: START_HERE_QUERY.test(query),
+    portfolioQuery: isPortfolioQuery(query),
+    listRequested: /全部|完整|所有|清单|列出|\bevery\b|\ball\b|full list/i.test(query),
+    navigationQuery: isNavigationQuery(query),
+    contactQuery: CONTACT_QUERY.test(query),
+    identityQuery: IDENTITY_QUERY.test(query),
+    licenseQuery: LICENSE_QUERY.test(query),
+    mobileQuery: MOBILE_APP_QUERY.test(query),
+    ambiguousQuery: AMBIGUOUS_QUERY.test(query.trim()),
+  };
+}
+
+function resolveIntent(signals: ReturnType<typeof detectSignals>): RetrievalIntent {
+  const { details, stackProjects, route } = signals;
+  if (signals.siteInfo) return { kind: "siteInfo" };
+  if (signals.timelineSections.length > 0) return { kind: "timeline", sections: signals.timelineSections };
+  // Component-position words make this a front-end/desktop question even when
+  // it also matches the generic stack pattern. No project is named, so it stays
+  // out of the named-stack path and uses the design/front-end evidence instead.
+  if (signals.frontendQuery && details.length === 0 && stackProjects.length === 0) return { kind: "frontend" };
+  if (signals.strongStackQuery || (stackProjects.length > 0 && signals.stackQuery)) return { kind: "stack", projects: stackProjects };
+  if (details.length === 1 && !signals.conceptQuery) return { kind: "singleProject" };
+  if (route) return { kind: "route", route };
+  if (details.length > 0) return { kind: "details" };
+  if (signals.startHereQuery) return { kind: "startHere" };
+  if (signals.portfolioQuery) return { kind: "portfolio", listRequested: signals.listRequested };
+  if (signals.navigationQuery) return { kind: "navigation" };
+  // Identity, contact, licensing, platform and pronoun-only questions name no
+  // project, so their Chinese wording cannot reach the token-coverage gate. Pin
+  // the exact local evidence as a floor — but unlike before it no longer locks
+  // out the ranked chunks that share the remaining budget.
+  if (signals.contactQuery) return { kind: "gap", variant: "contact" };
+  if (signals.licenseQuery) return { kind: "gap", variant: "license" };
+  if (signals.mobileQuery) return { kind: "gap", variant: "mobile" };
+  if (signals.ambiguousQuery && stackProjects.length === 0) return { kind: "gap", variant: "clarify" };
+  if (signals.identityQuery) return { kind: "gap", variant: "identity" };
+  return { kind: "default" };
+}
+
 export function retrieveReferences(query: string, corpus: ReferenceChunk[]): RetrievalResult {
   if (corpus.length === 0) return { chunks: [] };
+  const focusedEvidence = retrieveFocusedReference(query, corpus);
+  if (focusedEvidence) return { chunks: [focusedEvidence] };
 
   // Directory-style structural blocks are navigation only. They are kept out
   // of the ranking pool and added back solely when the question asks for them.
   const answerCorpus = corpus.filter((chunk) => !isStructuralChunk(chunk) && !isSiteInfoChunk(chunk));
 
-  const siteInfo = isSiteInfoQuery(query);
-  const timeline = siteInfo ? [] : historySections(query);
-  const details = projectDetails(query, corpus);
-  const conceptQuery = /生态|组合|配合|怎么|如何|哪些|哪个|make up|fit together|work with/i.test(query);
-  const timelineIntent = timeline.length > 0;
-  const stackProjects = !siteInfo && !timelineIntent ? namedProjects(query) : [];
-  // Component-position words make this a front-end/desktop question even when
-  // it also matches the generic stack pattern. No project is named, so keep it
-  // out of the named-stack path and route it to the design/front-end evidence.
-  const frontendQuery = !siteInfo && !timelineIntent && details.length === 0 && stackProjects.length === 0 &&
-    FRONTEND_COMPONENT_QUERY.test(query) && FRONTEND_TECH_QUERY.test(query);
-  const stackIntent = !siteInfo && !timelineIntent && !frontendQuery &&
-    (STRONG_STACK_QUERY.test(query) || (stackProjects.length > 0 && isStackQuery(query)));
-  const singleProject = !siteInfo && !timelineIntent && !stackIntent && details.length === 1 && !conceptQuery;
-  const frontendIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && frontendQuery;
-  const route = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent ? ecosystemRoute(query) : undefined;
-  const startHereIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject &&
-    !frontendIntent && details.length === 0 && START_HERE_QUERY.test(query);
-  const portfolio = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !startHereIntent && details.length === 0 && isPortfolioQuery(query);
-  const detailsIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !portfolio && details.length > 0;
-  const navigation = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent && !route && !portfolio && !detailsIntent && isNavigationQuery(query);
-  // Identity, contact, licensing, platform and pronoun-only questions name no
-  // project. Their Chinese wording cannot reach the token-coverage gate, so
-  // route them to the exact local evidence instead of letting the gate drop
-  // every chunk. Named-project questions keep their single-project path.
-  const genericGapQuery = !siteInfo && !timelineIntent && !stackIntent && !singleProject &&
-    !frontendIntent && !route && !portfolio && !detailsIntent && !navigation && !startHereIntent;
-  const contactIntent = genericGapQuery && CONTACT_QUERY.test(query);
-  const licenseIntent = genericGapQuery && !contactIntent && LICENSE_QUERY.test(query);
-  const mobileIntent = genericGapQuery && !contactIntent && !licenseIntent && details.length === 0 && MOBILE_APP_QUERY.test(query);
-  const clarifyIntent = genericGapQuery && !contactIntent && !licenseIntent && !mobileIntent &&
-    details.length === 0 && stackProjects.length === 0 && AMBIGUOUS_QUERY.test(query.trim());
-  const identityIntent = genericGapQuery && !contactIntent && !licenseIntent && !mobileIntent && !clarifyIntent &&
-    IDENTITY_QUERY.test(query);
-  const listRequested = portfolio && /全部|完整|所有|清单|列出|\bevery\b|\ball\b|full list/i.test(query);
+  const signals = detectSignals(query, corpus);
+  const intent = resolveIntent(signals);
+  const { details, stackProjects } = signals;
 
   const expandedQuery = [
     query,
-    ...(route ? sectionNames("ecosystems", route.section) : []),
-    ...(route?.projects || []),
-    ...timeline,
+    ...(intent.kind === "route"
+      ? [...sectionNames("ecosystems", intent.route.section), ...(intent.route.projects || [])]
+      : []),
+    ...(intent.kind === "timeline" ? intent.sections : []),
   ].filter(Boolean).join(" ");
 
   const selected: ReferenceChunk[] = [];
@@ -378,91 +429,107 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
   };
 
   let limit = MAX_RESULTS;
-  if (siteInfo) {
-    add(fromDocument("welcome", "隐私与对话历史") || corpus.find(isSiteInfoChunk));
-    limit = 1;
-  } else if (timelineIntent) {
-    for (const section of timeline) add(fromDocument("history", section));
-    limit = MAX_TIMELINE_RESULTS;
-  } else if (stackIntent) {
-    for (const project of stackProjects) {
-      const documentId = stackDocumentId(project);
-      const chunks = corpus.filter((candidate) => candidate.documentId === documentId);
-      const evidence = chunks.filter(isStackEvidenceChunk);
-      for (const chunk of evidence.length > 0 ? evidence : chunks) add(chunk);
+  switch (intent.kind) {
+    case "siteInfo":
+      // Privacy answers must come from the gated welcome chunk alone.
+      add(fromDocument("welcome", "隐私与对话历史") || corpus.find(isSiteInfoChunk));
+      limit = 1;
+      break;
+    case "timeline":
+      for (const section of intent.sections) add(fromDocument("history", section));
+      limit = MAX_TIMELINE_RESULTS;
+      break;
+    case "stack":
+      for (const project of stackProjects) {
+        const documentId = stackDocumentId(project);
+        const chunks = corpus.filter((candidate) => candidate.documentId === documentId);
+        const evidence = chunks.filter(isStackEvidenceChunk);
+        for (const chunk of evidence.length > 0 ? evidence : chunks) add(chunk);
+      }
+      limit = stackProjects.length > 0 ? MAX_STACK_RESULTS : MAX_RESULTS;
+      break;
+    case "singleProject":
+      add(details[0]);
+      limit = MAX_SINGLE_PROJECT_RESULTS;
+      break;
+    case "frontend":
+      add(fromDocument("ecosystems", "设计系统与前端装配"));
+      for (const project of FRONTEND_FURTHER_PROJECTS) add(fromProjectDocument(project));
+      for (const project of FRONTEND_STACK_PROJECTS) {
+        const documentId = stackDocumentId(project);
+        const stackChunks = corpus.filter((candidate) => candidate.documentId === documentId);
+        const evidence = stackChunks.filter(isStackEvidenceChunk);
+        add((evidence.length > 0 ? primaryStackChunk(evidence) : undefined) ?? stackChunks[0]);
+      }
+      limit = MAX_FRONTEND_RESULTS;
+      break;
+    case "gap": {
+      if (intent.variant === "contact") {
+        for (const documentId of IDENTITY_DOCUMENTS) {
+          add(corpus.find((chunk) => chunk.documentId === documentId));
+        }
+        add(fromProjectsEntry(corpus, "SamuelCheston"));
+        add(projectDocumentationEntry(corpus));
+      } else if (intent.variant === "identity") {
+        for (const documentId of IDENTITY_DOCUMENTS) {
+          add(corpus.find((chunk) => chunk.documentId === documentId));
+        }
+        add(fromProjectsEntry(corpus, "SamuelCheston"));
+      } else if (intent.variant === "license") {
+        for (const chunk of licenseEvidence(corpus, MAX_LICENSE_RESULTS)) add(chunk);
+        add(fromProjectsEntry(corpus, "SamuelCheston"));
+        add(projectDocumentationEntry(corpus));
+        add(fromDocument("portal", "What it shares"));
+        add(fromDocument("projects", "Project map"));
+        add(fromDocument("projects", "Complete project list"));
+      } else if (intent.variant === "mobile") {
+        for (const project of DESKTOP_CLIENT_PROJECTS) add(fromProjectsEntry(corpus, project));
+        add(fromDocument("projects", "Project map"));
+      } else {
+        add(fromDocument("projects", "Project map"));
+        add(fromDocument("projects", "Complete project list"));
+      }
+      // The pinned evidence is a floor, not a ceiling: token-ranked chunks may
+      // still share the remaining budget.
+      limit = Math.max(selected.length, MAX_RESULTS);
+      break;
     }
-    limit = stackProjects.length > 0 ? MAX_STACK_RESULTS : MAX_RESULTS;
-  } else if (singleProject) {
-    add(details[0]);
-    limit = MAX_SINGLE_PROJECT_RESULTS;
-  } else if (frontendIntent) {
-    add(fromDocument("ecosystems", "设计系统与前端装配"));
-    for (const project of FRONTEND_FURTHER_PROJECTS) add(fromProjectDocument(project));
-    for (const project of FRONTEND_STACK_PROJECTS) {
-      const documentId = stackDocumentId(project);
-      const stackChunks = corpus.filter((candidate) => candidate.documentId === documentId);
-      const evidence = stackChunks.filter(isStackEvidenceChunk);
-      add((evidence.length > 0 ? primaryStackChunk(evidence) : undefined) ?? stackChunks[0]);
-    }
-    limit = MAX_FRONTEND_RESULTS;
-  } else if (contactIntent) {
-    for (const documentId of IDENTITY_DOCUMENTS) {
-      add(corpus.find((chunk) => chunk.documentId === documentId));
-    }
-    add(fromProjectsEntry(corpus, "SamuelCheston"));
-    add(projectDocumentationEntry(corpus));
-    limit = Math.max(selected.length, 1);
-  } else if (identityIntent) {
-    for (const documentId of IDENTITY_DOCUMENTS) {
-      add(corpus.find((chunk) => chunk.documentId === documentId));
-    }
-    add(fromProjectsEntry(corpus, "SamuelCheston"));
-    limit = Math.max(selected.length, 1);
-  } else if (licenseIntent) {
-    for (const chunk of licenseEvidence(corpus, MAX_LICENSE_RESULTS)) add(chunk);
-    add(fromProjectsEntry(corpus, "SamuelCheston"));
-    add(projectDocumentationEntry(corpus));
-    add(fromDocument("portal", "What it shares"));
-    add(fromDocument("projects", "Project map"));
-    add(fromDocument("projects", "Complete project list"));
-    limit = Math.max(selected.length, 1);
-  } else if (mobileIntent) {
-    for (const project of DESKTOP_CLIENT_PROJECTS) add(fromProjectsEntry(corpus, project));
-    add(fromDocument("projects", "Project map"));
-    limit = Math.max(selected.length, 1);
-  } else if (clarifyIntent) {
-    add(fromDocument("projects", "Project map"));
-    add(fromDocument("projects", "Complete project list"));
-    limit = Math.max(selected.length, 1);
-  } else if (detailsIntent) {
-    for (const chunk of details) add(chunk);
-    limit = MAX_SINGLE_PROJECT_RESULTS;
-  } else if (route) {
-    add(fromDocument("ecosystems", route.section));
-    for (const project of route.required || []) add(fromProjectDocument(project));
-    limit = (route.required?.length || 0) + 1 + MAX_ECOSYSTEM_SUPPLEMENTS;
-  } else if (portfolio) {
-    add(fromDocument("projects", "作品总览"));
-    add(fromDocument("projects", "Samuel 的项目目录"));
-    add(fromDocument("ecosystems", "MatchCore 生态全景"));
-    if (listRequested) add(fromDocument("projects", "完整项目清单"));
-    limit = listRequested ? MAX_PORTFOLIO_RESULTS : MAX_PORTFOLIO_RESULTS - 1;
-  } else if (startHereIntent) {
-    add(fromDocument("projects", "Project map"));
-    add(fromDocument("ecosystems", "What MatchCore is"));
-    for (const project of START_HERE_PROJECTS) add(fromProjectsEntry(corpus, project) || fromProjectDocument(project));
-    add(fromDocument("ecosystems", "Silo40 versus MartialArtSchool"));
-    limit = MAX_START_HERE_RESULTS;
-  } else if (navigation) {
-    add(fromDocument("projects", "项目文档入口"));
-    limit = 1;
+    case "details":
+      for (const chunk of details) add(chunk);
+      limit = MAX_SINGLE_PROJECT_RESULTS;
+      break;
+    case "route":
+      add(fromDocument("ecosystems", intent.route.section));
+      for (const project of intent.route.required || []) add(fromProjectDocument(project));
+      limit = (intent.route.required?.length || 0) + 1 + MAX_ECOSYSTEM_SUPPLEMENTS;
+      break;
+    case "portfolio":
+      add(fromDocument("projects", "作品总览"));
+      add(fromDocument("projects", "Samuel 的项目目录"));
+      add(fromDocument("ecosystems", "MatchCore 生态全景"));
+      if (intent.listRequested) add(fromDocument("projects", "完整项目清单"));
+      limit = intent.listRequested ? MAX_PORTFOLIO_RESULTS : MAX_PORTFOLIO_RESULTS - 1;
+      break;
+    case "startHere":
+      add(fromDocument("projects", "Project map"));
+      add(fromDocument("ecosystems", "What MatchCore is"));
+      for (const project of START_HERE_PROJECTS) add(fromProjectsEntry(corpus, project) || fromProjectDocument(project));
+      add(fromDocument("ecosystems", "Silo40 versus MartialArtSchool"));
+      limit = MAX_START_HERE_RESULTS;
+      break;
+    case "navigation":
+      add(fromDocument("projects", "项目文档入口"));
+      limit = 1;
+      break;
+    case "default":
+      break;
   }
 
   const ranked = rankChunks(expandedQuery, answerCorpus);
   const namedStackIds = new Set(stackProjects.map(stackDocumentId));
   const isNamedStackChunk = (chunk: ReferenceChunk) => isStackEvidenceChunk(chunk) && namedStackIds.has(chunk.documentId);
-  const priorityStack = stackProjects.length > 0 ? isNamedStackChunk : isStackEvidenceChunk;
-  if (stackIntent && stackProjects.length === 0) {
+
+  if (intent.kind === "stack" && stackProjects.length === 0) {
     // Generic "what stack do these projects use" questions name no project.
     // Stack shards are structural evidence, so take one per project across the
     // corpus instead of rejecting the result through token coverage. Within a
@@ -486,21 +553,18 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
       .slice(0, limit)
       .map((documentId) => primaryStackChunk(byProject.get(documentId) || []))
       .filter((chunk): chunk is ReferenceChunk => Boolean(chunk));
-    if (primary.length === 0) return { chunks: [] };
+    if (primary.length === 0 && selected.length === 0) return { chunks: [] };
     for (const chunk of primary) add(chunk);
-    return { chunks: selected };
-  }
-  const ordered = stackIntent
-    ? [...ranked.filter(priorityStack), ...ranked.filter((chunk) => !priorityStack(chunk))]
-    : ranked;
-  const defaultIntent = !siteInfo && !timelineIntent && !stackIntent && !singleProject && !frontendIntent &&
-    !detailsIntent && !route && !portfolio && !navigation && !startHereIntent && !contactIntent && !identityIntent &&
-    !licenseIntent && !mobileIntent && !clarifyIntent;
-  if (defaultIntent && ranked.length > 0 && queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE) {
+    // Unlike before, the generic-stack result no longer returns on its own: the
+    // token ranking may still add non-stack context within the remaining budget.
+  } else if (selected.length === 0 &&
+    (ranked.length === 0 || queryCoverage(query, ranked[0]) < MIN_QUERY_COVERAGE)) {
+    // Nothing was pinned and the best token match barely overlaps the question:
+    // treat it as "no material" instead of guessing.
     return { chunks: [] };
   }
 
-  if (stackProjects.length > 0) {
+  if (stackProjects.length > 0 && intent.kind !== "siteInfo" && intent.kind !== "timeline") {
     // Only the named projects' stack shards may fill the stack budget, and one
     // slot per named project stays for its role/location chunk (the stack
     // budget keeps at least one slot).
@@ -525,8 +589,12 @@ export function retrieveReferences(query: string, corpus: ReferenceChunk[]): Ret
     return { chunks: selected };
   }
 
-  for (const chunk of ordered) {
+  const pinnedStackDocuments = new Set(selected.filter(isStackChunk).map((chunk) => chunk.documentId));
+  for (const chunk of ranked) {
     if (selected.length >= limit) break;
+    // A project already represented by its primary stack shard needs no second
+    // shard; a second one would crowd out the non-stack context instead.
+    if (intent.kind === "stack" && isStackChunk(chunk) && pinnedStackDocuments.has(chunk.documentId)) continue;
     add(chunk);
   }
   // A front-end/desktop question can be translated into a component-only query
