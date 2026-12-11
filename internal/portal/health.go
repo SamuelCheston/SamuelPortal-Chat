@@ -1,0 +1,105 @@
+package portal
+
+import (
+	"maps"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"time"
+)
+
+type routingHealth struct {
+	Total                   int      `json:"total"`
+	Mapped                  int      `json:"mapped"`
+	Model                   int      `json:"model"`
+	Fallback                int      `json:"fallback"`
+	LastAt                  *string  `json:"lastAt"`
+	LastSource              *string  `json:"lastSource"`
+	LastMatched             []string `json:"lastMatched"`
+	ModelTranslationEnabled bool     `json:"modelTranslationEnabled"`
+}
+
+func (s *server) recordRouting(routing queryRouting, question string) {
+	if routing.Source == "focused" || routing.Source == "fallback" && !hasCJK(question) {
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.routing.Total++
+	s.routing.LastAt, s.routing.LastSource = &now, &routing.Source
+	s.routing.LastMatched = routing.Matched
+	switch routing.Source {
+	case "mapped":
+		s.routing.Mapped++
+	case "model":
+		s.routing.Model++
+	default:
+		s.routing.Fallback++
+	}
+}
+
+func (s *server) health(w http.ResponseWriter, _ *http.Request) {
+	corpus, err := loadCorpus(s.config.DataRoot)
+	status := http.StatusOK
+	if err != nil {
+		status = http.StatusInternalServerError
+		corpus.language.ChineseFallbacks = []string{}
+	}
+	model := s.config.Chat.health(s.config.Mock)
+	s.mu.Lock()
+	remote, research, budget, routing, translation := s.remote, s.research, s.budget, s.routing, s.translations
+	research.BySource = maps.Clone(research.BySource)
+	translation.InFlight = len(s.translationPending)
+	s.mu.Unlock()
+	routing.ModelTranslationEnabled = s.config.QueryTranslation
+	translation.Enabled = s.config.ChunkTranslation && !s.config.Mock
+	_ = readJSONFile(filepath.Join(translationDirectory(s.config.CacheRoot), ".prewarm.json"), 128_000, &translation.Prewarm)
+	writeJSON(w, status, map[string]any{
+		"ok": err == nil, "buildId": s.config.BuildID, "referenceVersion": s.config.ReferenceVersion, "referenceCount": corpus.count, "modelMode": model["mode"],
+		"modelTarget": model, "researchModelTarget": s.config.Research.health(s.config.Mock), "remoteReferences": remote,
+		"referenceSync": syncHealth(s.config.DataRoot, s.config.GitHubToken != ""), "referenceAgent": research,
+		"contextBudget": budget, "referenceLanguage": corpus.language, "queryRouting": routing, "translationCache": translation,
+	})
+}
+
+func syncHealth(root string, token bool) map[string]any {
+	directory := filepath.Join(root, "content", "references", "generated")
+	var state struct {
+		LastRunAt         *string
+		LastSuccessAt     *string
+		LastFullSuccessAt *string
+		GitHub            struct{ Authenticated *bool }
+		Warnings          []string
+		TranslationQueue  []any
+	}
+	var running struct{ StartedAt *string }
+	status := "not-run"
+	if readJSONFile(filepath.Join(directory, ".sync-state.json"), 2<<20, &state) {
+		status = "ran"
+	}
+	warnings := []string{}
+	limit := 5000
+	if !token {
+		limit = 60
+		warnings = append(warnings, "GitHub 未认证：API 配额 60 次/小时，可能不完整")
+	}
+	warnings = append(warnings, state.Warnings...)
+	if readJSONFile(filepath.Join(directory, ".sync-running.json"), 128_000, &running) {
+		status = "interrupted"
+		if running.StartedAt == nil {
+			unknown := "unknown"
+			running.StartedAt = &unknown
+		}
+		warnings = append(warnings, "上次资料同步未完成，当前语料可能不完整；请重新运行同步。")
+	}
+	return map[string]any{
+		"status": status, "runningSince": running.StartedAt, "lastRunAt": state.LastRunAt, "lastSuccessAt": state.LastSuccessAt,
+		"lastFullSuccessAt": state.LastFullSuccessAt, "translationPending": len(state.TranslationQueue),
+		"github": map[string]any{
+			"tokenConfigured": token, "limitPerHour": limit, "mayBeIncomplete": !token || status == "interrupted",
+			"lastRunAuthenticated": state.GitHub.Authenticated,
+		},
+		"warnings": slices.Compact(warnings),
+	}
+}
