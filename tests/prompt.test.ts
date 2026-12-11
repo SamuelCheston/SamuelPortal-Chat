@@ -115,11 +115,9 @@ describe("prompt boundaries", () => {
     const raw = await readFile(path.join(process.cwd(), "content", "skills", "portal-fixed", "SKILL.md"), "utf8");
     const prompt = buildSystemPrompt(parseFixedSkill(raw));
     const tokens = getEncoding("cl100k_base").encode(prompt).length;
-    // Raised from 1934 to 2100 after the trimming work reached 1924. The old
-    // limit forced deleting an existing rule for every new wording; 2100 still
-    // catches bloat (the pre-trim prompt was 2971) while leaving room for
-    // targeted rules.
-    expect(tokens).toBeLessThanOrEqual(2_100);
+    // 2100 是"每加一条题型规则就得先删一条"的产物。提示词收敛为不变量后实测
+    // 1187 token，这里压到 1400：既留出手工配置的空间，也不允许再靠堆题型规则长大。
+    expect(tokens).toBeLessThanOrEqual(1_400);
   });
 
   it("marks needs-translation references so answers do not present them as English canonical sources", () => {

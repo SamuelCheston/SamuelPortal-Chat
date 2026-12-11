@@ -47,9 +47,11 @@ describe("fixed skill", () => {
     expect(skill.instructions).toContain("status: temporary");
     expect(skill.instructions).not.toContain("不要求访客核查");
     expect(skill.instructions).not.toContain("不把简单问题扩成证据清单");
-    expect(skill.instructions).toContain("有资料时：整体答不全");
-    expect(skill.instructions).toContain("reference_set 为空时：只用一句明确否定");
-    expect(skill.instructions).toContain("不要补作品构成、技术栈、许可证或经历");
+    // 回答协议只归系统提示一处；Skill 再抄一遍就会和系统提示的口径互相拉扯。
+    expect(skill.instructions).toContain("像主人面对面介绍作品");
+    expect(skill.instructions).not.toContain("有资料时：整体答不全");
+    expect(skill.instructions).not.toContain("reference_set 为空时");
+    expect(skill.instructions).not.toContain("中英文资料并存时");
   });
 
   it("injects the fixed skill into the trusted system prompt", () => {
