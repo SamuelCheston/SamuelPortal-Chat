@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sourceLanguage": "en",
+  "projects": [
+    {
+      "name": "Armorial-Core",
+      "displayName": "Armorial-Core",
+      "repository": "https://github.com/CoreMatch/Armorial-Core",
+      "aliases": ["HRPAuth"]
+    }
+  ],
+  "ecosystems": []
+}

@@ -1,0 +1,32 @@
+data: {"type":"start","messageId":"WO2MjZkLbiedjQvI"}
+
+data: {"type":"text-start","id":"answer"}
+
+data: {"type":"text-delta","id":"answer","delta":"This is a local mo"}
+
+data: {"type":"text-delta","id":"answer","delta":"ck answer; no exte"}
+
+data: {"type":"text-delta","id":"answer","delta":"rnal model was cal"}
+
+data: {"type":"text-delta","id":"answer","delta":"led.\n\nYou asked: “"}
+
+data: {"type":"text-delta","id":"answer","delta":"What does /api/hea"}
+
+data: {"type":"text-delta","id":"answer","delta":"lth return?”. Once"}
+
+data: {"type":"text-delta","id":"answer","delta":" the model service"}
+
+data: {"type":"text-delta","id":"answer","delta":" is configured, th"}
+
+data: {"type":"text-delta","id":"answer","delta":"is will answer dir"}
+
+data: {"type":"text-delta","id":"answer","delta":"ectly from my proj"}
+
+data: {"type":"text-delta","id":"answer","delta":"ect material."}
+
+data: {"type":"text-end","id":"answer"}
+
+data: {"type":"finish","finishReason":"stop"}
+
+data: [DONE]
+

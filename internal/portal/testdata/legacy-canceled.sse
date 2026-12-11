@@ -1,0 +1,8 @@
+data: {"type":"start","messageId":"0o1goNyaSd8eD63C"}
+
+data: {"type":"start-step"}
+
+data: {"type":"text-start","id":"txt-0"}
+
+data: {"type":"text-delta","id":"txt-0","delta":"Captured legacy delta"}
+

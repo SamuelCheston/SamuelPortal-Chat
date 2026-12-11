@@ -1,0 +1,10 @@
+data: {"type":"start","messageId":"DAvwCI59Lhx6KyPQ"}
+
+data: {"type":"start-step"}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish","finishReason":"stop"}
+
+data: [DONE]
+
