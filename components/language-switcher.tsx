@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useContext, useState, useTransition } from "react";
 import CheckRounded from "@mui/icons-material/CheckRounded";
 import LanguageRounded from "@mui/icons-material/LanguageRounded";
 import { IconButton, ListItemText, Menu, MenuItem, Tooltip } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from "@/lib/locale";
+
+import { LocaleSelection, type PortalLocale } from "@/lib/locale-selection";
 
 const LANGUAGES = [
   { locale: "en", label: "English" },
@@ -20,15 +21,18 @@ function saveLocale(locale: string) {
 export function LanguageSwitcher() {
   const t = useTranslations("Language");
   const locale = useLocale();
-  const router = useRouter();
+  const updateLocale = useContext(LocaleSelection);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const selectLanguage = (nextLocale: string) => {
+  const selectLanguage = (nextLocale: PortalLocale) => {
     setAnchorEl(null);
     if (nextLocale === locale) return;
     saveLocale(nextLocale);
-    startTransition(() => router.refresh());
+    startTransition(() => {
+      if (updateLocale) updateLocale(nextLocale);
+      else window.location.reload();
+    });
   };
 
   return (
