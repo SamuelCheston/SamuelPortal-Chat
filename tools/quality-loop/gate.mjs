@@ -18,6 +18,7 @@ import { buildRound } from "./build.mjs";
 //   node tools/quality-loop/gate.mjs --min 22
 //
 // Env: OPENAI_API_KEY (required), OPENAI_BASE_URL, OPENAI_MODEL,
+//      QUALITY_JUDGE_API_KEY, QUALITY_JUDGE_BASE_URL, QUALITY_JUDGE_MODEL,
 //      GITHUB_TOKEN (strongly recommended for remote questions),
 //      MOCK_MODEL must not be "true".
 
@@ -30,6 +31,10 @@ function parseArgs(argv) {
     concurrency: 4,
     min: null,
     label: "",
+    buildOnly: false,
+    requestsFrom: "",
+    questions: "",
+    requireIndependentJudge: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -44,6 +49,10 @@ function parseArgs(argv) {
     else if (arg === "--concurrency") options.concurrency = Number(next());
     else if (arg === "--min") options.min = Number(next());
     else if (arg === "--label") options.label = next();
+    else if (arg === "--build-only") options.buildOnly = true;
+    else if (arg === "--requests-from") options.requestsFrom = next();
+    else if (arg === "--questions") options.questions = next();
+    else if (arg === "--require-independent-judge") options.requireIndependentJudge = true;
     else if (arg === "--help" || arg === "-h") options.help = true;
     else throw new Error(`unknown argument: ${arg}`);
   }
@@ -58,6 +67,9 @@ function parseArgs(argv) {
   }
   if (options.min !== null && !Number.isFinite(options.min)) {
     throw new Error("--min must be a number");
+  }
+  if (options.requestsFrom && (options.buildOnly || options.questions)) {
+    throw new Error("--requests-from already fixes the questions and requests");
   }
   return options;
 }
@@ -159,7 +171,7 @@ function createChat({ apiKey, baseURL, modelName }) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(180_000),
@@ -257,32 +269,72 @@ function judgePrompt(question, evidence, answer) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) {
-    console.log("Usage: node tools/quality-loop/gate.mjs [--rounds N] [--remote on|off] [--concurrency N] [--min SCORE] [--label NAME]");
+    console.log("Usage: node tools/quality-loop/gate.mjs [--rounds N] [--remote on|off] [--concurrency N] [--min SCORE] [--label NAME] [--build-only] [--questions FILE] [--requests-from DIR] [--require-independent-judge]");
     return;
   }
 
   await loadEnvFile(path.join(root, ".env.local"));
   await loadEnvFile(path.join(root, ".env"));
 
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const gateDir = path.join(root, ".quality-loop", `gate-${options.label || stamp}`);
+  const questionsFile = options.questions ? path.resolve(options.questions) : undefined;
+  if (options.buildOnly) {
+    await buildRound({ root, questionsFile, remoteMode: options.remote, outDir: path.join(gateDir, "round-1") });
+    return;
+  }
+
   if (process.env.MOCK_MODEL === "true") {
     throw new Error("MOCK_MODEL=true only returns canned answers; unset it before running the gate");
   }
   const apiKey = process.env.OPENAI_API_KEY?.trim();
-  const baseURL = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+  const baseURL = (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
   if (!apiKey) throw new Error("OPENAI_API_KEY is required (set it in the environment or .env.local)");
   const modelName = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
-  if (options.remote === "on" && !process.env.GITHUB_TOKEN?.trim()) {
+  const judgeURL = (process.env.QUALITY_JUDGE_BASE_URL?.trim() || baseURL).replace(/\/+$/, "");
+  const configuredJudgeKey = process.env.QUALITY_JUDGE_API_KEY?.trim();
+  const configuredJudgeModel = process.env.QUALITY_JUDGE_MODEL?.trim();
+  if (!configuredJudgeModel && (judgeURL !== baseURL || configuredJudgeKey)) {
+    throw new Error("QUALITY_JUDGE_MODEL is required when configuring a judge endpoint or key");
+  }
+  const judgeModel = configuredJudgeModel || modelName;
+  const independentJudge = judgeURL !== baseURL || judgeModel !== modelName;
+  if (options.requireIndependentJudge && !independentJudge) {
+    throw new Error("--require-independent-judge requires a separate judge model or endpoint");
+  }
+  if (!options.requestsFrom && options.remote === "on" && !process.env.GITHUB_TOKEN?.trim()) {
     console.warn("warning: GITHUB_TOKEN is empty; anonymous GitHub API quota may fail the remote questions");
   }
 
   const chat = createChat({ apiKey, baseURL, modelName });
-
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const label = options.label || stamp;
-  const gateDir = path.join(root, ".quality-loop", `gate-${label}`);
+  const judge = createChat({
+    apiKey: configuredJudgeKey || (judgeURL === baseURL ? apiKey : undefined),
+    baseURL: judgeURL,
+    modelName: judgeModel,
+  });
+  const requestsFrom = options.requestsFrom ? path.resolve(options.requestsFrom) : null;
+  let snapshot;
+  const snapshotRequests = new Map();
+  if (requestsFrom) {
+    const results = JSON.parse(await readFile(path.join(requestsFrom, "meta.json"), "utf8"));
+    if (!Array.isArray(results) || results.length === 0 ||
+        results.some((item) => !item || !/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(item.id ?? "")) ||
+        new Set(results.map(({ id }) => id)).size !== results.length) {
+      throw new Error("invalid request snapshot metadata");
+    }
+    snapshot = {
+      results: results.map((item) => ({ ...item, promptFile: path.join(requestsFrom, "requests", `${item.id}.txt`) })),
+      systemTokens: results[0].systemTokens,
+    };
+    // Validate the whole snapshot before any request is sent to either provider.
+    await Promise.all(snapshot.results.map(async ({ id, promptFile }) => {
+      snapshotRequests.set(id, parseRequest(await readFile(promptFile, "utf8")));
+    }));
+  }
+  const remote = requestsFrom ? "snapshot" : options.remote;
   await mkdir(gateDir, { recursive: true });
 
-  console.log(`quality gate: model=${modelName} rounds=${options.rounds} remote=${options.remote} concurrency=${options.concurrency}`);
+  console.log(`quality gate: model=${modelName} judge=${judgeModel} independentJudge=${independentJudge} rounds=${options.rounds} remote=${remote} concurrency=${options.concurrency}`);
   console.log(`output: ${gateDir}`);
 
   const rounds = [];
@@ -290,8 +342,9 @@ async function main() {
     const outDir = path.join(gateDir, `round-${round}`);
     const startedAt = Date.now();
     console.log(`\n== round ${round}/${options.rounds}: building requests`);
-    const { results: questions, systemTokens } = await buildRound({
+    const { results: questions, systemTokens } = snapshot ?? await buildRound({
       root,
+      questionsFile,
       remoteMode: options.remote,
       outDir,
       log: (line) => console.log(`  ${line}`),
@@ -301,8 +354,7 @@ async function main() {
 
     const answerStartedAt = Date.now();
     const answers = await pool(questions, options.concurrency, async (question) => {
-      const raw = await readFile(question.promptFile, "utf8");
-      const { system, history, user } = parseRequest(raw);
+      const { system, history, user } = snapshotRequests.get(question.id) ?? parseRequest(await readFile(question.promptFile, "utf8"));
       try {
         const answer = (await withRetry(() => chat({
           system,
@@ -338,11 +390,10 @@ async function main() {
           reason: `answer call failed: ${answer.error}`,
         };
       }
-      const raw = await readFile(question.promptFile, "utf8");
-      const { user } = parseRequest(raw);
+      const { user } = snapshotRequests.get(question.id) ?? parseRequest(await readFile(question.promptFile, "utf8"));
       let rawJudge = "";
       try {
-        rawJudge = await withRetry(() => chat({
+        rawJudge = await withRetry(() => judge({
           system: "你是严格的质量评分员。只输出要求的 JSON。",
           messages: [{ role: "user", content: judgePrompt(question, user, answer.answer) }],
           temperature: 0,
@@ -367,17 +418,28 @@ async function main() {
     });
     const scoreMs = Date.now() - scoreStartedAt;
 
+    const byLanguage = Object.create(null);
+    for (const [index, score] of scores.entries()) {
+      const language = questions[index].language || "und";
+      const counts = byLanguage[language] ??= { total: 0, passed: 0 };
+      counts.total += 1;
+      counts.passed += Number(score.verdict === "pass");
+      score.language = language;
+    }
     await writeFile(path.join(outDir, "scores.json"), JSON.stringify(scores, null, 2), "utf8");
 
     const passed = scores.filter((score) => score.verdict === "pass").length;
-    const base = scores.filter((score) => score.id <= "Q20" && score.verdict === "pass").length;
-    const search = scores.filter((score) => score.id > "Q20" && score.verdict === "pass").length;
+    const searchQuestions = questions.filter((question) => question.searchRequired).length;
+    const search = scores.filter((score, index) => questions[index].searchRequired && score.verdict === "pass").length;
+    const base = passed - search;
     const fabrication = scores.reduce((sum, score) => sum + score.fabrication, 0);
     const record = {
       round,
       total: passed,
+      questions: questions.length,
       base,
       search,
+      byLanguage,
       fabrication,
       systemTokens,
       buildMs,
@@ -387,7 +449,7 @@ async function main() {
     };
     rounds.push(record);
 
-    console.log(`\nround ${round}: ${passed}/26  base ${base}/20  search ${search}/6  fabrication ${fabrication}`);
+    console.log(`\nround ${round}: ${passed}/${questions.length}  base ${base}/${questions.length - searchQuestions}  search ${search}/${searchQuestions}  fabrication ${fabrication}`);
     for (const score of scores) {
       const flag = score.verdict === "pass" ? "PASS" : "FAIL";
       console.log(`  ${score.id} ${flag}${score.fabrication ? ` fab=${score.fabrication}` : ""}${score.verdict === "pass" ? "" : `  ${score.reason}`}`);
@@ -403,7 +465,10 @@ async function main() {
   const summary = {
     generatedAt: new Date().toISOString(),
     model: modelName,
-    remote: options.remote,
+    judgeModel,
+    independentJudge,
+    remote,
+    requestsFrom,
     rounds,
     mean,
     min,
@@ -416,13 +481,14 @@ async function main() {
     "",
     `- generated: ${summary.generatedAt}`,
     `- model: ${modelName}`,
-    `- remote: ${options.remote}`,
+    `- judge: ${judgeModel} (${independentJudge ? "independent" : "same target"})`,
+    `- remote: ${remote}`,
     `- rounds: ${options.rounds}`,
     `- total: ${totals.join(" / ")}; mean ${mean.toFixed(2)}; range ${min}–${max}`,
     "",
-    "| round | total | base 20 | search 6 | fabrication | seconds |",
-    "| ---: | ---: | ---: | ---: | ---: | ---: |",
-    ...rounds.map((round) => `| ${round.round} | ${round.total} | ${round.base} | ${round.search} | ${round.fabrication} | ${((round.buildMs + round.answerMs + round.scoreMs) / 1000).toFixed(1)} |`),
+    "| round | total | base | search | fabrication | seconds | language groups |",
+    "| ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+    ...rounds.map((round) => `| ${round.round} | ${round.total}/${round.questions} | ${round.base} | ${round.search} | ${round.fabrication} | ${((round.buildMs + round.answerMs + round.scoreMs) / 1000).toFixed(1)} | ${Object.entries(round.byLanguage).map(([language, counts]) => `${language} ${counts.passed}/${counts.total}`).join(", ")} |`),
     "",
     "## Failed items",
     "",
@@ -433,7 +499,7 @@ async function main() {
   ];
   await writeFile(path.join(gateDir, "summary.md"), lines.join("\n"), "utf8");
 
-  console.log(`\nmean ${mean.toFixed(2)} / 26  range ${min}–${max}`);
+  console.log(`\nmean ${mean.toFixed(2)} / ${rounds[0].questions}  range ${min}–${max}`);
   console.log(`summary: ${path.join(gateDir, "summary.md")}`);
 
   if (options.min !== null && mean < options.min) {

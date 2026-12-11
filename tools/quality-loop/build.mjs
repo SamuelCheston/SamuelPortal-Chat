@@ -11,7 +11,7 @@ import { getEncoding } from "js-tiktoken";
 // sub-session; never batch questions in one session, because evidence
 // cross-contamination has produced fabricated facts in earlier rounds.
 
-export async function buildRound({ root, remoteMode = "on", outDir, log = console.log }) {
+export async function buildRound({ root, questionsFile = path.join(root, "tools/quality-loop/questions.json"), remoteMode = "on", outDir, log = console.log }) {
   const docsDir = path.join(root, "docs", "research", "2026-11-30-answer-quality-loop");
 
   const enc = getEncoding("cl100k_base");
@@ -43,7 +43,12 @@ export async function buildRound({ root, remoteMode = "on", outDir, log = consol
     const proactive = await server.ssrLoadModule("/lib/proactive-retrieval.ts");
     const budget = await server.ssrLoadModule("/lib/context-budget.ts");
 
-    const questions = JSON.parse(await readFile(path.join(root, "tools/quality-loop/questions.json"), "utf8"));
+    const questions = JSON.parse(await readFile(questionsFile, "utf8"));
+    if (!Array.isArray(questions) || questions.length === 0 ||
+        questions.some((item) => !item || !/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(item.id ?? "")) ||
+        new Set(questions.map(({ id }) => id)).size !== questions.length) {
+      throw new Error("invalid question set");
+    }
     const corpus = await references.loadReferenceCorpus();
     const skill = await skills.loadFixedSkill();
     const system = prompt.buildSystemPrompt(skill);

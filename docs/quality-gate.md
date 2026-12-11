@@ -25,6 +25,9 @@ npm run quality:gate -- --rounds 3
 | `OPENAI_API_KEY` | 是 | 用于生成答复和评分。 |
 | `OPENAI_BASE_URL` | 否 | OpenAI 兼容接口地址，默认 `https://api.openai.com/v1`。 |
 | `OPENAI_MODEL` | 否 | 默认 `gpt-4o-mini`。想让分数与 `docs/research` 里的复评对齐，用 `deepseek-v4.1-flash`。 |
+| `QUALITY_JUDGE_MODEL` | 对照时填写 | 固定评分模型。每个候选使用同一个评分模型。 |
+| `QUALITY_JUDGE_BASE_URL` | 否 | 评分端点。默认与作答端点相同。 |
+| `QUALITY_JUDGE_API_KEY` | 视情况 | 独立评分端点的密钥。只有端点地址相同才继承作答密钥。 |
 | `GITHUB_TOKEN` | 远端题必填 | 主动检索会多次调用 GitHub API；匿名配额只有 60 次/小时，基本不够一轮。可用 `gh auth token` 生成。 |
 | `MOCK_MODEL` | 必须不是 `true` | 为 `true` 时生产只会返回示例回答，脚本会直接报错退出。 |
 
@@ -46,6 +49,30 @@ npm run quality:gate -- --rounds 3
 | `--concurrency N` | `4` | 并发模型调用数，1–10。 |
 | `--min SCORE` | 无 | 均值低于该分数时退出码为 1，供 CI 使用。 |
 | `--label NAME` | 时间戳 | 输出目录名后缀，便于区分多次运行。 |
+| `--build-only` | 关闭 | 生成一份请求快照与证据清单，用于审阅和复跑。 |
+| `--requests-from DIR` | 无 | 重放包含 `meta.json` 和 `requests/` 的目录。各轮共用这份请求，跳过重建检索和译文。 |
+| `--questions FILE` | `questions.json` | 生成快照时选用同结构的另一组题目。 |
+| `--require-independent-judge` | 关闭 | 对比模型时校验作答和评分的模型或端点不同。 |
+
+### 固定输入的多语言对照
+
+首批留出题覆盖英、西、法、日、简中五种语言。每个 `topic` 的各语言版本属于同一组，后续从该主题生成的近似问题也留在评测侧。单组目前只有三道，结果主要用于定位问题。
+
+```bash
+CHUNK_TRANSLATION=false QUERY_MODEL_TRANSLATION=false npm run quality:gate -- \
+  --build-only --remote off --questions tools/quality-loop/multilingual-questions.json \
+  --label multilingual-snapshot
+```
+
+检查快照的实际请求和证据。云端对照只使用已核对属于公开资料的快照；评分请求同样会携带题目、证据和答案。生产访客请求保留在自托管端。
+
+```bash
+npm run quality:gate -- \
+  --requests-from .quality-loop/gate-multilingual-snapshot/round-1 \
+  --require-independent-judge --rounds 3 --label candidate-a
+```
+
+各候选复用快照与 `QUALITY_JUDGE_*` 配置。`summary.json` 记录评分模型与各语言组的通过数。研究槽另跑 `/api/chat`，从 `research_complete` 区分本次模型选证、规则、缓存及共享请求。只在 `modelInvoked=true` 且需要完整检索链的题目中计算 `toolChainCompleted`，并单查 `fallbackReason`。`elapsedMs` 记录整次研究选证的经过时间。历史缓存只保存证据 ID，`fallbackReason` 为空时无法追溯其首次生成的结果类型。
 
 ## 耗时
 

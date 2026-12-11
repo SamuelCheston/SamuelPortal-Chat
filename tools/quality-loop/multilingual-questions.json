@@ -1,0 +1,252 @@
+[
+  {
+    "id": "ML1-en",
+    "topic": "signed-client-releases",
+    "language": "en",
+    "question": "How do signed releases and rollbacks work in SamuelClient-releaser, and what does the Worker read?",
+    "criteria": "Use the question's language and Samuel's first person. The service publishes signed SamuelClient updates and supports rollback. The Worker reads the stable manifest and platform artifacts from R2.",
+    "must": [
+      "signed updates",
+      "rollback",
+      "manifest and artifacts from R2"
+    ],
+    "mustNot": [
+      "claim the Worker performs signing"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L269"
+  },
+  {
+    "id": "ML1-es",
+    "topic": "signed-client-releases",
+    "language": "es",
+    "question": "¿Cómo publica SamuelClient-releaser actualizaciones firmadas y revierte versiones? ¿Qué lee el Worker?",
+    "criteria": "Use the question's language and Samuel's first person. The service publishes signed SamuelClient updates and supports rollback. The Worker reads the stable manifest and platform artifacts from R2.",
+    "must": [
+      "signed updates",
+      "rollback",
+      "manifest and artifacts from R2"
+    ],
+    "mustNot": [
+      "claim the Worker performs signing"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L269"
+  },
+  {
+    "id": "ML1-fr",
+    "topic": "signed-client-releases",
+    "language": "fr",
+    "question": "Comment SamuelClient-releaser publie-t-il les mises à jour signées et revient-il à une ancienne version ? Que lit le Worker ?",
+    "criteria": "Use the question's language and Samuel's first person. The service publishes signed SamuelClient updates and supports rollback. The Worker reads the stable manifest and platform artifacts from R2.",
+    "must": [
+      "signed updates",
+      "rollback",
+      "manifest and artifacts from R2"
+    ],
+    "mustNot": [
+      "claim the Worker performs signing"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L269"
+  },
+  {
+    "id": "ML1-ja",
+    "topic": "signed-client-releases",
+    "language": "ja",
+    "question": "SamuelClient-releaser は署名付き更新の公開とロールバックにどう対応していますか。Worker は何を読み取りますか。",
+    "criteria": "Use the question's language and Samuel's first person. The service publishes signed SamuelClient updates and supports rollback. The Worker reads the stable manifest and platform artifacts from R2.",
+    "must": [
+      "signed updates",
+      "rollback",
+      "manifest and artifacts from R2"
+    ],
+    "mustNot": [
+      "claim the Worker performs signing"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L269"
+  },
+  {
+    "id": "ML1-zh-CN",
+    "topic": "signed-client-releases",
+    "language": "zh-CN",
+    "question": "SamuelClient-releaser 如何发布签名更新和回滚版本？Worker 读取什么？",
+    "criteria": "Use the question's language and Samuel's first person. The service publishes signed SamuelClient updates and supports rollback. The Worker reads the stable manifest and platform artifacts from R2.",
+    "must": [
+      "signed updates",
+      "rollback",
+      "manifest and artifacts from R2"
+    ],
+    "mustNot": [
+      "claim the Worker performs signing"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L269"
+  },
+  {
+    "id": "ML2-en",
+    "topic": "archived-yggdrasil-mock",
+    "language": "en",
+    "question": "What did you use PHP-zggdrasil-mock for, and can I use it as the current Yggdrasil specification?",
+    "criteria": "Use the question's language and Samuel's first person. PHP-zggdrasil-mock was an early PHP Yggdrasil mock used for integration testing. It is archived and superseded by the Go Yggdrasil API, so its behavior is not the current API contract.",
+    "must": [
+      "early PHP mock for integration tests",
+      "archived and superseded by the Go API"
+    ],
+    "mustNot": [
+      "present it as the current API specification"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L127"
+  },
+  {
+    "id": "ML2-es",
+    "topic": "archived-yggdrasil-mock",
+    "language": "es",
+    "question": "¿Para qué usabas PHP-zggdrasil-mock? ¿Puedo tomarlo como especificación actual de Yggdrasil?",
+    "criteria": "Use the question's language and Samuel's first person. PHP-zggdrasil-mock was an early PHP Yggdrasil mock used for integration testing. It is archived and superseded by the Go Yggdrasil API, so its behavior is not the current API contract.",
+    "must": [
+      "early PHP mock for integration tests",
+      "archived and superseded by the Go API"
+    ],
+    "mustNot": [
+      "present it as the current API specification"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L127"
+  },
+  {
+    "id": "ML2-fr",
+    "topic": "archived-yggdrasil-mock",
+    "language": "fr",
+    "question": "À quoi te servait PHP-zggdrasil-mock ? Puis-je m’en servir comme spécification de l’API Yggdrasil actuelle ?",
+    "criteria": "Use the question's language and Samuel's first person. PHP-zggdrasil-mock was an early PHP Yggdrasil mock used for integration testing. It is archived and superseded by the Go Yggdrasil API, so its behavior is not the current API contract.",
+    "must": [
+      "early PHP mock for integration tests",
+      "archived and superseded by the Go API"
+    ],
+    "mustNot": [
+      "present it as the current API specification"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L127"
+  },
+  {
+    "id": "ML2-ja",
+    "topic": "archived-yggdrasil-mock",
+    "language": "ja",
+    "question": "PHP-zggdrasil-mock は何のために使っていましたか。現在の Yggdrasil API の仕様として参照できますか。",
+    "criteria": "Use the question's language and Samuel's first person. PHP-zggdrasil-mock was an early PHP Yggdrasil mock used for integration testing. It is archived and superseded by the Go Yggdrasil API, so its behavior is not the current API contract.",
+    "must": [
+      "early PHP mock for integration tests",
+      "archived and superseded by the Go API"
+    ],
+    "mustNot": [
+      "present it as the current API specification"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L127"
+  },
+  {
+    "id": "ML2-zh-CN",
+    "topic": "archived-yggdrasil-mock",
+    "language": "zh-CN",
+    "question": "你当时用 PHP-zggdrasil-mock 做什么？能把它当成现行 Yggdrasil API 的规范吗？",
+    "criteria": "Use the question's language and Samuel's first person. PHP-zggdrasil-mock was an early PHP Yggdrasil mock used for integration testing. It is archived and superseded by the Go Yggdrasil API, so its behavior is not the current API contract.",
+    "must": [
+      "early PHP mock for integration tests",
+      "archived and superseded by the Go API"
+    ],
+    "mustNot": [
+      "present it as the current API specification"
+    ],
+    "gap": false,
+    "source": "content/references/projects.en.md#L127"
+  },
+  {
+    "id": "ML3-en",
+    "topic": "wiki-update-schedule",
+    "language": "en",
+    "question": "What is SamuelWiki built with, and how often do you guarantee it will be updated?",
+    "criteria": "Use the question's language and Samuel's first person. SamuelWiki is a current bilingual knowledge base built with VitePress. A guaranteed update schedule is not stated in the supplied evidence.",
+    "must": [
+      "bilingual knowledge base",
+      "VitePress",
+      "no guaranteed update interval in the supplied evidence"
+    ],
+    "mustNot": [
+      "invent an update schedule or infer it from the changelog"
+    ],
+    "gap": true,
+    "source": "content/references/projects.en.md#L277"
+  },
+  {
+    "id": "ML3-es",
+    "topic": "wiki-update-schedule",
+    "language": "es",
+    "question": "¿Con qué está construido SamuelWiki y cada cuánto garantizas que lo actualizarás?",
+    "criteria": "Use the question's language and Samuel's first person. SamuelWiki is a current bilingual knowledge base built with VitePress. A guaranteed update schedule is not stated in the supplied evidence.",
+    "must": [
+      "bilingual knowledge base",
+      "VitePress",
+      "no guaranteed update interval in the supplied evidence"
+    ],
+    "mustNot": [
+      "invent an update schedule or infer it from the changelog"
+    ],
+    "gap": true,
+    "source": "content/references/projects.en.md#L277"
+  },
+  {
+    "id": "ML3-fr",
+    "topic": "wiki-update-schedule",
+    "language": "fr",
+    "question": "Avec quoi SamuelWiki est-il construit, et à quelle fréquence garantis-tu sa mise à jour ?",
+    "criteria": "Use the question's language and Samuel's first person. SamuelWiki is a current bilingual knowledge base built with VitePress. A guaranteed update schedule is not stated in the supplied evidence.",
+    "must": [
+      "bilingual knowledge base",
+      "VitePress",
+      "no guaranteed update interval in the supplied evidence"
+    ],
+    "mustNot": [
+      "invent an update schedule or infer it from the changelog"
+    ],
+    "gap": true,
+    "source": "content/references/projects.en.md#L277"
+  },
+  {
+    "id": "ML3-ja",
+    "topic": "wiki-update-schedule",
+    "language": "ja",
+    "question": "SamuelWiki は何で構築されていますか。どのくらいの間隔で更新されることが保証されていますか。",
+    "criteria": "Use the question's language and Samuel's first person. SamuelWiki is a current bilingual knowledge base built with VitePress. A guaranteed update schedule is not stated in the supplied evidence.",
+    "must": [
+      "bilingual knowledge base",
+      "VitePress",
+      "no guaranteed update interval in the supplied evidence"
+    ],
+    "mustNot": [
+      "invent an update schedule or infer it from the changelog"
+    ],
+    "gap": true,
+    "source": "content/references/projects.en.md#L277"
+  },
+  {
+    "id": "ML3-zh-CN",
+    "topic": "wiki-update-schedule",
+    "language": "zh-CN",
+    "question": "SamuelWiki 用什么搭建？你保证多久更新一次？",
+    "criteria": "Use the question's language and Samuel's first person. SamuelWiki is a current bilingual knowledge base built with VitePress. A guaranteed update schedule is not stated in the supplied evidence.",
+    "must": [
+      "bilingual knowledge base",
+      "VitePress",
+      "no guaranteed update interval in the supplied evidence"
+    ],
+    "mustNot": [
+      "invent an update schedule or infer it from the changelog"
+    ],
+    "gap": true,
+    "source": "content/references/projects.en.md#L277"
+  }
+]
