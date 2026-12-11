@@ -99,7 +99,11 @@ func stage(config Config, app, references string) (Pair, error) {
 			return Pair{}, errors.New("portal artifact is not executable")
 		}
 	}
-	if err := copyTree(references, filepath.Join(stage, "references")); err != nil {
+	pinnedReferences, err := filepath.EvalSymlinks(references)
+	if err != nil {
+		return Pair{}, fmt.Errorf("resolve reference pack: %w", err)
+	}
+	if err := copyTree(pinnedReferences, filepath.Join(stage, "references")); err != nil {
 		return Pair{}, err
 	}
 	pair.ReferenceVersion, err = VerifyReferences(filepath.Join(stage, "references"))

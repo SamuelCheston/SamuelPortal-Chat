@@ -54,3 +54,5 @@ curl --fail http://127.0.0.1:3320/api/health
 健康检查同时确认应用 `buildId`、`referenceVersion`、资料数量以及模型模式。通过健康检查的上一组应用与资料版本可以通过 `-rollback` 恢复。定时更新单元每十五分钟检查 `~/portal-go/desired.json`。其 `app` 与 `references` 字段分别为已构建的应用发布目录和资料包目录。通过原子写入该文件提交目标版本，健康检查失败时发布工具恢复上一组版本。
 
 Go 版完成质量、浏览器与回滚验收后再切同源流量。经过反向代理时，检查 SSE 是否逐段送达以及客户端取消能否传播到模型端。
+
+资料仓的定时同步会发布新的不可变资料包。可在 `desired.json` 把 `references` 指向 `~/portal-references/packs/latest` 对应的绝对路径，更新器在暂存时解析软链并固定具体版本。可启用 `samuel-portal-go-prewarm.timer` 预热中文译文缓存，聊天和预热共用缓存目录。兼容端点需要显式控制推理时，可设置 `OPENAI_ENABLE_THINKING` 或 `RESEARCH_OPENAI_ENABLE_THINKING`。留空时使用端点默认设置。

@@ -16,9 +16,10 @@ import (
 const defaultBaseURL = "https://api.openai.com/v1"
 
 type target struct {
-	BaseURL string
-	Model   string
-	APIKey  string
+	BaseURL        string
+	Model          string
+	APIKey         string
+	EnableThinking *bool
 }
 
 type Config struct {
@@ -39,14 +40,16 @@ type Config struct {
 
 func ConfigFromEnvironment(root, web, buildID string) Config {
 	chat := target{
-		BaseURL: strings.TrimRight(env("OPENAI_BASE_URL", defaultBaseURL), "/"),
-		Model:   env("OPENAI_MODEL", "gpt-4o-mini"),
-		APIKey:  strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
+		BaseURL:        strings.TrimRight(env("OPENAI_BASE_URL", defaultBaseURL), "/"),
+		Model:          env("OPENAI_MODEL", "gpt-4o-mini"),
+		APIKey:         strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
+		EnableThinking: optionalFlag("OPENAI_ENABLE_THINKING"),
 	}
 	research := target{
-		BaseURL: strings.TrimRight(env("RESEARCH_OPENAI_BASE_URL", chat.BaseURL), "/"),
-		Model:   env("RESEARCH_OPENAI_MODEL", chat.Model),
-		APIKey:  strings.TrimSpace(os.Getenv("RESEARCH_OPENAI_API_KEY")),
+		BaseURL:        strings.TrimRight(env("RESEARCH_OPENAI_BASE_URL", chat.BaseURL), "/"),
+		Model:          env("RESEARCH_OPENAI_MODEL", chat.Model),
+		APIKey:         strings.TrimSpace(os.Getenv("RESEARCH_OPENAI_API_KEY")),
+		EnableThinking: optionalFlag("RESEARCH_OPENAI_ENABLE_THINKING"),
 	}
 	if research.APIKey == "" && research.BaseURL == chat.BaseURL {
 		research.APIKey = chat.APIKey
@@ -61,6 +64,15 @@ func ConfigFromEnvironment(root, web, buildID string) Config {
 		QueryTranslation: os.Getenv("QUERY_MODEL_TRANSLATION") == "true",
 		ChunkTranslation: os.Getenv("CHUNK_TRANSLATION") != "false",
 	}
+}
+
+func optionalFlag(key string) *bool {
+	value := os.Getenv(key)
+	if value == "true" || value == "false" {
+		enabled := value == "true"
+		return &enabled
+	}
+	return nil
 }
 
 func env(key, fallback string) string {

@@ -31,13 +31,14 @@ type toolFunction struct {
 }
 
 type modelRequest struct {
-	Model       string         `json:"model"`
-	Messages    []modelMessage `json:"messages"`
-	Temperature float64        `json:"temperature"`
-	MaxTokens   int            `json:"max_tokens"`
-	Stream      bool           `json:"stream,omitempty"`
-	Tools       []any          `json:"tools,omitempty"`
-	ToolChoice  any            `json:"tool_choice,omitempty"`
+	Model          string         `json:"model"`
+	Messages       []modelMessage `json:"messages"`
+	Temperature    float64        `json:"temperature"`
+	MaxTokens      int            `json:"max_tokens"`
+	Stream         bool           `json:"stream,omitempty"`
+	Tools          []any          `json:"tools,omitempty"`
+	ToolChoice     any            `json:"tool_choice,omitempty"`
+	EnableThinking *bool          `json:"enable_thinking,omitempty"`
 }
 
 type completion struct {
@@ -51,6 +52,7 @@ type completion struct {
 
 func (s *server) modelCall(ctx context.Context, target target, input modelRequest) (io.ReadCloser, error) {
 	input.Model = target.Model
+	input.EnableThinking = target.EnableThinking
 	body, err := json.Marshal(input)
 	if err != nil {
 		return nil, err

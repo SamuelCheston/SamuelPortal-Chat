@@ -1,0 +1,14 @@
+[Unit]
+Description=Prewarm Simplified Chinese reference translations
+After=samuel-portal-go.service
+ConditionFileIsExecutable=%h/portal-go/current/portal
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/portal-go/current
+EnvironmentFile=%h/portal-go/shared/env.local
+Environment=PORTAL_DATA_ROOT=references
+Environment=PORTAL_CACHE_ROOT=%h/portal-go/shared/cache
+ExecStart=%h/portal-go/current/portal -prewarm
+TimeoutStartSec=45min
+Nice=10

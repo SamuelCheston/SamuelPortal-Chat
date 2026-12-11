@@ -204,7 +204,7 @@ func TestLiveStreamAndCancellation(t *testing.T) {
 
 	config := fixtureConfig(t)
 	config.Mock = false
-	config.Chat = target{upstream.URL, "site-chat", "site-only"}
+	config.Chat = target{BaseURL: upstream.URL, Model: "site-chat", APIKey: "site-only"}
 	service := fixtureServer(t, config)
 	for _, test := range []struct {
 		name     string

@@ -1,0 +1,10 @@
+[Unit]
+Description=Prewarm portal translation cache daily
+
+[Timer]
+OnCalendar=*-*-* 05:00:00
+Persistent=true
+Unit=samuel-portal-go-prewarm.service
+
+[Install]
+WantedBy=timers.target
