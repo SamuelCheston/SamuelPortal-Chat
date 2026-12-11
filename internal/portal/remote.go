@@ -409,6 +409,24 @@ func (s *server) acquireRemote(ctx context.Context, query string, named []projec
 		}
 		add(remoteSource{project.Repository, project.Name, strings.Join(project.Aliases, " ")})
 	}
+	if githubDetailQuery.MatchString(query) {
+		for _, source := range selected {
+			if parts := repoParts(source.URL); len(parts) >= 2 {
+				repositories[strings.ToLower(strings.Join(parts[:2], "/"))] = true
+			}
+		}
+		if len(repositories) > 0 {
+			direct, attempts, err := s.githubDirectSources(ctx, query, repositories)
+			searches += attempts
+			if err != nil {
+				failures++
+				lastError = err.Error()
+			}
+			for _, source := range direct {
+				add(source)
+			}
+		}
+	}
 	for _, item := range rankReferences(query, ranking) {
 		if repo := repoParts(item.ID); external == "" && len(repositories) == 0 || len(repo) >= 2 &&
 			(repositories[strings.ToLower(strings.Join(repo[:2], "/"))] ||
@@ -509,4 +527,77 @@ func evidenceChars(chunks []reference) int {
 		total += utf16Length(chunk.Content)
 	}
 	return total
+}
+
+var githubDetailQuery = regexp.MustCompile(`(?i)issue|pull request|merge request|源码|代码|实现文件|bug|缺陷|报错|source code|schema`)
+
+func (s *server) githubDirectSources(ctx context.Context, query string, repositories map[string]bool) ([]remoteSource, int, error) {
+	if len(repositories) == 0 {
+		return nil, 0, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var terms []string
+	stop := strings.Fields("the code what where does github issue source pull request is are how")
+	for _, term := range latinTerm.FindAllString(query, -1) {
+		if len(term) > 2 && !slices.Contains(stop, strings.ToLower(term)) {
+			terms = append(terms, term)
+		}
+	}
+	terms = uniqueStrings(terms, strings.ToLower)
+	terms = terms[:min(len(terms), 3)]
+	for i, term := range terms {
+		terms[i] = strconv.Quote(term)
+	}
+	if len(terms) == 0 {
+		return nil, 0, nil
+	}
+	var scope []string
+	for repository := range repositories {
+		scope = append(scope, "repo:"+repository)
+	}
+	slices.Sort(scope)
+	scope = scope[:min(len(scope), 2)]
+	prefix := strings.Join(terms, " ") + " " + strings.Join(scope, " ")
+	type searchResult struct {
+		Items []struct {
+			HTMLURL string `json:"html_url"`
+			Title   string `json:"title"`
+			Name    string `json:"name"`
+		} `json:"items"`
+	}
+	var out []remoteSource
+	searches := 0
+	var resultErr error
+	for _, kind := range []string{"issues", "code"} {
+		if kind == "code" && s.config.GitHubToken == "" {
+			continue
+		}
+		query := prefix
+		if kind == "code" {
+			query += " extension:md"
+		}
+		var result searchResult
+		searches++
+		parameters := url.Values{"q": {query}, "per_page": {"5"}}
+		if err := s.githubJSON(ctx, "/search/"+kind+"?"+parameters.Encode(), &result); err != nil {
+			resultErr = err
+			continue
+		}
+		for _, item := range result.Items {
+			parts := repoParts(item.HTMLURL)
+			if len(parts) < 4 || !repositories[strings.ToLower(strings.Join(parts[:2], "/"))] {
+				continue
+			}
+			title := item.Title
+			if title == "" {
+				title = item.Name
+			}
+			out = append(out, remoteSource{item.HTMLURL, title, strings.Join(terms, " ")})
+			if len(out) >= 3 {
+				return out, searches, resultErr
+			}
+		}
+	}
+	return out, searches, resultErr
 }

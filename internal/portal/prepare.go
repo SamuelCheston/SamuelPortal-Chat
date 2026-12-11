@@ -74,8 +74,8 @@ func (s *server) prepare(ctx context.Context, corpus corpus, messages []message,
 		routing = s.resolveQuery(ctx, query)
 		s.recordRouting(routing, query)
 		chunks = retrieve(query, corpus.chunks, s.projects)
-		if len(chunks) == 0 && routing.Query != query {
-			chunks = retrieve(routing.Query, corpus.chunks, s.projects)
+		if routing.Query != query && (routing.Source == "mapped" || len(chunks) == 0) {
+			chunks = mergeReferences(chunks, retrieve(routing.Query, corpus.chunks, s.projects))
 		}
 		var usage researchUsage
 		chunks, usage = s.researchReferences(ctx, query, routing, chunks, corpus.chunks, options.candidates, options.offline)
