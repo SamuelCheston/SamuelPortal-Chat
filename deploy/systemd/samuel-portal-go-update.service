@@ -1,0 +1,7 @@
+[Unit]
+Description=Stage and verify the configured Samuel Portal Go release
+
+[Service]
+Type=oneshot
+ExecStart=%h/portal-go/bin/portal-release -root %h/portal-go -update %h/portal-go/desired.json
+TimeoutStartSec=10min

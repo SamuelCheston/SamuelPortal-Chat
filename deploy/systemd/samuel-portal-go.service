@@ -1,0 +1,20 @@
+[Unit]
+Description=Samuel Portal Chat Go
+After=network-online.target
+Wants=network-online.target
+ConditionFileIsExecutable=%h/portal-go/current/portal
+
+[Service]
+Type=simple
+WorkingDirectory=%h/portal-go/current
+EnvironmentFile=%h/portal-go/shared/env.local
+Environment=PORTAL_DATA_ROOT=references
+Environment=PORTAL_CACHE_ROOT=%h/portal-go/shared/cache
+ExecStart=%h/portal-go/current/portal -listen 127.0.0.1:3320
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
