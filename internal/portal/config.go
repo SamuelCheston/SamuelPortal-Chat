@@ -33,6 +33,7 @@ type Config struct {
 	Mock             bool
 	Chat             target
 	Research         target
+	AnswerRouting    answerRoutingConfig
 	GitHubToken      string
 	QueryTranslation bool
 	ChunkTranslation bool
@@ -56,14 +57,31 @@ func ConfigFromEnvironment(root, web, buildID string) Config {
 	}
 	return Config{
 		Root: root, DataRoot: env("PORTAL_DATA_ROOT", root), CacheRoot: env("PORTAL_CACHE_ROOT", filepath.Join(root, ".cache")), Web: web, BuildID: buildID,
-		SiteURL:          env("PORTAL_SITE_URL", env("NEXT_PUBLIC_SITE_URL", "http://localhost:3000")),
-		Mock:             os.Getenv("MOCK_MODEL") == "true",
-		Chat:             chat,
-		Research:         research,
+		SiteURL:  env("PORTAL_SITE_URL", env("NEXT_PUBLIC_SITE_URL", "http://localhost:3000")),
+		Mock:     os.Getenv("MOCK_MODEL") == "true",
+		Chat:     chat,
+		Research: research,
+		AnswerRouting: answerRoutingConfig{
+			Mode: env("ROUTER_MODE", "off"), Low: answerTargetFromEnvironment("ROUTER_T0", chat),
+			High: answerTargetFromEnvironment("ROUTER_T2", chat), SigningKey: os.Getenv("ROUTER_SIGNING_KEY"),
+		},
 		GitHubToken:      strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
 		QueryTranslation: os.Getenv("QUERY_MODEL_TRANSLATION") == "true",
 		ChunkTranslation: os.Getenv("CHUNK_TRANSLATION") != "false",
 	}
+}
+
+func answerTargetFromEnvironment(prefix string, chat target) target {
+	result := target{
+		BaseURL:        strings.TrimRight(env(prefix+"_BASE_URL", chat.BaseURL), "/"),
+		Model:          strings.TrimSpace(os.Getenv(prefix + "_MODEL")),
+		APIKey:         strings.TrimSpace(os.Getenv(prefix + "_API_KEY")),
+		EnableThinking: optionalFlag(prefix + "_ENABLE_THINKING"),
+	}
+	if result.APIKey == "" && result.BaseURL == chat.BaseURL {
+		result.APIKey = chat.APIKey
+	}
+	return result
 }
 
 func optionalFlag(key string) *bool {

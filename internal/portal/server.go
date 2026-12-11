@@ -23,6 +23,7 @@ const maxBodyBytes = 32_768
 
 type server struct {
 	routing            routingHealth
+	answerRouting      answerRoutingHealth
 	translations       translationHealth
 	translationPending map[string]bool
 	translationSlots   chan struct{}
@@ -58,15 +59,23 @@ type message struct {
 }
 
 type chatRequest struct {
-	Messages    []json.RawMessage `json:"messages"`
-	ModelConfig json.RawMessage   `json:"modelConfig"`
+	Messages           []json.RawMessage `json:"messages"`
+	ConversationID     string            `json:"conversationId"`
+	AnswerRouteReceipt string            `json:"answerRouteReceipt"`
+	ModelConfig        json.RawMessage   `json:"modelConfig"`
 }
 
 func New(config Config) (http.Handler, error) {
+	if err := config.AnswerRouting.validate(config.Mock); err != nil {
+		return nil, err
+	}
 	return newServer(config)
 }
 
 func newServer(config Config) (*server, error) {
+	if config.AnswerRouting.Mode == "" {
+		config.AnswerRouting.Mode = "off"
+	}
 	if config.DataRoot == "" {
 		config.DataRoot = config.Root
 	}
@@ -93,6 +102,7 @@ func newServer(config Config) (*server, error) {
 	s := &server{
 		projects:           projects,
 		routing:            routingHealth{LastMatched: []string{}},
+		answerRouting:      answerRoutingHealth{ByTier: make(map[answerTier]int)},
 		translationPending: make(map[string]bool),
 		translationSlots:   make(chan struct{}, 1),
 		pendingResearch:    make(map[string]*pendingResearch),
@@ -299,7 +309,8 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
 	defer cancel()
-	prepared := s.prepare(ctx, references, messages, question, locale, skill, preparationOptions{})
+	conversation := answerConversation{id: request.ConversationID, receipt: request.AnswerRouteReceipt}
+	prepared := s.prepare(ctx, references, messages, question, locale, skill, preparationOptions{conversation: conversation})
 	if ctx.Err() != nil {
 		fail(http.StatusGatewayTimeout, "timeout")
 		return
@@ -316,7 +327,7 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		stream.mock(ctx, text, len(prepared.References) > 0)
 		return
 	}
-	s.streamAnswer(ctx, stream, prepared.Messages, catalog.Server["generationFailed"])
+	s.streamAnswer(ctx, stream, prepared, conversation, catalog.Server["generationFailed"])
 }
 
 type event map[string]any

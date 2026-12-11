@@ -8,10 +8,11 @@ import (
 )
 
 type preparedRequest struct {
-	Messages   []modelMessage `json:"messages"`
-	References []reference    `json:"references"`
-	Routing    queryRouting   `json:"queryRouting"`
-	Research   *researchUsage `json:"research,omitempty"`
+	Messages      []modelMessage  `json:"messages"`
+	References    []reference     `json:"references"`
+	Routing       queryRouting    `json:"queryRouting"`
+	AnswerRouting *answerDecision `json:"answerRouting,omitempty"`
+	Research      *researchUsage  `json:"research,omitempty"`
 }
 
 type queryRouting struct {
@@ -55,20 +56,23 @@ func (s *server) resolveQuery(ctx context.Context, question string) queryRouting
 }
 
 type preparationOptions struct {
-	evidence   *[]reference
-	candidates *[]reference
-	offline    bool
+	evidence     *[]reference
+	candidates   *[]reference
+	offline      bool
+	conversation answerConversation
 }
 
 func (s *server) prepare(ctx context.Context, corpus corpus, messages []message, question, locale, skill string, options preparationOptions) preparedRequest {
 	query := contextualize(messages, question)
+	focused := focusedReference(question, corpus.chunks)
+	decision := s.decideAnswer(corpus, messages, question, query, focused.ID != "", options.conversation)
 	routing := queryRouting{query, "focused", []string{}}
 	chunks := []reference{}
 	var research *researchUsage
 	if options.evidence != nil {
 		routing.Source = "provided"
 		chunks = s.budgetReferences(*options.evidence)
-	} else if focused := focusedReference(question, corpus.chunks); focused.ID != "" {
+	} else if focused.ID != "" {
 		chunks = append(chunks, focused)
 	} else {
 		routing = s.resolveQuery(ctx, query)
@@ -86,12 +90,13 @@ func (s *server) prepare(ctx context.Context, corpus corpus, messages []message,
 		}
 		chunks = s.budgetReferences(chunks)
 	}
+	decision.applyEvidence(chunks)
 	history := []modelMessage{{Role: "system", Content: buildSystemPrompt(skill, question)}}
 	if !spoilerFree(question) && len(messages) > 1 {
 		history = append(history, trimHistory(messages[:len(messages)-1])...)
 	}
 	history = append(history, modelMessage{Role: "user", Content: referenceContext(chunks, question)})
-	return preparedRequest{Messages: history, References: chunks, Routing: routing, Research: research}
+	return preparedRequest{Messages: history, References: chunks, Routing: routing, Research: research, AnswerRouting: decision}
 }
 
 func trimHistory(messages []message) []modelMessage {

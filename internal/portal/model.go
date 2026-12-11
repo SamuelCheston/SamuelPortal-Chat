@@ -74,7 +74,7 @@ func (s *server) modelCall(ctx context.Context, target target, input modelReques
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		response.Body.Close()
-		return nil, fmt.Errorf("model returned HTTP %d", response.StatusCode)
+		return nil, modelHTTPError(response.StatusCode)
 	}
 	return response.Body, nil
 }
@@ -95,29 +95,91 @@ func (s *server) complete(ctx context.Context, target target, input modelRequest
 	return result.Choices[0].Message, nil
 }
 
-func (s *server) streamAnswer(ctx context.Context, stream uiStream, messages []modelMessage, errorText string) {
-	response, err := s.modelCall(ctx, s.config.Chat, modelRequest{
+type modelHTTPError int
+
+func (status modelHTTPError) Error() string { return fmt.Sprintf("model returned HTTP %d", status) }
+
+type answerAttempt struct {
+	started    bool
+	finish     string
+	terminated bool
+	err        error
+}
+
+func (result answerAttempt) retryable() bool {
+	if result.started || errors.Is(result.err, errModelStreamRejected) || result.finish == "content_filter" || result.finish == "tool_calls" || result.finish == "function_call" {
+		return false
+	}
+	var status modelHTTPError
+	if errors.As(result.err, &status) {
+		return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500
+	}
+	return true
+}
+
+func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared preparedRequest, conversation answerConversation, errorText string) {
+	decision := prepared.AnswerRouting
+	model := s.config.Chat
+	if decision != nil {
+		model = s.answerTarget(decision.Tier)
+	}
+	stepStarted := false
+	startStep := func() bool {
+		if !stepStarted {
+			stepStarted = stream.event(event{"type": "start-step"})
+		}
+		return stepStarted
+	}
+	if decision != nil && !s.emitAnswerRoute(stream, conversation, decision) {
+		return
+	}
+	result := s.streamAnswerAttempt(ctx, stream, model, prepared.Messages, startStep, decision != nil)
+	if errors.Is(result.err, errClientClosed) {
+		return
+	}
+	escalated := decision != nil && decision.Tier != answerHigh && ctx.Err() == nil && result.retryable()
+	if escalated {
+		decision.raise(answerHigh, "upstream-fallback")
+		if !s.emitAnswerRoute(stream, conversation, decision) {
+			return
+		}
+		result = s.streamAnswerAttempt(ctx, stream, s.answerTarget(answerHigh), prepared.Messages, startStep, true)
+	}
+	if decision != nil {
+		s.recordAnswerRoute(decision, escalated)
+	}
+	if errors.Is(result.err, errClientClosed) || ctx.Err() != nil {
+		return
+	}
+	if result.started && !stream.event(event{"type": "text-end", "id": "txt-0"}) {
+		return
+	}
+	if result.err != nil && !errors.Is(result.err, io.EOF) || !result.terminated && result.finish == "" {
+		stream.event(event{"type": "error", "errorText": errorText})
+	} else {
+		stream.event(event{"type": "finish-step"})
+		stream.event(event{"type": "finish", "finishReason": finishReason(result.finish)})
+	}
+	stream.send("[DONE]")
+}
+
+func (s *server) streamAnswerAttempt(ctx context.Context, stream uiStream, target target, messages []modelMessage, startStep func() bool, detectBlank bool) answerAttempt {
+	response, err := s.modelCall(ctx, target, modelRequest{
 		Messages: messages, Temperature: .2, MaxTokens: 1200, Stream: true,
 	})
 	if err != nil {
-		if ctx.Err() == nil {
-			stream.event(event{"type": "error", "errorText": errorText})
-		}
-		stream.send("[DONE]")
-		return
+		return answerAttempt{err: err}
 	}
 	defer response.Close()
-
-	const id = "txt-0"
-	started := false
-	finish := ""
-	upstreamDone := false
-	if !stream.event(event{"type": "start-step"}) {
-		return
+	if !startStep() {
+		return answerAttempt{err: errClientClosed}
 	}
-	err = scanSSE(response, func(data string) error {
+
+	var outcome answerAttempt
+	var leading strings.Builder
+	outcome.err = scanSSE(response, func(data string) error {
 		if data == "[DONE]" {
-			upstreamDone = true
+			outcome.terminated = true
 			return io.EOF
 		}
 		var result completion
@@ -125,45 +187,46 @@ func (s *server) streamAnswer(ctx context.Context, stream uiStream, messages []m
 			return err
 		}
 		if len(result.Error) > 0 && string(result.Error) != "null" {
-			return errors.New("model returned a stream error")
+			return errModelStreamRejected
 		}
 		if len(result.Choices) == 0 {
 			return nil
 		}
 		choice := result.Choices[0]
 		if choice.FinishReason != "" {
-			finish = choice.FinishReason
+			outcome.finish = choice.FinishReason
 		}
-		if choice.Delta.Content == "" {
+		delta := choice.Delta.Content
+		if delta == "" {
 			return nil
 		}
-		if !started {
-			started = true
-			if !stream.event(event{"type": "text-start", "id": id}) {
+		if !outcome.started && detectBlank {
+			if strings.TrimSpace(delta) == "" {
+				if remaining := 4096 - leading.Len(); remaining > 0 && len(delta) <= remaining {
+					leading.WriteString(delta)
+				}
+				return nil
+			}
+			delta = leading.String() + delta
+		}
+		if !outcome.started {
+			outcome.started = true
+			if !stream.event(event{"type": "text-start", "id": "txt-0"}) {
 				return errClientClosed
 			}
 		}
-		if !stream.event(event{"type": "text-delta", "id": id, "delta": choice.Delta.Content}) {
+		if !stream.event(event{"type": "text-delta", "id": "txt-0", "delta": delta}) {
 			return errClientClosed
 		}
 		return nil
 	})
-	if errors.Is(err, errClientClosed) || ctx.Err() != nil {
-		return
-	}
-	if started {
-		stream.event(event{"type": "text-end", "id": id})
-	}
-	if err != nil && !errors.Is(err, io.EOF) || !upstreamDone && finish == "" {
-		stream.event(event{"type": "error", "errorText": errorText})
-	} else {
-		stream.event(event{"type": "finish-step"})
-		stream.event(event{"type": "finish", "finishReason": finishReason(finish)})
-	}
-	stream.send("[DONE]")
+	return outcome
 }
 
-var errClientClosed = errors.New("client stream closed")
+var (
+	errClientClosed        = errors.New("client stream closed")
+	errModelStreamRejected = errors.New("model returned a stream error")
+)
 
 func finishReason(reason string) string {
 	switch reason {

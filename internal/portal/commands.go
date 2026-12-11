@@ -32,6 +32,9 @@ type snapshot struct {
 }
 
 func Snapshots(ctx context.Context, config Config, input io.Reader, output io.Writer, local bool) error {
+	if err := config.AnswerRouting.validate(true); err != nil {
+		return err
+	}
 	if local {
 		config.Mock = false
 		config.QueryTranslation = false

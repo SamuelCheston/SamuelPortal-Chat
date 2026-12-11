@@ -50,6 +50,8 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	remote, research, budget, routing, translation := s.remote, s.research, s.budget, s.routing, s.translations
 	research.BySource = maps.Clone(research.BySource)
+	answerRouting := s.answerRouting
+	answerRouting.ByTier = maps.Clone(answerRouting.ByTier)
 	translation.InFlight = len(s.translationPending)
 	s.mu.Unlock()
 	routing.ModelTranslationEnabled = s.config.QueryTranslation
@@ -59,6 +61,9 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 		"ok": err == nil, "buildId": s.config.BuildID, "referenceVersion": s.config.ReferenceVersion, "referenceCount": corpus.count, "modelMode": model["mode"],
 		"modelTarget": model, "researchModelTarget": s.config.Research.health(s.config.Mock), "remoteReferences": remote,
 		"referenceSync": syncHealth(s.config.DataRoot, s.config.GitHubToken != ""), "referenceAgent": research,
+		"answerRouting": map[string]any{
+			"mode": s.config.AnswerRouting.Mode, "byTier": answerRouting.ByTier, "fallbacks": answerRouting.Fallbacks,
+		},
 		"contextBudget": budget, "referenceLanguage": corpus.language, "queryRouting": routing, "translationCache": translation,
 	})
 }

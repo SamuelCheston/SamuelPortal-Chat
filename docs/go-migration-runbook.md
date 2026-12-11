@@ -56,3 +56,11 @@ curl --fail http://127.0.0.1:3320/api/health
 Go 版完成质量、浏览器与回滚验收后再切同源流量。经过反向代理时，检查 SSE 是否逐段送达以及客户端取消能否传播到模型端。
 
 资料仓的定时同步会发布新的不可变资料包。可在 `desired.json` 把 `references` 指向 `~/portal-references/packs/latest` 对应的绝对路径，更新器在暂存时解析软链并固定具体版本。可启用 `samuel-portal-go-prewarm.timer` 预热中文译文缓存，聊天和预热共用缓存目录。兼容端点需要显式控制推理时，可设置 `OPENAI_ENABLE_THINKING` 或 `RESEARCH_OPENAI_ENABLE_THINKING`。留空时使用端点默认设置。
+
+## 回答分流规则版
+
+`ROUTER_MODE` 默认为 `off`。在 aaPanel 管理的启动环境中设置 `ROUTER_MODE=rules` 后，T1 使用现有 `OPENAI_*` 答案模型。T0 默认使用同一目标，也可以通过 `ROUTER_T0_*` 指定低成本模型。T2 需要独立指定 `ROUTER_T2_MODEL`，并在使用不同端点时指定对应的 `ROUTER_T2_BASE_URL` 和凭据。`RESEARCH_OPENAI_*` 继续处理检索、选证和翻译。
+
+为 `ROUTER_SIGNING_KEY` 生成至少 32 字节的随机密钥，各实例使用同一份值并在重启和发版时保留。会话档位凭据随浏览器历史保存。缺少有效凭据时，服务从当前请求携带的最近消息重放确定性规则。
+
+在候选实例验证 `GET /api/health` 的 `answerRouting`、低档空流升档、首个文本片段后的错误和取消。切回 `off` 可恢复默认回答目标。ModelLab 的前置分流 spec 定义后续训练和影子验收。
