@@ -134,7 +134,8 @@
     "assistantAnswer": "Samuel's answer",
     "you": "You",
     "assistant": "Samuel",
-    "thinking": "Thinking",
+    "thinking": "Let me think that through.",
+    "stillThinking": "I’m still working through your question. Thanks for waiting.",
     "emptyAnswer": "The model returned no content. Try again.",
     "incomplete": "Content may be incomplete",
     "actions": "Message actions",
@@ -142,8 +143,6 @@
     "copy": "Copy",
     "edit": "Edit and ask again",
     "retry": "Regenerate",
-    "retrieving": "Finding the relevant projects…",
-    "generating": "Shaping the answer…",
     "jump": "Jump to latest"
   },
   "Composer": {

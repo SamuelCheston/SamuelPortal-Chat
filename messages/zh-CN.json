@@ -134,7 +134,8 @@
     "assistantAnswer": "Samuel 的回答",
     "you": "你",
     "assistant": "Samuel",
-    "thinking": "正在思考",
+    "thinking": "让我想想。",
+    "stillThinking": "我还在梳理这个问题，稍等一下。",
     "emptyAnswer": "模型没有返回内容。可以点重试再问一次。",
     "incomplete": "内容可能不完整",
     "actions": "消息操作",
@@ -142,8 +143,6 @@
     "copy": "复制",
     "edit": "编辑后重问",
     "retry": "重新回答",
-    "retrieving": "正在查找相关内容…",
-    "generating": "正在组织回答…",
     "jump": "回到最新内容"
   },
   "Composer": {

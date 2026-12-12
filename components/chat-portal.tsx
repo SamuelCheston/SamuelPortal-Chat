@@ -85,6 +85,25 @@ type Health = {
   referenceSync?: { status: "ran" | "not-run" | "interrupted"; runningSince?: string | null; warnings?: string[] };
 };
 
+function AnswerPending() {
+  const t = useTranslations();
+  const [stillWaiting, setStillWaiting] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setStillWaiting(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <Stack direction="row" role="status" sx={{ alignItems: "center", gap: 1.25, minHeight: 34 }}>
+      <CircularProgress aria-hidden="true" color="primary" size={14} thickness={4} />
+      <Typography color="text.secondary" sx={{ fontSize: 14 }}>
+        {stillWaiting ? t("Messages.stillThinking") : t("Messages.thinking")}
+      </Typography>
+    </Stack>
+  );
+}
+
 export function ChatPortal() {
   const t = useTranslations();
   const [input, setInput] = useState("");
@@ -199,6 +218,10 @@ export function ChatPortal() {
   });
 
   const busy = status === "submitted" || status === "streaming";
+  // Keep the placeholder out of the model context, history and exports.
+  const visibleMessages: ChatUIMessage[] = busy && messages.at(-1)?.role === "user"
+    ? [...messages, { id: "pending-answer", role: "assistant", parts: [] }]
+    : messages;
   const searchMatches = useMemo(() => findMessageMatches(messages, searchQuery), [messages, searchQuery]);
   const activeSearchId = searchMatches.length
     ? searchMatches[Math.min(searchIndex, searchMatches.length - 1)]
@@ -990,10 +1013,10 @@ export function ChatPortal() {
                 </Stack>
               </Stack>
 
-              {messages.map((message) => {
+              {visibleMessages.map((message) => {
                 const text = messageText(message);
                 const isRetry = Boolean(message.metadata?.retryOf);
-                const isStreamingMessage = busy && message.id === messages[messages.length - 1]?.id;
+                const isStreamingMessage = busy && message === visibleMessages.at(-1);
                 const displayState = getAssistantDisplayState({ text, isStreaming: isStreamingMessage });
                 if (isRetry) {
                   return (
@@ -1005,7 +1028,7 @@ export function ChatPortal() {
                 return (
                   <Box
                     component="article"
-                    key={message.id}
+                    key={message.role === "assistant" && displayState === "streaming" ? "pending-answer" : message.id}
                     ref={(element: HTMLElement | null) => {
                       if (element) messageRefs.current.set(message.id, element);
                       else messageRefs.current.delete(message.id);
@@ -1032,9 +1055,7 @@ export function ChatPortal() {
                         {displayState === "content" ? (
                           <MarkdownMessage text={text} />
                         ) : displayState === "streaming" ? (
-                          <Box role="status" aria-label={t("Messages.thinking")} sx={{ display: "flex", alignItems: "center", minHeight: 34 }}>
-                            <CircularProgress color="primary" size={14} thickness={5} />
-                          </Box>
+                          <AnswerPending />
                         ) : (
                           <Typography color="text.secondary" sx={{ fontSize: 14, lineHeight: 1.7 }}>
                             {t("Messages.emptyAnswer")}
@@ -1088,15 +1109,6 @@ export function ChatPortal() {
                   </Box>
                 );
               })}
-
-              {busy && (
-                <Stack direction="row" role="status" sx={{ pl: { xs: 0, sm: 5 }, color: "text.secondary", fontSize: 12, alignItems: "center", gap: 1.125 }}>
-                  <CircularProgress color="primary" size={14} thickness={4} />
-                  <Typography color="text.secondary" sx={{ fontSize: 12 }}>
-                    {status === "submitted" ? t("Messages.retrieving") : t("Messages.generating")}
-                  </Typography>
-                </Stack>
-              )}
             </Box>
           )}
         </Box>
