@@ -56,6 +56,7 @@ import { PrivacyDialog } from "@/components/dialogs";
 import { ChatHistoryDrawer } from "@/components/chat-history-drawer";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MarkdownMessage } from "@/components/markdown-message";
+import { pendingCopy } from "@/lib/answer-pending";
 import { getAssistantDisplayState, getFinishAnnouncementKey, safeErrorMessage } from "@/lib/assistant-failure";
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import { findMessageMatches } from "@/lib/chat-search";
@@ -85,7 +86,9 @@ type Health = {
   referenceSync?: { status: "ran" | "not-run" | "interrupted"; runningSince?: string | null; warnings?: string[] };
 };
 
-function AnswerPending() {
+function AnswerPending({ messages }: { messages: ChatUIMessage[] }) {
+  const questions = messages.filter((message) => message.role === "user");
+  const copy = pendingCopy(messageText(questions[questions.length - 1]), questions.length - 1);
   const t = useTranslations();
   const [stillWaiting, setStillWaiting] = useState(false);
 
@@ -98,7 +101,7 @@ function AnswerPending() {
     <Stack direction="row" role="status" sx={{ alignItems: "center", gap: 1.25, minHeight: 34 }}>
       <CircularProgress aria-hidden="true" color="primary" size={14} thickness={4} />
       <Typography color="text.secondary" sx={{ fontSize: 14 }}>
-        {stillWaiting ? t("Messages.stillThinking") : t("Messages.thinking")}
+        {t(`Messages.pending.${stillWaiting ? copy.followUp : copy.initial}`)}
       </Typography>
     </Stack>
   );
@@ -1055,7 +1058,7 @@ export function ChatPortal() {
                         {displayState === "content" ? (
                           <MarkdownMessage text={text} />
                         ) : displayState === "streaming" ? (
-                          <AnswerPending />
+                          <AnswerPending messages={visibleMessages} />
                         ) : (
                           <Typography color="text.secondary" sx={{ fontSize: 14, lineHeight: 1.7 }}>
                             {t("Messages.emptyAnswer")}
