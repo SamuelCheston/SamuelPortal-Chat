@@ -35,10 +35,17 @@ func pyBotEscalationToolDefinition() []any {
 	}}
 }
 
+// pyBotQuestionTranslation 记录本轮已准备好的工作问句译文，供同一请求内的
+// 检索复用。source 是送去翻译的原文，english 是对应译文。
+type pyBotQuestionTranslation struct {
+	source  string
+	english string
+}
+
 // askPyBotFAQ asks PyBot for one complete FAQ answer. Every outcome other than
 // an adopted answer hands the request to the regular answer path. 工作问句先译
 // 英，原问随 pybot_translation 交给上游核对；输入、调用和回译共享同一子预算。
-func (s *server) askPyBotFAQ(ctx context.Context, question, model, answerLanguage string) (string, []json.RawMessage, string, *routeAuditAttempt) {
+func (s *server) askPyBotFAQ(ctx context.Context, question, model, answerLanguage string) (string, []json.RawMessage, string, *routeAuditAttempt, pyBotQuestionTranslation) {
 	attempt := &routeAuditAttempt{At: time.Now().UTC(), Model: model, Outcome: "error",
 		routeAuditDecision: routeAuditDecision{Tier: "PyBot", Reason: "pybot-faq"}}
 	target := s.pyBotTarget(model)
@@ -47,7 +54,7 @@ func (s *server) askPyBotFAQ(ctx context.Context, question, model, answerLanguag
 	}
 	budget, cancel := context.WithTimeout(ctx, pyBotFAQBudget)
 	defer cancel()
-	upstream, translation := s.englishFAQQuestion(budget, question, answerLanguage)
+	upstream, translation, reuse := s.englishFAQQuestion(budget, question, answerLanguage)
 	choice, err := s.completeChoice(budget, target, modelRequest{
 		Messages:         []modelMessage{{Role: "user", Content: upstream}},
 		MaxTokens:        1200,
@@ -91,29 +98,29 @@ func (s *server) askPyBotFAQ(ctx context.Context, question, model, answerLanguag
 	s.recordPyBotRoute(attempt.Outcome != "answered" && attempt.Outcome != pyBotFAQMiss)
 	reasoning := truncateChars(strings.TrimSpace(result.ReasoningContent), 500)
 	if attempt.Outcome != "answered" {
-		return "", nil, reasoning, attempt
+		return "", nil, reasoning, attempt, reuse
 	}
 	// 已取得有效原答时，回译超时直接交付原答。
 	answer = s.translateBody(budget, answer, answerLanguage, remainingBudget(budget, pyBotFAQBudget))
-	return answer, result.PyBotRounds, "", attempt
+	return answer, result.PyBotRounds, "", attempt, reuse
 }
 
 // englishFAQQuestion 准备英文工作问句。英文问题无需前译也能通过对象启用英文
 // 副本；译文失败或单条超限时沿用原问，不携带未翻译任务。
-func (s *server) englishFAQQuestion(ctx context.Context, question, answerLanguage string) (string, *pyBotTranslationOptions) {
+func (s *server) englishFAQQuestion(ctx context.Context, question, answerLanguage string) (string, *pyBotTranslationOptions, pyBotQuestionTranslation) {
 	if s.translator == nil || answerLanguage == "" {
-		return question, nil
+		return question, nil, pyBotQuestionTranslation{}
 	}
 	translation := &pyBotTranslationOptions{Target: answerLanguage}
 	if s.detectLanguage(question) != languageChinese {
-		return question, translation
+		return question, translation, pyBotQuestionTranslation{}
 	}
 	results := s.translateTexts(ctx, translationPurposeChatInput, languageEnglish, []string{question}, remainingBudget(ctx, pyBotFAQBudget))
 	if results[0].Status != translationStatusOK || results[0].Text == "" || utf8.RuneCountInString(results[0].Text) > pyBotMaxMessageChars {
-		return question, translation
+		return question, translation, pyBotQuestionTranslation{}
 	}
 	translation.SourceQuestion = question
-	return results[0].Text, translation
+	return results[0].Text, translation, pyBotQuestionTranslation{source: question, english: results[0].Text}
 }
 
 func validPyBotEscalation(calls []toolCall) bool {

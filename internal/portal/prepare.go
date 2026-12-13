@@ -46,10 +46,13 @@ type preparationOptions struct {
 	offline         bool
 	conversation    answerConversation
 	shadowRehearsal bool
+	// translatedQuestion 是本轮已为 PyBot 准备好的工作问句译文。
+	translatedQuestion pyBotQuestionTranslation
 }
 
 func (s *server) prepare(ctx context.Context, corpus corpus, messages []message, question, locale, skill string, options preparationOptions) preparedRequest {
-	query := normalizeSearchText(contextualize(messages, question))
+	completed := contextualize(messages, question)
+	query := normalizeSearchText(completed)
 	// 单次请求固定一个英文索引版本；未覆盖的片段仍按原文召回。
 	indexed, _ := s.englishCorpus(corpus)
 	focused := focusedReferences(question, indexed.chunks)
@@ -69,8 +72,15 @@ func (s *server) prepare(ctx context.Context, corpus corpus, messages []message,
 	} else {
 		chunks = retrieve(query, indexed.chunks, s.projects)
 		// 补全后的查询译英后再检索一次，原词、规则扩展和原文索引的召回按来源
-		// ID 去重后保留。
-		if english := s.englishQuery(ctx, query); english != query {
+		// ID 去重后保留。补全后的文本与本轮已翻译的工作问句一致时直接复用该
+		// 译文，文本有变化则重新翻译。
+		english := ""
+		if reuse := options.translatedQuestion; reuse.english != "" && strings.TrimSpace(completed) == strings.TrimSpace(reuse.source) {
+			english = reuse.english
+		} else {
+			english = s.englishQuery(ctx, query)
+		}
+		if english != query {
 			chunks = mergeReferences(chunks, retrieve(english, indexed.chunks, s.projects))
 		}
 		routing = s.resolveQuery(query)

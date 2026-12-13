@@ -420,6 +420,7 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 	thinking := request.ReasoningEffort == "high"
 	front := s.decideFrontRoute(messages, question, request.ReasoningEffort, explicitPyBot)
 	var faqAttempt *routeAuditAttempt
+	var faqTranslation pyBotQuestionTranslation
 	var stream uiStream
 	if !s.config.Mock && routing.PyBot.BaseURL != "" {
 		switch front.Route {
@@ -431,8 +432,9 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 			return
 		case frontFAQ:
 			if routing.PyBotFAQ {
-				answer, rounds, reasoning, attempt := s.askPyBotFAQ(ctx, front.Question, front.Model, s.answerLanguage(question, locale))
+				answer, rounds, reasoning, attempt, reuse := s.askPyBotFAQ(ctx, front.Question, front.Model, s.answerLanguage(question, locale))
 				faqAttempt = attempt
+				faqTranslation = reuse
 				if ctx.Err() != nil {
 					improvementFrom(ctx).note(ctx, "PyBot", answerAttempt{})
 					return
@@ -475,7 +477,7 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusInternalServerError, "referencesUnavailable")
 		return
 	}
-	prepared := s.prepare(ctx, references, messages, question, locale, skill, preparationOptions{conversation: conversation})
+	prepared := s.prepare(ctx, references, messages, question, locale, skill, preparationOptions{conversation: conversation, translatedQuestion: faqTranslation})
 	if ctx.Err() != nil {
 		fail(http.StatusGatewayTimeout, "timeout")
 		return

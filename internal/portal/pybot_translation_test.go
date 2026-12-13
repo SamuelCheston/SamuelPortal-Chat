@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,28 @@ func roundTexts(events []event) string {
 	return rounds.String()
 }
 
+func translationPurposes(mock *mockTranslationServer) []string {
+	var purposes []string
+	for _, request := range mock.translateRequests() {
+		for _, item := range request.Items {
+			purposes = append(purposes, item.Purpose)
+		}
+	}
+	return purposes
+}
+
+func queryTranslations(mock *mockTranslationServer) []string {
+	var texts []string
+	for _, request := range mock.translateRequests() {
+		for _, item := range request.Items {
+			if item.Purpose == translationPurposeQuery {
+				texts = append(texts, item.Text)
+			}
+		}
+	}
+	return texts
+}
+
 func cachedEntries(t *testing.T, service *server) []string {
 	t.Helper()
 	entries, err := os.ReadDir(translationCacheDirectory(service.config.CacheRoot))
@@ -114,13 +137,7 @@ func TestPyBotChatTranslatesInputAndBody(t *testing.T) {
 	if rounds := roundTexts(events); !strings.Contains(rounds, "pybot reply") || strings.Contains(rounds, "中<") {
 		t.Fatalf("rounds were translated: %s", rounds)
 	}
-	var purposes []string
-	for _, request := range mock.translateRequests() {
-		for _, item := range request.Items {
-			purposes = append(purposes, item.Purpose)
-		}
-	}
-	if strings.Join(purposes, ",") != translationPurposeChatInput+","+translationPurposeChatOutput {
+	if purposes := translationPurposes(mock); strings.Join(purposes, ",") != translationPurposeChatInput+","+translationPurposeChatOutput {
 		t.Fatalf("unexpected translation purposes: %v", purposes)
 	}
 	if entries := cachedEntries(t, service); len(entries) != 0 {
@@ -207,6 +224,31 @@ func TestPyBotFAQKeepsOriginalQuestionWhenTranslationFails(t *testing.T) {
 	}
 	if text != "中<FAQ answer>" {
 		t.Fatalf("unexpected FAQ body: %q", text)
+	}
+}
+
+func TestFAQHandoffReusesTheQuestionTranslation(t *testing.T) {
+	mock := newMockTranslationServer(t, chatTranslation)
+	upstream := &hybridUpstream{faq: hybridFAQMiss}
+	service := pyBotTranslationService(t, mock, upstream)
+	hybridChat(t, service, "官网在哪", "")
+	purposes := translationPurposes(mock)
+	if !slices.Contains(purposes, translationPurposeChatInput) {
+		t.Fatalf("working question was not translated: %v", purposes)
+	}
+	if texts := queryTranslations(mock); len(texts) != 0 {
+		t.Fatalf("the same question was translated again: %v", texts)
+	}
+}
+
+func TestFAQHandoffTranslatesTheCompletedQuery(t *testing.T) {
+	mock := newMockTranslationServer(t, chatTranslation)
+	upstream := &hybridUpstream{faq: hybridFAQMiss}
+	service := pyBotTranslationService(t, mock, upstream)
+	hybridChat(t, service, "你好，官网在哪", "")
+	// 补全后的文本与已翻译的工作问句不同，必须重新翻译。
+	if texts := queryTranslations(mock); len(texts) != 1 || texts[0] == "官网在哪" || !strings.Contains(texts[0], "官网在哪") {
+		t.Fatalf("completed query was not translated again: %v", texts)
 	}
 }
 
