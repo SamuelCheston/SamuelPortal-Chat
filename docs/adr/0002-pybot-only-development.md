@@ -1,6 +1,6 @@
 # ADR 0002　开发阶段由 PyBot 三档承接全部聊天流量
 
-- 状态　已接受，已实现
+- 状态　已接受，网页与服务端已实现，QQ 超长交付待确认
 - 日期　2026-12-13
 - 范围　Portal Chat 网页、Vicar 经 Portal 发起的聊天及 pybot2openai
 - 配套文档　[三档开发实验规范](pybot-thinking-spec.md)
