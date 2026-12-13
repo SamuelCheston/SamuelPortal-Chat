@@ -34,6 +34,7 @@ type server struct {
 	remote                remoteStatus
 	publicClient          *http.Client
 	projects              projectsConfig
+	projectsErr           error
 	releaseCorpus         *corpus
 	budget                budgetHealth
 	config                Config
@@ -138,12 +139,13 @@ func newServer(config Config) (*server, error) {
 	if err != nil {
 		return nil, err
 	}
-	projects, err := loadProjects(config.DataRoot)
-	if err != nil {
-		return nil, err
+	projects, projectsErr := loadProjects(config.DataRoot)
+	if projectsErr != nil && (!config.AnswerRouting.PyBotOnly || config.Mock || indexed != nil) {
+		return nil, projectsErr
 	}
 	s := &server{
 		projects:      projects,
+		projectsErr:   projectsErr,
 		releaseCorpus: indexed,
 		routing:       routingHealth{LastMatched: []string{}},
 		answerRouting: answerRoutingHealth{ByTier: make(map[answerTier]int), PyBotOnlyByTier: make(map[answerTier]int)},

@@ -38,7 +38,7 @@ func (s *server) experimentDecision(messages []message, question, effort string,
 		return fixed(answerStandard, "routing-off")
 	}
 	corpus, err := s.references()
-	if err != nil {
+	if err != nil || s.projectsErr != nil {
 		return fixed(answerStandard, "references-unavailable")
 	}
 	return s.decideAnswer(corpus, messages, question, normalizeSearchText(contextualize(messages, question)),

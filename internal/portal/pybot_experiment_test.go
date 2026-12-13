@@ -156,3 +156,23 @@ func TestPyBotExperimentRoutesOnceAndKeepsAllOutputs(t *testing.T) {
 		t.Errorf("requests: PyBot=%d other=%d", shellCalls.Load(), otherCalls.Load())
 	}
 }
+
+func TestPyBotExperimentStartsWithoutLocalProjects(t *testing.T) {
+	config := fixtureConfig(t)
+	config.Mock = false
+	config.DataRoot = t.TempDir()
+	config.AnswerRouting = answerRoutingConfig{
+		PyBotOnly: true, Mode: "rules", SigningKey: strings.Repeat("test", 8),
+		PyBot: target{Model: "pybot", BaseURL: "http://127.0.0.1:2801/v1"},
+	}
+	service, err := newServer(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	question := "Compare Vicar and Armorial-Core"
+	messages := []message{{Role: "user", Parts: []part{{Type: "text", Text: question}}}}
+	decision := service.experimentDecision(messages, question, "high", answerConversation{}, false)
+	if decision.Tier != answerStandard || decision.Reason != "references-unavailable" {
+		t.Fatalf("degraded route = %+v", decision)
+	}
+}

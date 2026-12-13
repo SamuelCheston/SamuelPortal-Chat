@@ -243,7 +243,7 @@ export function ChatPortal() {
       if (pending && question?.role === "user" && question.id === pending.questionId) {
         automaticRequest.current = null;
         if (pending.serverConfirmed && !isAbort && !isDisconnect && !isError &&
-            finishReason !== "content-filter" && finishReason !== "tool-calls" &&
+            finishReason !== "content-filter" && finishReason !== "tool-calls" && finishReason !== "error" &&
             readImprovementSettings().automatic === pending.authorization) {
           const user = visibleSharedText(question);
           const assistant = visibleSharedText(message);
@@ -269,7 +269,7 @@ export function ChatPortal() {
           ? { ...item, parts: [...item.parts, { type: "data-pybot-debug", data: { kind: "timing", stage: "browser-delivery", elapsedMs } }] }
           : item));
       }
-      if (isAbort || isDisconnect || isError) interruptedRef.current = true;
+      if (isAbort || isDisconnect || isError || finishReason === "error") interruptedRef.current = true;
       const emptyAnswer = !isAbort && !isDisconnect && !isError && !isPyBotExperiment(message) && !messageText(message).trim();
       const announcementKey = getFinishAnnouncementKey({ isEmpty: emptyAnswer, isAbort, isDisconnect, isError });
       if (announcementKey) setAnnouncement(t(announcementKey));
