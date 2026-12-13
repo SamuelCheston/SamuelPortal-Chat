@@ -16,9 +16,10 @@ import (
 )
 
 var buildID = "development"
+var releaseFAQ = "false"
 
 func main() {
-	addr := flag.String("listen", "127.0.0.1:3001", "HTTP listen address")
+	addr := flag.String("listen", "127.0.0.1:2800", "HTTP listen address")
 	root := flag.String("root", ".", "directory containing messages and content")
 	web := flag.String("web", "web/dist", "directory containing the React build")
 	prepare := flag.Bool("prepare", false, "prepare versioned requests from JSON Lines on stdin")
@@ -29,6 +30,9 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	config := portal.ConfigFromEnvironment(*root, *web, buildID)
+	if _, configured := os.LookupEnv("ROUTER_PYBOT_FAQ"); !configured && releaseFAQ == "true" {
+		config.AnswerRouting.PyBotFAQ = config.AnswerRouting.PyBot.BaseURL != ""
+	}
 	if *prepare {
 		if err := portal.Snapshots(ctx, config, os.Stdin, os.Stdout, *local); err != nil {
 			log.Fatal(err)
@@ -45,7 +49,7 @@ func main() {
 		}
 		return
 	}
-	app, err := portal.New(config)
+	app, err := portal.NewWithContext(ctx, config)
 	if err != nil {
 		log.Fatal(err)
 	}

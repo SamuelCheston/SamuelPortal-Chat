@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type modelMessage struct {
@@ -41,13 +42,19 @@ type modelRequest struct {
 	EnableThinking *bool          `json:"enable_thinking,omitempty"`
 }
 
+type completionChoice struct {
+	Message struct {
+		modelMessage
+		ReasoningContent string `json:"reasoning_content"`
+		Refusal          string `json:"refusal"`
+	} `json:"message"`
+	Delta        modelMessage `json:"delta"`
+	FinishReason string       `json:"finish_reason"`
+}
+
 type completion struct {
-	Choices []struct {
-		Message      modelMessage `json:"message"`
-		Delta        modelMessage `json:"delta"`
-		FinishReason string       `json:"finish_reason"`
-	} `json:"choices"`
-	Error json.RawMessage `json:"error"`
+	Choices []completionChoice `json:"choices"`
+	Error   json.RawMessage    `json:"error"`
 }
 
 func (s *server) modelCall(ctx context.Context, target target, input modelRequest) (io.ReadCloser, error) {
@@ -80,19 +87,24 @@ func (s *server) modelCall(ctx context.Context, target target, input modelReques
 }
 
 func (s *server) complete(ctx context.Context, target target, input modelRequest) (modelMessage, error) {
+	choice, err := s.completeChoice(ctx, target, input)
+	return choice.Message.modelMessage, err
+}
+
+func (s *server) completeChoice(ctx context.Context, target target, input modelRequest) (completionChoice, error) {
 	response, err := s.modelCall(ctx, target, input)
 	if err != nil {
-		return modelMessage{}, err
+		return completionChoice{}, err
 	}
 	defer response.Close()
 	var result completion
 	if err := json.NewDecoder(io.LimitReader(response, 2<<20)).Decode(&result); err != nil {
-		return modelMessage{}, err
+		return completionChoice{}, err
 	}
 	if len(result.Choices) == 0 || len(result.Error) > 0 && string(result.Error) != "null" {
-		return modelMessage{}, errors.New("model response has no choices")
+		return completionChoice{}, errors.New("model response has no choices")
 	}
-	return result.Choices[0].Message, nil
+	return result.Choices[0], nil
 }
 
 type modelHTTPError int
@@ -100,6 +112,7 @@ type modelHTTPError int
 func (status modelHTTPError) Error() string { return fmt.Sprintf("model returned HTTP %d", status) }
 
 type answerAttempt struct {
+	firstText  time.Time
 	started    bool
 	finish     string
 	terminated bool
@@ -117,23 +130,26 @@ func (result answerAttempt) retryable() bool {
 	return true
 }
 
-func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared preparedRequest, conversation answerConversation, errorText string) {
+func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared preparedRequest, conversation answerConversation, faqAttempt *routeAuditAttempt, errorText string) {
 	decision := prepared.AnswerRouting
 	model := s.config.Chat
+	selected := routeAuditDecision{Tier: "default", Reason: "routing-off"}
 	if decision != nil {
 		model = s.answerTarget(decision.Tier)
-	}
-	stepStarted := false
-	startStep := func() bool {
-		if !stepStarted {
-			stepStarted = stream.event(event{"type": "start-step"})
-		}
-		return stepStarted
+		selected = routeAuditDecision{Tier: string(decision.Tier), Reason: decision.Reason}
 	}
 	if decision != nil && !s.emitAnswerRoute(stream, conversation, decision) {
 		return
 	}
-	result := s.streamAnswerAttempt(ctx, stream, model, prepared.Messages, startStep, decision != nil)
+	if faqAttempt != nil && faqAttempt.Outcome == pyBotFAQMiss {
+		stream.debugEscalatedFrom = faqAttempt.Model
+	}
+	audit := s.startImprovementAudit(ctx, conversation.id, selected, decision)
+	if audit != nil && faqAttempt != nil {
+		audit.Attempts = append(audit.Attempts, *faqAttempt)
+	}
+	defer s.routeAudit.record(audit)
+	result := s.streamAuditedAnswer(ctx, &stream, model, prepared.Messages, decision != nil, audit, selected)
 	if errors.Is(result.err, errClientClosed) {
 		return
 	}
@@ -143,11 +159,19 @@ func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared pre
 		if !s.emitAnswerRoute(stream, conversation, decision) {
 			return
 		}
-		result = s.streamAnswerAttempt(ctx, stream, s.answerTarget(answerHigh), prepared.Messages, startStep, true)
+		selected = routeAuditDecision{Tier: string(answerHigh), Reason: decision.Reason}
+		result = s.streamAuditedAnswer(ctx, &stream, s.answerTarget(answerHigh), prepared.Messages, true, audit, selected)
+	}
+	if observation := improvementFrom(ctx); observation != nil {
+		observation.fallback = escalated || (faqAttempt != nil && faqAttempt.Outcome != pyBotFAQMiss)
 	}
 	if decision != nil {
 		s.recordAnswerRoute(decision, escalated)
 	}
+	stream.finishAnswer(ctx, result, errorText)
+}
+
+func (stream uiStream) finishAnswer(ctx context.Context, result answerAttempt, errorText string) {
 	if errors.Is(result.err, errClientClosed) || ctx.Err() != nil {
 		return
 	}
@@ -157,13 +181,17 @@ func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared pre
 	if result.err != nil && !errors.Is(result.err, io.EOF) || !result.terminated && result.finish == "" {
 		stream.event(event{"type": "error", "errorText": errorText})
 	} else {
+		if stream.improvementQuestionID != "" && !result.firstText.IsZero() &&
+			(result.finish == "" || result.finish == "stop" || result.finish == "length") {
+			stream.event(event{"type": "data-improvement-answer", "data": stream.improvementQuestionID, "transient": true})
+		}
 		stream.event(event{"type": "finish-step"})
 		stream.event(event{"type": "finish", "finishReason": finishReason(result.finish)})
 	}
 	stream.send("[DONE]")
 }
 
-func (s *server) streamAnswerAttempt(ctx context.Context, stream uiStream, target target, messages []modelMessage, startStep func() bool, detectBlank bool) answerAttempt {
+func (s *server) streamAnswerAttempt(ctx context.Context, stream *uiStream, target target, messages []modelMessage, detectBlank bool) answerAttempt {
 	response, err := s.modelCall(ctx, target, modelRequest{
 		Messages: messages, Temperature: .2, MaxTokens: 1200, Stream: true,
 	})
@@ -171,8 +199,11 @@ func (s *server) streamAnswerAttempt(ctx context.Context, stream uiStream, targe
 		return answerAttempt{err: err}
 	}
 	defer response.Close()
-	if !startStep() {
-		return answerAttempt{err: errClientClosed}
+	if !stream.stepStarted {
+		stream.stepStarted = stream.event(event{"type": "start-step"})
+		if !stream.stepStarted {
+			return answerAttempt{err: errClientClosed}
+		}
 	}
 
 	var outcome answerAttempt
@@ -200,6 +231,9 @@ func (s *server) streamAnswerAttempt(ctx context.Context, stream uiStream, targe
 		if delta == "" {
 			return nil
 		}
+		if outcome.firstText.IsZero() && strings.TrimSpace(delta) != "" {
+			outcome.firstText = time.Now()
+		}
 		if !outcome.started && detectBlank {
 			if strings.TrimSpace(delta) == "" {
 				if remaining := 4096 - leading.Len(); remaining > 0 && len(delta) <= remaining {
@@ -211,7 +245,7 @@ func (s *server) streamAnswerAttempt(ctx context.Context, stream uiStream, targe
 		}
 		if !outcome.started {
 			outcome.started = true
-			if !stream.event(event{"type": "text-start", "id": "txt-0"}) {
+			if !stream.startText("txt-0", stream.routeDebug(target.Model)) {
 				return errClientClosed
 			}
 		}

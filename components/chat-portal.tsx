@@ -53,6 +53,7 @@ import {
 } from "@mui/material";
 import { PortalMark } from "@/components/icons";
 import { PrivacyDialog } from "@/components/dialogs";
+import { AnswerFeedback } from "@/components/visitor-improvement";
 import { ChatHistoryDrawer } from "@/components/chat-history-drawer";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { MarkdownMessage } from "@/components/markdown-message";
@@ -76,12 +77,27 @@ import {
   type ChatHistory,
 } from "@/lib/chat-storage";
 import type { ChatUIMessage } from "@/lib/types";
+import {
+  automaticQuestionAuthorized,
+  clearLocalImprovementNotes,
+  createSample,
+  forgetUnsentSample,
+  IMPROVEMENT_VERSION,
+  pairedQuestion,
+  readImprovementSettings,
+  redactSharedText,
+  rememberAutomaticQuestion,
+  sendImprovement,
+  useImprovementSettings,
+  visibleSharedText,
+} from "@/lib/visitor-improvement";
 
 const SUGGESTION_IDS = ["portal", "topics", "guide", "ecosystem", "identity", "history"] as const;
 const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRounded, ShieldRounded, HistoryRounded];
 
 type Health = {
   modelMode: "mock" | "live" | "unconfigured";
+  answerRouting?: { pyBotEnabled?: boolean };
   remoteReferences?: { outcome: "never" | "ok" | "empty" | "degraded" | "failed" };
   referenceSync?: { status: "ran" | "not-run" | "interrupted"; runningSince?: string | null; warnings?: string[] };
 };
@@ -109,7 +125,11 @@ function AnswerPending({ messages }: { messages: ChatUIMessage[] }) {
 
 export function ChatPortal() {
   const t = useTranslations();
+  const improvement = useImprovementSettings();
+  const [improvementNotice, setImprovementNotice] = useState("");
+  const automaticRequest = useRef<{ questionId: string; authorization: string; serverConfirmed: boolean } | null>(null);
   const [input, setInput] = useState("");
+  const [deepThinking, setDeepThinking] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
   const [health, setHealth] = useState<Health | null>(null);
@@ -152,7 +172,7 @@ export function ChatPortal() {
     }),
   }), []);
 
-  const answerRouteRequest = () => {
+  const chatRequestOptions = (statistics: boolean, automatic: boolean) => {
     const conversationId = activeConversationIdRef.current;
     const current = conversationsRef.current.find((item) => item.id === conversationId);
     let answerRoute = current?.answerRoute;
@@ -162,7 +182,13 @@ export function ChatPortal() {
     } catch {
       // A disabled browser store still supports the current in-memory conversation.
     }
-    return { body: { conversationId, answerRouteReceipt: answerRoute?.receipt } };
+    return { body: {
+      conversationId,
+      answerRouteReceipt: answerRoute?.receipt,
+      reasoningEffort: deepThinking ? "high" : "low",
+      ...(statistics && { improvementStatistics: { version: IMPROVEMENT_VERSION, enabled: true } }),
+      ...(automatic && { improvementAutomatic: true }),
+    } };
   };
 
   const {
@@ -178,6 +204,11 @@ export function ChatPortal() {
     transport,
     throttle: 80,
     onData: (part) => {
+      if (part.type === "data-improvement-answer") {
+        const pending = automaticRequest.current;
+        if (pending && part.data === pending.questionId) pending.serverConfirmed = true;
+        return;
+      }
       if (part.type !== "data-answer-route" || !part.data || typeof part.data !== "object") return;
       const data = part.data as { conversationId?: unknown };
       if (typeof data.conversationId !== "string") return;
@@ -200,8 +231,32 @@ export function ChatPortal() {
         setStorageWarning(true);
       }
     },
-    onFinish: ({ isAbort, isDisconnect, isError, message }) => {
+    onFinish: ({ isAbort, isDisconnect, isError, message, messages: completed, finishReason }) => {
       sendGateRef.current.release();
+      const pending = automaticRequest.current;
+      const answerIndex = completed.findLastIndex((item) => item.id === message.id && item.role === "assistant");
+      const question = answerIndex > 0 ? completed[answerIndex - 1] : undefined;
+      if (pending && question?.role === "user" && question.id === pending.questionId) {
+        automaticRequest.current = null;
+        if (pending.serverConfirmed && !isAbort && !isDisconnect && !isError &&
+            finishReason !== "content-filter" && finishReason !== "tool-calls" &&
+            readImprovementSettings().automatic === pending.authorization) {
+          const user = visibleSharedText(question);
+          const assistant = visibleSharedText(message);
+          if (user && assistant) {
+            const answerKey = `${activeConversationIdRef.current}:${message.id}`;
+            const sample = redactSharedText(user) === user && redactSharedText(assistant) === assistant
+              ? createSample("automatic", answerKey, [{ user, assistant }]) : undefined;
+            if (sample && readImprovementSettings().automatic === pending.authorization) {
+              void sendImprovement(sample.submission, sample.credential)
+                .catch(() => setImprovementNotice(t("Improvement.autoSkipped")));
+            } else {
+              if (sample) forgetUnsentSample(sample.credential);
+              setImprovementNotice(t("Improvement.autoSkipped"));
+            }
+          }
+        }
+      }
       if (isAbort || isDisconnect || isError) interruptedRef.current = true;
       const emptyAnswer = !isAbort && !isDisconnect && !isError && !messageText(message).trim();
       const announcementKey = getFinishAnnouncementKey({ isEmpty: emptyAnswer, isAbort, isDisconnect, isError });
@@ -395,6 +450,27 @@ export function ChatPortal() {
   const openPrivacy = () => setPrivacyOpen(true);
   const closePrivacy = () => setPrivacyOpen(false);
 
+  const beginQuestion = (question: string, retryTarget?: string, originalQuestion?: ChatUIMessage) => {
+    const id = createConversationId();
+    const settings = readImprovementSettings();
+    const authorization = settings.automatic;
+    const newQuestionAccepted = authorization && !retryTarget && rememberAutomaticQuestion(id, authorization);
+    const retryAccepted = authorization && originalQuestion &&
+      automaticQuestionAuthorized(originalQuestion.id, authorization) && rememberAutomaticQuestion(id, authorization);
+    const automatic = Boolean(newQuestionAccepted || retryAccepted);
+    automaticRequest.current = automatic && authorization
+      ? { questionId: id, authorization, serverConfirmed: false }
+      : null;
+    setImprovementNotice("");
+    const message: ChatUIMessage = {
+      id,
+      role: "user",
+      parts: [{ type: "text", text: question }],
+      ...(retryTarget && { metadata: { retryOf: retryTarget } }),
+    };
+    return { message, options: chatRequestOptions(settings.statistics, automatic) };
+  };
+
   const sendQuestion = async (question: string) => {
     if (!question.trim() || busy || !hydrated || !online) return;
     if (!sendGateRef.current.tryAcquire()) return;
@@ -403,7 +479,8 @@ export function ChatPortal() {
     setShowJump(false);
     setAnnouncement(t("Announcement.retrieving"));
     try {
-      await sendMessage({ text: question.trim() }, answerRouteRequest());
+      const { message, options } = beginQuestion(question.trim());
+      await sendMessage(message, options);
     } catch {
       sendGateRef.current.release();
       setAnnouncement(t("Announcement.sendFailed"));
@@ -447,21 +524,16 @@ export function ChatPortal() {
   };
 
   const retryMessage = (messageId: string) => {
-    if (busy || !sendGateRef.current.tryAcquire()) return;
+    if (busy) return;
     const index = messages.findIndex((message) => message.id === messageId);
     if (index === -1) return;
-    let question = "";
-    for (let cursor = index; cursor >= 0; cursor -= 1) {
-      if (messages[cursor].role === "user") {
-        question = messageText(messages[cursor]);
-        break;
-      }
-    }
-    if (!question && messages.at(-1)?.role === "user") question = messageText(messages.at(-1)!);
-    if (!question) return;
+    const originalQuestion = pairedQuestion(messages, index);
+    const question = originalQuestion ? messageText(originalQuestion) : "";
+    if (!question || !sendGateRef.current.tryAcquire()) return;
     followOutputRef.current = true;
     setAnnouncement(t("Announcement.retrying"));
-    void sendMessage({ text: question, metadata: { retryOf: messageId } }, answerRouteRequest()).catch(() => {
+    const request = beginQuestion(question, messageId, originalQuestion);
+    void sendMessage(request.message, request.options).catch(() => {
       sendGateRef.current.release();
       setAnnouncement(t("Announcement.retryFailed"));
     });
@@ -659,6 +731,7 @@ export function ChatPortal() {
     resetSearch();
     try {
       clearChatHistory(window.localStorage);
+      clearLocalImprovementNotes();
     } catch {
       setStorageWarning(true);
     }
@@ -672,6 +745,7 @@ export function ChatPortal() {
     clearError();
     setHistoryOpen(false);
     setAnnouncement(t("Announcement.cleared"));
+    setImprovementNotice(t("Improvement.historyCleared"));
     textareaRef.current?.focus();
   };
 
@@ -1079,6 +1153,16 @@ export function ChatPortal() {
                                 {t("Messages.retry")}
                               </Button>
                             )}
+                            {!busy && displayState === "content" && !message.metadata?.interrupted && (
+                              <AnswerFeedback
+                                key={`${activeConversationId}:${message.id}:${improvement.manual}`}
+                                messages={messages}
+                                answerId={message.id}
+                                answerKey={`${activeConversationId}:${message.id}`}
+                                enabled={improvement.manual}
+                                onNotice={setImprovementNotice}
+                              />
+                            )}
                           </Stack>
                         )}
                       </Box>
@@ -1201,7 +1285,25 @@ export function ChatPortal() {
               }}
             />
 
-            <Stack direction="row" sx={{ mt: 0.875, alignItems: "center", justifyContent: "flex-end", gap: 2 }}>
+            <Stack direction="row" sx={{ mt: 0.875, alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1 }}>
+              {improvement.automatic && (
+                <Button type="button" size="small" onClick={openPrivacy} sx={{ mr: "auto" }}>
+                  {t("Improvement.autoOn")}
+                </Button>
+              )}
+              {health?.answerRouting?.pyBotEnabled && (
+                <Button
+                  type="button"
+                  size="small"
+                  variant={deepThinking ? "contained" : "outlined"}
+                  aria-pressed={deepThinking}
+                  title={t("Composer.deepThinkingHint")}
+                  onClick={() => setDeepThinking((current) => !current)}
+                  sx={{ mr: "auto" }}
+                >
+                  {t("Composer.deepThinking")}
+                </Button>
+              )}
               <Stack direction="row" sx={{ alignItems: "center", gap: 1.25 }}>
                 {input.length > 3_500 && <Typography color="error" sx={{ fontSize: 10 }}>{input.length}/4000</Typography>}
                 {busy ? (
@@ -1234,6 +1336,11 @@ export function ChatPortal() {
             </Stack>
           </Paper>
 
+          {improvementNotice && (
+            <Alert severity="info" role="status" sx={{ mt: 1 }} onClose={() => setImprovementNotice("")}>
+              {improvementNotice}
+            </Alert>
+          )}
           <Stack direction={{ xs: "column", sm: "row" }} sx={{ px: 0.875, pt: 1, color: "text.disabled", alignItems: "center", justifyContent: "flex-end", gap: 1.5 }}>
             <Typography variant="caption" sx={{ display: { xs: "none", sm: "block" }, whiteSpace: "nowrap", fontSize: 10 }}>{t("Composer.keyboardHint")}</Typography>
           </Stack>

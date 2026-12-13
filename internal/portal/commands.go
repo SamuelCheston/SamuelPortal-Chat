@@ -13,12 +13,14 @@ import (
 )
 
 type snapshotInput struct {
-	ID         string            `json:"id"`
-	Question   string            `json:"question"`
-	Locale     string            `json:"locale"`
-	Messages   []json.RawMessage `json:"messages,omitempty"`
-	Evidence   *[]reference      `json:"evidence,omitempty"`
-	Candidates *[]reference      `json:"candidateFixture,omitempty"`
+	ID             string            `json:"id"`
+	Question       string            `json:"question"`
+	Locale         string            `json:"locale"`
+	Messages       []json.RawMessage `json:"messages,omitempty"`
+	Evidence       *[]reference      `json:"evidence,omitempty"`
+	Candidates     *[]reference      `json:"candidateFixture,omitempty"`
+	ConversationID string            `json:"conversationId,omitempty"`
+	RouteReceipt   string            `json:"answerRouteReceipt,omitempty"`
 }
 
 type snapshot struct {
@@ -31,20 +33,22 @@ type snapshot struct {
 	Result           preparedRequest `json:"result"`
 }
 
+// A snapshot can replay a captured candidate pool, which is larger than a chat request.
+const maxSnapshotBytes = 2 << 20
+
 func Snapshots(ctx context.Context, config Config, input io.Reader, output io.Writer, local bool) error {
 	if err := config.AnswerRouting.validate(true); err != nil {
 		return err
 	}
 	if local {
 		config.Mock = false
-		config.QueryTranslation = false
 		config.ChunkTranslation = false
 	}
 	s, err := newServer(config)
 	if err != nil {
 		return err
 	}
-	corpus, err := loadCorpus(s.config.DataRoot)
+	corpus, err := s.references()
 	if err != nil {
 		return err
 	}
@@ -53,7 +57,7 @@ func Snapshots(ctx context.Context, config Config, input io.Reader, output io.Wr
 		return err
 	}
 	entries := bufio.NewScanner(input)
-	entries.Buffer(make([]byte, 4096), maxBodyBytes)
+	entries.Buffer(make([]byte, 4096), maxSnapshotBytes)
 	encoder := json.NewEncoder(output)
 	encoder.SetEscapeHTML(false)
 	for number := 1; entries.Scan(); number++ {
@@ -85,7 +89,8 @@ func Snapshots(ctx context.Context, config Config, input io.Reader, output io.Wr
 		}
 		deadline, cancel := context.WithTimeout(ctx, 120*time.Second)
 		prepared := s.prepare(deadline, corpus, messages, question, entry.Locale, skill, preparationOptions{
-			evidence: entry.Evidence, candidates: entry.Candidates, offline: local,
+			evidence: entry.Evidence, candidates: entry.Candidates, offline: local, shadowRehearsal: local,
+			conversation: answerConversation{id: entry.ConversationID, receipt: entry.RouteReceipt},
 		})
 		err := deadline.Err()
 		cancel()
@@ -112,7 +117,7 @@ func Prewarm(ctx context.Context, config Config, limit int, output io.Writer) er
 	if err != nil {
 		return err
 	}
-	corpus, err := loadCorpus(s.config.DataRoot)
+	corpus, err := s.references()
 	if err != nil {
 		return err
 	}

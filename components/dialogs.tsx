@@ -2,13 +2,14 @@ import CloseRounded from "@mui/icons-material/CloseRounded";
 import ShieldRounded from "@mui/icons-material/ShieldRounded";
 import { Avatar, Box, Dialog, DialogContent, DialogTitle, IconButton, Link, Stack, Typography } from "@mui/material";
 import { useTranslations } from "use-intl";
+import { ImprovementSettings } from "@/components/visitor-improvement";
 
 export function PrivacyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useTranslations("PrivacyDialog");
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth aria-labelledby="privacy-dialog-title">
-      <DialogTitle sx={{ px: { xs: 2.5, sm: 3 }, pt: 2.5, pb: 1.25 }}>
+      <DialogTitle id="privacy-dialog-title" sx={{ px: { xs: 2.5, sm: 3 }, pt: 2.5, pb: 1.25 }}>
         <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", gap: 2.5 }}>
           <Box>
             <Typography color="primary.dark" sx={{ mb: 0.625, fontSize: 10, fontWeight: 600, letterSpacing: "0.12em" }}>
@@ -28,6 +29,7 @@ export function PrivacyDialog({ open, onClose }: { open: boolean; onClose: () =>
           <li>{t("model")}</li>
           <li>{t("sensitive")}</li>
         </Box>
+        {open && <ImprovementSettings />}
         <Link href="https://classic.samuelcheston.com" underline="hover" sx={{ display: "inline-flex", mt: 2.5 }}>
           {t("classicPortal")}
         </Link>

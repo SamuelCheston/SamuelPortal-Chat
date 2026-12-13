@@ -15,6 +15,7 @@ var architectureDetail = regexp.MustCompile(`(?i)哪几|哪些|分别|各自|哪
 var mixedCase = regexp.MustCompile(`[a-z][A-Z]`)
 var compactTerm = regexp.MustCompile(`[^a-z0-9]`)
 var documentationPath = regexp.MustCompile(`(?i)\.(?:md|mdx|txt)$`)
+var promptInputBudgetQuery = regexp.MustCompile(`(?i)(?:系统提示|提示词|上下文).{0,16}(?:为什么.{0,5}[重长大]|太[重长大]|占.{0,5}token)|\b(?:prompt|context)\b.{0,24}\b(?:too long|so large|so long|so heavy|token budget)\b`)
 var commonWords = strings.Fields("what which this that these those portal project projects explain english can you your start with should please tell about and the for how why is are was were does did have has from into they them there here ios android app apps mobile windows linux macos")
 var externalProducts = strings.Fields("kubernetes redis docker postgresql mysql mongodb sqlite nginx kafka rabbitmq elasticsearch prometheus grafana memcached linux ubuntu debian centos terraform ansible helm istio github gitlab jenkins")
 
@@ -41,6 +42,12 @@ func evidenceTerms(query string) string {
 			terms = append(terms, strings.Fields(topic.terms)...)
 		}
 	}
+	terms = append(terms, rangeTerms(query)...)
+	return strings.Join(uniqueStrings(terms, strings.ToLower), " ")
+}
+
+func rangeTerms(query string) []string {
+	var terms []string
 	for _, match := range numberedRange.FindAllStringSubmatch(query, -1) {
 		prefix := strings.ToLower(match[1])
 		if match[3] != "" && !strings.EqualFold(prefix, match[3]) {
@@ -54,7 +61,7 @@ func evidenceTerms(query string) string {
 			}
 		}
 	}
-	return strings.Join(uniqueStrings(terms, strings.ToLower), " ")
+	return uniqueStrings(terms, strings.ToLower)
 }
 
 func compactName(value string) string {
@@ -172,6 +179,35 @@ func (s *server) proactiveDocuments(ctx context.Context, query string, named []p
 	return mergeReferences(groups...)
 }
 
+func (s *server) promptInputEvidence(ctx context.Context, query, external string) ([]reference, bool) {
+	if compactName(external) != "openwebui" || !promptInputBudgetQuery.MatchString(query) || freshQuery.MatchString(query) {
+		return nil, false
+	}
+	const docs = "https://github.com/open-webui/docs/blob/baa33de956196520e28c79cd130c396d4fd77cd7/docs/"
+	sources := []remoteSource{
+		{URL: docs + "features/tools/built-in-tools.md", Title: "Open WebUI built-in tool definitions", Focus: []string{"every request from the chat interface carries the definitions"}},
+		{URL: docs + "features/tools/index.mdx", Title: "Open WebUI tool search", Focus: []string{"with many tools enabled, their definitions"}},
+		{URL: docs + "troubleshooting/slow-or-cut-off.mdx", Title: "Open WebUI prompt length and history", Focus: []string{"every message sends the whole conversation", "open webui's built-in fix summarizes"}},
+		{URL: docs + "features/models/prompt-caching.mdx", Title: "Open WebUI prompt caching and RAG", Focus: []string{"retrieves file and knowledge chunks"}},
+		{URL: docs + "features/models/model-settings.mdx", Title: "Open WebUI background model tasks", Focus: []string{"open webui makes small model calls in the background"}},
+	}
+	groups := make([][]reference, len(sources))
+	var tasks sync.WaitGroup
+	for index, source := range sources {
+		tasks.Go(func() { groups[index], _ = s.acquireSource(ctx, source, false) })
+	}
+	tasks.Wait()
+	failures := 0
+	for i, source := range sources {
+		if len(groups[i]) < len(source.Focus) {
+			failures++
+		}
+	}
+	refs := mergeReferences(groups...)
+	s.recordRemote(refs, failures, 0, "")
+	return refs, failures == 0
+}
+
 func (s *server) repositoryDocuments(ctx context.Context, query, repository string) []reference {
 	base := "/repos/" + repository
 	var metadata struct {
@@ -237,23 +273,11 @@ func (s *server) repositoryDocuments(ctx context.Context, query, repository stri
 				return
 			}
 			address := "https://github.com/" + repository + "/blob/" + githubPath(metadata.Branch) + "/" + githubPath(doc.path)
-			groups[index], _ = s.acquireSource(ctx, remoteSource{address, repository + "/" + doc.path, evidenceTerms(query)}, freshQuery.MatchString(query))
+			groups[index], _ = s.acquireSource(ctx, remoteSource{URL: address, Title: repository + "/" + doc.path, Context: evidenceTerms(query)}, freshQuery.MatchString(query))
 		})
 	}
 	workers.Wait()
 	return mergeReferences(groups...)
-}
-
-func specificProjects(query string, named []project) []project {
-	return slices.DeleteFunc(slices.Clone(named), func(item project) bool {
-		remaining := strings.ToLower(query)
-		for _, other := range named {
-			if item.Name != other.Name && strings.Contains(strings.ToLower(other.Name), strings.ToLower(item.Name)) {
-				remaining = strings.ReplaceAll(remaining, strings.ToLower(other.Name), " ")
-			}
-		}
-		return !item.pattern.MatchString(remaining)
-	})
 }
 
 var documentationCues = []struct {

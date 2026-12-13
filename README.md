@@ -1,6 +1,6 @@
 # SamuelPortal-Chat
 
-Samuel 的第一人称作品门户。访客可以用中文或英文查询作品、项目生态和游戏。服务端使用 Go，React 页面由同一个服务提供。对话会话保存于访客浏览器。
+Samuel 的第一人称作品门户。访客可以用中文或英文查询作品、项目生态和游戏。服务端使用 Go，React 页面由同一个服务提供。对话会话保存于访客浏览器。本页对应 `go-migration` 分支。Next.js 版使用 [main 分支的 README](https://github.com/SamuelCheston/SamuelPortal-Chat/tree/main#readme)。
 
 ## 本地运行
 
@@ -12,7 +12,7 @@ npm run build
 PORTAL_DATA_ROOT=/tmp/portal-references MOCK_MODEL=true go run ./cmd/portal
 ```
 
-默认端口为 `127.0.0.1:3001`。运行真实模型时，将 `.env.example` 中的配置注入进程环境。聊天使用 `OPENAI_*`，研究使用 `RESEARCH_OPENAI_*`。通过 `GET /api/health` 检查应用版本、资料版本和模型模式。
+默认端口为 `127.0.0.1:2800`。运行真实模型时，将 `.env.example` 中的配置注入进程环境。Go 负责扩词、检索和默认选证，`OPENAI_*` 配置作答模型。`RESEARCH_OPENAI_*` 配置译文预热；另设 `PORTAL_RESEARCH_AGENT=true` 可启用模型选证。通过 `GET /api/health` 检查应用版本、资料版本和模型模式。
 
 ```sh
 npm run lint

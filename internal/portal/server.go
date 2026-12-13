@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -22,24 +23,26 @@ import (
 const maxBodyBytes = 32_768
 
 type server struct {
-	routing            routingHealth
-	answerRouting      answerRoutingHealth
-	translations       translationHealth
-	translationPending map[string]bool
-	translationSlots   chan struct{}
-	research           researchHealth
-	pendingResearch    map[string]*pendingResearch
-	remote             remoteStatus
-	publicClient       *http.Client
-	projects           projectsConfig
-	budget             budgetHealth
-	config             Config
-	catalogs           map[string]catalog
-	client             *http.Client
-	mux                *http.ServeMux
-	active             chan struct{}
-	limits             map[string]rateWindow
-	mu                 sync.Mutex
+	routing               routingHealth
+	answerRouting         answerRoutingHealth
+	routeAudit            *routeAuditLog
+	improvement           *improvementStore
+	improvementRate       improvementRateLimit
+	improvementDeleteRate improvementRateLimit
+	translations          translationHealth
+	research              researchHealth
+	remote                remoteStatus
+	publicClient          *http.Client
+	projects              projectsConfig
+	releaseCorpus         *corpus
+	budget                budgetHealth
+	config                Config
+	catalogs              map[string]catalog
+	client                *http.Client
+	mux                   *http.ServeMux
+	active                chan struct{}
+	limits                map[string]rateWindow
+	mu                    sync.Mutex
 }
 
 type rateWindow struct {
@@ -48,8 +51,9 @@ type rateWindow struct {
 }
 
 type part struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type             string          `json:"type"`
+	Text             string          `json:"text"`
+	ProviderMetadata json.RawMessage `json:"providerMetadata,omitempty"`
 }
 
 type message struct {
@@ -59,10 +63,14 @@ type message struct {
 }
 
 type chatRequest struct {
-	Messages           []json.RawMessage `json:"messages"`
-	ConversationID     string            `json:"conversationId"`
-	AnswerRouteReceipt string            `json:"answerRouteReceipt"`
-	ModelConfig        json.RawMessage   `json:"modelConfig"`
+	ImprovementStatistics json.RawMessage   `json:"improvementStatistics"`
+	ImprovementAutomatic  json.RawMessage   `json:"improvementAutomatic"`
+	Messages              []json.RawMessage `json:"messages"`
+	ConversationID        string            `json:"conversationId"`
+	AnswerRouteReceipt    string            `json:"answerRouteReceipt"`
+	ReasoningEffort       string            `json:"reasoningEffort"`
+	StreamPyBotEscalation bool              `json:"streamPyBotEscalation"`
+	ModelConfig           json.RawMessage   `json:"modelConfig"`
 }
 
 func New(config Config) (http.Handler, error) {
@@ -70,6 +78,35 @@ func New(config Config) (http.Handler, error) {
 		return nil, err
 	}
 	return newServer(config)
+}
+
+// NewWithContext runs portal maintenance for the lifetime of the HTTP server.
+func NewWithContext(ctx context.Context, config Config) (http.Handler, error) {
+	if err := config.AnswerRouting.validate(config.Mock); err != nil {
+		return nil, err
+	}
+	service, err := newServer(config)
+	if err != nil {
+		return nil, err
+	}
+	service.sweepImprovement()
+	if err := service.improvement.cleanupIncompleteTaskResults(); err != nil {
+		log.Print("visitor improvement: unable to remove incomplete results")
+	}
+	service.startImprovementPrivateServices(ctx)
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				service.sweepImprovement()
+			}
+		}
+	}()
+	return service, nil
 }
 
 func newServer(config Config) (*server, error) {
@@ -82,12 +119,18 @@ func newServer(config Config) (*server, error) {
 	if config.CacheRoot == "" {
 		config.CacheRoot = filepath.Join(config.Root, ".cache")
 	}
+	var indexed *corpus
 	if _, err := os.Stat(filepath.Join(config.DataRoot, "references-manifest.json")); err == nil {
 		version, err := release.VerifyReferences(config.DataRoot)
 		if err != nil {
 			return nil, err
 		}
 		config.ReferenceVersion = version
+		data, err := loadCorpus(config.DataRoot)
+		if err != nil {
+			return nil, err
+		}
+		indexed = &data
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -100,16 +143,14 @@ func newServer(config Config) (*server, error) {
 		return nil, err
 	}
 	s := &server{
-		projects:           projects,
-		routing:            routingHealth{LastMatched: []string{}},
-		answerRouting:      answerRoutingHealth{ByTier: make(map[answerTier]int)},
-		translationPending: make(map[string]bool),
-		translationSlots:   make(chan struct{}, 1),
-		pendingResearch:    make(map[string]*pendingResearch),
-		research:           researchHealth{BySource: map[string]int{"model": 0, "rules": 0, "cache": 0, "shared": 0}},
-		publicClient:       publicReferenceClient(),
-		remote:             remoteStatus{Outcome: "never", GitHubTokenConfigured: config.GitHubToken != ""},
-		config:             config, catalogs: catalogs,
+		projects:      projects,
+		releaseCorpus: indexed,
+		routing:       routingHealth{LastMatched: []string{}},
+		answerRouting: answerRoutingHealth{ByTier: make(map[answerTier]int)},
+		research:      researchHealth{BySource: map[string]int{"model": 0, "rules": 0, "cache": 0, "shared": 0}},
+		publicClient:  publicReferenceClient(),
+		remote:        remoteStatus{Outcome: "never", GitHubTokenConfigured: config.GitHubToken != ""},
+		config:        config, catalogs: catalogs,
 		client: &http.Client{
 			Transport: http.DefaultTransport,
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
@@ -118,8 +159,20 @@ func newServer(config Config) (*server, error) {
 		},
 		mux: http.NewServeMux(), active: make(chan struct{}, 5), limits: make(map[string]rateWindow),
 	}
+	s.improvement = newImprovementStore(config.CacheRoot)
+	if config.ImprovementRevocationsRoot != "" {
+		s.improvement.revocations = config.ImprovementRevocationsRoot
+	}
+	s.mux.HandleFunc("POST /api/improvement", s.submitImprovement)
+	s.mux.HandleFunc("DELETE /api/improvement/{id}", s.deleteImprovement)
 	s.mux.HandleFunc("POST /api/chat", s.chat)
 	s.mux.HandleFunc("GET /api/health", s.health)
+	if access := openRouteAuditAccess(config.CacheRoot, config.RouteAuditPairingCode); access != nil {
+		s.routeAudit = openRouteAudit(config.CacheRoot)
+		handler := access.protect(s.routeAudit.serveHTTP)
+		s.mux.Handle("GET "+routeAuditPath, handler)
+		s.mux.Handle("POST "+routeAuditPath, handler)
+	}
 	s.registerWeb()
 	return s, nil
 }
@@ -197,6 +250,17 @@ func sanitizeMessages(input []json.RawMessage) []message {
 		for _, rawPart := range value.Parts {
 			var bit part
 			if json.Unmarshal(rawPart, &bit) == nil && bit.Type == "text" {
+				// Keep the debug prefix in the transcript and out of model history.
+				if value.Role == "assistant" && len(bit.ProviderMetadata) > 0 {
+					var metadata struct {
+						Portal struct {
+							RouteDebugPrefix string `json:"routeDebugPrefix"`
+						} `json:"portal"`
+					}
+					if json.Unmarshal(bit.ProviderMetadata, &metadata) == nil {
+						bit.Text = strings.TrimPrefix(bit.Text, metadata.Portal.RouteDebugPrefix)
+					}
+				}
 				text = append(text, bit.Text)
 			}
 		}
@@ -266,6 +330,9 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "emptyBody")
 		return
 	}
+	if s.dispatchSummary(w, r, raw, locale) {
+		return
+	}
 	var request chatRequest
 	if err := json.Unmarshal(raw, &request); err != nil {
 		if json.Valid(raw) {
@@ -293,6 +360,76 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "invalidQuestion")
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	if allowsImprovement(request.ImprovementStatistics) {
+		observation := &improvementObservation{start: time.Now(), retrievalBucket: "not-run"}
+		ctx = context.WithValue(ctx, improvementContextKey{}, observation)
+		defer s.finishImprovement(ctx, observation, locale)
+	}
+	var allowAutomatic bool
+	_ = json.Unmarshal(request.ImprovementAutomatic, &allowAutomatic)
+	var automaticQuestionID string
+	if allowAutomatic {
+		automaticQuestionID = messages[len(messages)-1].ID
+	}
+	routing := s.config.AnswerRouting
+	debugModel := ""
+	if routing.Debug {
+		debugModel = catalog.Server["debugModel"]
+	}
+	conversation := answerConversation{id: request.ConversationID, receipt: request.AnswerRouteReceipt}
+	explicitPyBot := pyBotRouteRequest.MatchString(question)
+	if !s.config.Mock && explicitPyBot && routing.PyBot.BaseURL == "" {
+		fail(http.StatusServiceUnavailable, "generationFailed")
+		return
+	}
+	if !s.config.Mock && routing.PyBot.BaseURL != "" {
+		if explicitPyBot || isSmallTalk(question, request.ReasoningEffort) {
+			if stream, ok := s.startImprovementUIStream(w, debugModel, automaticQuestionID); ok {
+				pyBotMessages := smallTalkMessages(messages)
+				if explicitPyBot {
+					greeting := "Hello"
+					if locale == "zh-CN" {
+						greeting = "你好"
+					}
+					pyBotMessages[len(pyBotMessages)-1].Content = greeting
+				}
+				s.streamPyBotChat(ctx, stream, pyBotMessages, conversation.id, catalog.Server["generationFailed"], explicitPyBot)
+			}
+			return
+		}
+		if addressed := strings.TrimSpace(pyBotAddress.ReplaceAllString(question, "")); addressed != "" {
+			question = addressed
+		}
+	}
+	var faqAttempt *routeAuditAttempt
+	var stream uiStream
+	if !s.config.Mock && s.config.AnswerRouting.PyBotFAQ {
+		answer, reasoning, attempt := s.askPyBotFAQ(ctx, question)
+		faqAttempt = attempt
+		if ctx.Err() != nil {
+			improvementFrom(ctx).note(ctx, "PyBot", answerAttempt{})
+			return
+		}
+		if answer != "" {
+			if stream, ok := s.startImprovementUIStream(w, debugModel, automaticQuestionID); ok {
+				s.streamPyBotFAQ(ctx, stream, answer, conversation.id, faqAttempt)
+			}
+			return
+		}
+		if request.StreamPyBotEscalation && attempt.Outcome == pyBotFAQMiss {
+			var ok bool
+			stream, ok = s.startImprovementUIStream(w, "", automaticQuestionID)
+			if !ok || !stream.event(event{"type": "data-pybot-escalation", "data": reasoning, "transient": true}) {
+				return
+			}
+			fail = func(_ int, key string) {
+				stream.event(event{"type": "error", "errorText": catalog.Server[key]})
+				stream.send("[DONE]")
+			}
+		}
+	}
 	if !s.config.Mock && !s.config.Chat.configured() {
 		fail(http.StatusServiceUnavailable, "modelUnconfigured")
 		return
@@ -302,38 +439,56 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusInternalServerError, "skillUnavailable")
 		return
 	}
-	references, err := loadCorpus(s.config.DataRoot)
+	references, err := s.references()
 	if err != nil {
 		fail(http.StatusInternalServerError, "referencesUnavailable")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
-	defer cancel()
-	conversation := answerConversation{id: request.ConversationID, receipt: request.AnswerRouteReceipt}
 	prepared := s.prepare(ctx, references, messages, question, locale, skill, preparationOptions{conversation: conversation})
 	if ctx.Err() != nil {
 		fail(http.StatusGatewayTimeout, "timeout")
 		return
 	}
-	stream := newUIStream(w)
-	if !stream.event(event{"type": "start", "messageId": rand.Text()}) {
-		return
+	if stream.writer == nil {
+		var ok bool
+		stream, ok = s.startImprovementUIStream(w, debugModel, automaticQuestionID)
+		if !ok {
+			return
+		}
 	}
+	improvementFrom(ctx).retrieval(len(prepared.References))
 	if s.config.Mock {
+		audit := s.startImprovementAudit(ctx, conversation.id, routeAuditDecision{Tier: "mock", Reason: "mock-mode"}, nil)
+		defer s.routeAudit.record(audit)
 		text := catalog.Mock["noEvidence"]
 		if len(prepared.References) > 0 {
 			text = strings.ReplaceAll(catalog.Mock["answer"], "{question}", truncateChars(question, 80))
 		}
-		stream.mock(ctx, text, len(prepared.References) > 0)
+		prefix := ""
+		if s.config.AnswerRouting.Debug {
+			prefix = catalog.Mock["debugModel"] + "\n\n"
+		}
+		result := stream.mock(ctx, text, prefix, len(prepared.References) > 0)
+		improvementFrom(ctx).note(ctx, "mock", result)
 		return
 	}
-	s.streamAnswer(ctx, stream, prepared, conversation, catalog.Server["generationFailed"])
+	s.streamAnswer(ctx, stream, prepared, conversation, faqAttempt, catalog.Server["generationFailed"])
 }
 
 type event map[string]any
 
 type uiStream struct {
-	writer http.ResponseWriter
+	writer                http.ResponseWriter
+	stepStarted           bool
+	debugModel            string
+	debugEscalatedFrom    string
+	improvementQuestionID string
+}
+
+func startUIStream(w http.ResponseWriter, debugModel string) (uiStream, bool) {
+	stream := newUIStream(w)
+	stream.debugModel = debugModel
+	return stream, stream.event(event{"type": "start", "messageId": rand.Text()})
 }
 
 func newUIStream(w http.ResponseWriter) uiStream {
@@ -356,10 +511,31 @@ func (s uiStream) event(value event) bool {
 	return err == nil && s.send(string(text))
 }
 
-func (s uiStream) mock(ctx context.Context, text string, slow bool) {
+func (s uiStream) startText(id, debug string) bool {
+	start := event{"type": "text-start", "id": id}
+	if debug != "" {
+		start["providerMetadata"] = map[string]map[string]string{"portal": {"routeDebug": debug}}
+	}
+	return s.event(start)
+}
+
+func (s uiStream) routeDebug(model string) string {
+	if s.debugModel == "" {
+		return ""
+	}
+	answerModel := strings.ReplaceAll(s.debugModel, "{model}", model)
+	if s.debugEscalatedFrom == "" {
+		return answerModel + "\n\n"
+	}
+	pyBot := strings.ReplaceAll(s.debugModel, "{model}", s.debugEscalatedFrom)
+	return pyBot + "\n\n" + pyBotEscalationTool + " called\n\n" + answerModel + "\n\n"
+}
+
+func (s uiStream) mock(ctx context.Context, text, prefix string, slow bool) answerAttempt {
 	const id = "answer"
-	if !s.event(event{"type": "text-start", "id": id}) {
-		return
+	var result answerAttempt
+	if !s.startText(id, prefix) {
+		return answerAttempt{err: errClientClosed}
 	}
 	if slow {
 		runes := []rune(text)
@@ -370,17 +546,30 @@ func (s uiStream) mock(ctx context.Context, text string, slow bool) {
 				timer.Stop()
 				s.event(event{"type": "text-end", "id": id})
 				s.send("[DONE]")
-				return
+				return result
 			case <-timer.C:
 			}
-			if !s.event(event{"type": "text-delta", "id": id, "delta": string(runes[offset:min(offset+18, len(runes))])}) {
-				return
+			delta := string(runes[offset:min(offset+18, len(runes))])
+			if !s.event(event{"type": "text-delta", "id": id, "delta": delta}) {
+				result.err = errClientClosed
+				return result
+			}
+			if result.firstText.IsZero() && strings.TrimSpace(text) != "" {
+				result.started = true
+				result.firstText = time.Now()
 			}
 		}
+	} else if s.event(event{"type": "text-delta", "id": id, "delta": text}) {
+		result.started = strings.TrimSpace(text) != ""
+		if result.started {
+			result.firstText = time.Now()
+		}
 	} else {
-		s.event(event{"type": "text-delta", "id": id, "delta": text})
+		return answerAttempt{err: errClientClosed}
 	}
 	s.event(event{"type": "text-end", "id": id})
 	s.event(event{"type": "finish", "finishReason": "stop"})
-	s.send("[DONE]")
+	result.terminated = s.send("[DONE]")
+	result.finish = "stop"
+	return result
 }

@@ -21,7 +21,7 @@ func main() {
 	activate := flag.String("activate", "", "activate a staged application and reference pair")
 	rollback := flag.Bool("rollback", false, "activate the previously healthy release")
 	update := flag.String("update", "", "apply the desired release JSON if present")
-	health := flag.String("health", "http://127.0.0.1:3320/api/health", "health endpoint for the selected service")
+	health := flag.String("health", "http://127.0.0.1:2800/api/health", "health endpoint for the selected service")
 	unit := flag.String("unit", "samuel-portal-go.service", "systemd user unit")
 	count := flag.Int("min-references", 80, "minimum reference count required for activation")
 	timeout := flag.Duration("health-timeout", 45*time.Second, "restart and health timeout")

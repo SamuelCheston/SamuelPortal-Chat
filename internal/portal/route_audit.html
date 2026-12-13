@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>对话路由审计 · Samuel Portal</title>
+<style>
+:root { color-scheme: light; font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; color: #222c25; background: #f3f2eb; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1140px; margin: auto; padding: clamp(24px, 5vw, 66px) clamp(16px, 4vw, 48px); }
+header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+h1 { margin: 0; font-size: clamp(28px, 5vw, 44px); letter-spacing: -.04em; }
+h2 { font-size: 18px; margin: 25px 0 12px; }
+p { margin: 8px 0 0; }
+.muted, small { color: #515c53; }
+form { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; margin: 28px 0 0; padding: 17px; background: #e7ebe1; border-radius: 12px; }
+label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; flex: 1 1 155px; }
+input, select, button, .button { font: inherit; min-height: 42px; padding: 8px 12px; border: 1px solid #778578; border-radius: 7px; color: inherit; background: #fffefa; }
+input, select { width: 100%; }
+button, .button { cursor: pointer; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; }
+button { background: #235740; border-color: #235740; color: white; }
+a { color: #235740; }
+:focus-visible { outline: 3px solid #166354; outline-offset: 3px; }
+.list { border: 1px solid #c9cfc2; border-radius: 12px; overflow: hidden; background: #fffefa; }
+article { display: grid; grid-template-columns: minmax(140px, .85fr) minmax(210px, 1.35fr) minmax(210px, 1.5fr); gap: 18px; padding: 17px; overflow-wrap: anywhere; }
+article + article { border-top: 1px solid #daddd3; }
+.heading { background: #edf0e8; font-size: 14px; font-weight: 650; }
+ol { margin: 0; padding-left: 1.4em; }
+li + li { margin-top: 6px; }
+time, code { font-variant-numeric: tabular-nums; }
+small { display: block; margin-top: 4px; }
+.reason { margin: 0; }
+.empty, .notice { padding: 17px; margin: 0; }
+.notice { margin-top: 16px; background: #fae9ca; border-radius: 8px; }
+@media (max-width: 720px) {
+  .heading { display: none; }
+  article { grid-template-columns: 1fr; gap: 12px; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>对话路由审计</h1><p class="muted">逐轮查看回答模型、分流依据与回退结果。</p></div>
+  <a class="button" href="/">返回对话</a>
+</header>
+{{if .DiskErr}}<p class="notice" role="status">读取或保存历史失败。当前可用记录可能不完整。</p>{{end}}
+<form action="/admin/routing" method="get">
+  <label>日期（UTC+8）<input name="day" type="date" value="{{.Day}}"></label>
+  <label>尝试档位<select name="tier"><option value="">全部</option>{{range .Tiers}}<option value="{{.}}" {{if eq . $.Tier}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>会话指纹<input name="conversation" value="{{.Conversation}}" maxlength="16" spellcheck="false" autocomplete="off"></label>
+  <button type="submit">筛选 / 刷新</button>
+  <a class="button" href="/admin/routing">重置</a>
+</form>
+<h2>路由记录</h2>
+<p class="muted" style="margin: 0 0 12px">显示 {{len .Turns}} / {{.Window}} 轮 · 回退 {{.Fallbacks}} 轮 · 新加坡时间 UTC+8</p>
+<section class="list" aria-label="路由记录">
+  <article class="heading" aria-hidden="true"><div>路由时间 / 会话</div><div>分流依据</div><div>模型尝试顺序</div></article>
+  {{range .Turns}}
+  <article>
+    <div><time datetime="{{.At.Format "2006-01-02T15:04:05.999999999Z07:00"}}"><strong>{{clock .At}}</strong></time>
+      <small>{{date .At}}</small>
+      {{if .Conversation}}<small>会话 <a href="/admin/routing?conversation={{.Conversation}}"><code>{{.Conversation}}</code></a></small>{{else}}<small>无会话标识</small>{{end}}
+    </div>
+    <div>
+      <p class="reason"><strong>{{.Initial.Tier}}</strong> · {{label .Initial.Reason}}</p>
+      {{if .History}}<small>{{label .History}}</small>{{end}}
+      {{range .Raises}}<small>升至 {{.Tier}} · {{label .Reason}}</small>{{end}}
+    </div>
+    <div>
+      {{if .Attempts}}
+      <ol>{{range .Attempts}}
+        <li><strong>{{.Tier}} · {{.Model}}</strong>
+          <small>{{clock .At}} · {{label .Outcome}}{{if .HTTPStatus}}（HTTP {{.HTTPStatus}}）{{end}}</small>
+          {{if or .Host (eq .Reason "upstream-fallback") (eq .Reason "pybot-fallback")}}
+          <small>{{if eq .Reason "upstream-fallback"}}{{label .Reason}} · {{end}}{{if eq .Reason "pybot-fallback"}}{{label .Reason}} · {{end}}{{.Host}}</small>
+          {{end}}
+        </li>
+      {{end}}</ol>
+      {{else}}本地模拟 · 无上游调用{{end}}
+    </div>
+  </article>
+  {{else}}<p class="empty">当前筛选条件下没有记录。对话请求结束后，记录会出现在这里。</p>{{end}}
+</section>
+</main>
+</body>
+</html>

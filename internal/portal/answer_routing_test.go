@@ -39,10 +39,10 @@ func TestAnswerRoutingRulesAndReceipt(t *testing.T) {
 		source       string
 	}{
 		{"focused", answerConversation{}, nil, answerLow, "new"},
-		{"receipt", answerConversation{"thread-a", receipt}, nil, answerHigh, "receipt"},
+		{"receipt", answerConversation{"thread-a", receipt}, nil, answerStandard, "receipt"},
 		{"other-thread", answerConversation{"thread-b", receipt}, nil, answerLow, "new"},
 		{"tampered", answerConversation{"thread-a", strings.Replace(receipt, "T2", "T1", 1)}, nil, answerLow, "new"},
-		{"replay", answerConversation{}, []message{entry("What is the latest release of Armorial-Core?")}, answerHigh, "replayed"},
+		{"replay", answerConversation{}, []message{entry("What is the latest release of Armorial-Core?")}, answerStandard, "replayed"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := focused(tt.conversation, append(tt.history, entry(healthQuestion))...)
@@ -52,14 +52,34 @@ func TestAnswerRoutingRulesAndReceipt(t *testing.T) {
 		})
 	}
 
-	decision := &answerDecision{Tier: answerStandard, PreTier: answerStandard}
-	decision.applyEvidence([]reference{{DocumentID: "generated-armorial.api"}})
-	if decision.Tier != answerStandard {
-		t.Fatal("snapshot evidence raised the tier")
-	}
-	decision.applyEvidence([]reference{{DocumentID: "web-candidate"}})
-	if decision.Tier != answerHigh {
-		t.Fatal("selected remote evidence did not raise the tier")
+	service.projects.Projects = append(service.projects.Projects, project{
+		Name: "Vicar", pattern: namePattern([]string{"Vicar"}, "a-z0-9"),
+	})
+	for _, tt := range []struct {
+		question string
+		history  []message
+		want     answerTier
+		reason   string
+	}{
+		{"How do I release Armorial-Core?", nil, answerStandard, "default"},
+		{"Armorial-Core 目前怎么安装？", nil, answerStandard, "default"},
+		{"Armorial-Core 现在怎么更新？", nil, answerStandard, "default"},
+		{"What is the latest release of Armorial-Core?", nil, answerHigh, "project-freshness"},
+		{"What is the current stable version of Armorial-Core?", nil, answerHigh, "project-freshness"},
+		{"Armorial-Core 最近更新了什么？", nil, answerHigh, "project-freshness"},
+		{"Vicar 和 Armorial-Core 都比较容易上手吗？", nil, answerStandard, "default"},
+		{"Compare Vicar and Armorial-Core", nil, answerHigh, "project-comparison"},
+		{"What about installation?", []message{entry("Compare Vicar and Armorial-Core")}, answerStandard, "default"},
+		{"这个和 Vicar 有什么区别？", []message{entry("Tell me about Armorial-Core")}, answerHigh, "project-comparison"},
+	} {
+		t.Run(tt.question, func(t *testing.T) {
+			evidence := []reference{{DocumentID: "web-candidate", Content: "Remote evidence."}}
+			prepared := service.prepare(t.Context(), corpus, append(tt.history, entry(tt.question)), tt.question, "en", "",
+				preparationOptions{offline: true, evidence: &evidence})
+			if got := prepared.AnswerRouting; got.Tier != tt.want || got.Reason != tt.reason || len(prepared.References) != 1 {
+				t.Fatalf("decision = %+v, references = %+v", got, prepared.References)
+			}
+		})
 	}
 }
 
@@ -96,7 +116,7 @@ func TestAnswerRoutingStreamingFallback(t *testing.T) {
 					fmt.Fprint(w, tt.sse)
 					return
 				}
-				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"high answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", input.Model+" answer")
 			}))
 			defer upstream.Close()
 
@@ -104,7 +124,7 @@ func TestAnswerRoutingStreamingFallback(t *testing.T) {
 			config.Mock = false
 			config.Chat = target{BaseURL: upstream.URL, Model: "standard"}
 			config.AnswerRouting = answerRoutingConfig{
-				Mode: "rules", SigningKey: strings.Repeat("k", 32),
+				Mode: "rules", Debug: true, SigningKey: strings.Repeat("k", 32),
 				Low: target{BaseURL: upstream.URL, Model: "low"}, High: target{BaseURL: upstream.URL, Model: "high"},
 			}
 			service := fixtureServer(t, config)
@@ -123,6 +143,8 @@ func TestAnswerRoutingStreamingFallback(t *testing.T) {
 			var tiers []string
 			var receipt string
 			var streamError bool
+			var deltas []string
+			var debug string
 			for _, value := range events {
 				switch value["type"] {
 				case "data-answer-route":
@@ -131,6 +153,11 @@ func TestAnswerRoutingStreamingFallback(t *testing.T) {
 					receipt = data["receipt"].(string)
 				case "error":
 					streamError = true
+				case "text-start":
+					metadata := value["providerMetadata"].(map[string]any)
+					debug = metadata["portal"].(map[string]any)["routeDebug"].(string)
+				case "text-delta":
+					deltas = append(deltas, value["delta"].(string))
 				}
 			}
 			mu.Lock()
@@ -140,14 +167,20 @@ func TestAnswerRoutingStreamingFallback(t *testing.T) {
 				!slices.Equal(tiers, tt.wantTiers) || !slices.Equal(actualCalls, tt.wantCalls) {
 				t.Fatalf("events = %#v, upstream calls = %v", events, actualCalls)
 			}
+			if len(deltas) > 0 {
+				want := "This message was routed to " + tt.wantCalls[len(tt.wantCalls)-1] + ".\n\n"
+				if debug != want || strings.Contains(strings.Join(deltas, ""), "This message was routed to ") {
+					t.Fatalf("debug metadata = %q, want %q, deltas = %q", debug, want, deltas)
+				}
+			}
 			if len(tt.wantTiers) == 2 {
 				next := post(t, service, body(receipt), "en")
-				if !strings.Contains(next.Body.String(), "high answer") || service.answerRouting.Fallbacks != 1 {
-					t.Fatalf("confirmed high tier did not survive the next turn: %s", next.Body)
+				if !strings.Contains(next.Body.String(), "standard answer") || service.answerRouting.Fallbacks != 1 {
+					t.Fatalf("previous fallback should only establish a standard floor: %s", next.Body)
 				}
 				mu.Lock()
 				defer mu.Unlock()
-				if !slices.Equal(calls, []string{"low", "high", "high"}) {
+				if !slices.Equal(calls, []string{"low", "high", "standard"}) {
 					t.Fatalf("next turn called %v", calls)
 				}
 			}

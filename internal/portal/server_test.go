@@ -133,6 +133,54 @@ func TestLegacyMockStreamContract(t *testing.T) {
 	}
 }
 
+func TestDebugMockReplyAndHistory(t *testing.T) {
+	config := fixtureConfig(t)
+	t.Setenv("ROUTER_DEBUG", "")
+	config.AnswerRouting.Debug = ConfigFromEnvironment(config.Root, config.Web, config.BuildID).AnswerRouting.Debug
+	service := fixtureServer(t, config)
+	body := []byte(`{"debugMode":true,"messages":[{"id":"question","role":"user","parts":[{"type":"text","text":"你好"}]}]}`)
+	if response := post(t, service, body, "zh-CN"); response.Code != http.StatusOK || strings.Contains(response.Body.String(), "routeDebug") {
+		t.Fatalf("request enabled router debug with the server setting unset (HTTP %d): %s", response.Code, response.Body.String())
+	}
+
+	t.Setenv("ROUTER_DEBUG", "true")
+	config.AnswerRouting.Debug = ConfigFromEnvironment(config.Root, config.Web, config.BuildID).AnswerRouting.Debug
+	service = fixtureServer(t, config)
+	body = []byte(`{"debugMode":false,"messages":[{"id":"question","role":"user","parts":[{"type":"text","text":"你好"}]}]}`)
+	response := post(t, service, body, "zh-CN")
+	events, done := eventsFrom(t, response.Body)
+	var metadata json.RawMessage
+	var text strings.Builder
+	for _, value := range events {
+		switch value["type"] {
+		case "text-start":
+			var err error
+			metadata, err = json.Marshal(value["providerMetadata"])
+			if err != nil {
+				t.Fatal(err)
+			}
+		case "text-delta":
+			text.WriteString(value["delta"].(string))
+		}
+	}
+	wantAnswer := text.String()
+	const marker = "当前消息由模拟模式处理，未调用后置模型。"
+	if response.Code != http.StatusOK || !done || wantAnswer == "" || strings.Contains(wantAnswer, marker) ||
+		!strings.Contains(string(metadata), marker) {
+		t.Fatalf("unexpected debug response (HTTP %d): %q", response.Code, text.String())
+	}
+	assistant, err := json.Marshal(message{ID: "answer", Role: "assistant", Parts: []part{
+		{Type: "text", Text: text.String(), ProviderMetadata: metadata},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := sanitizeMessages([]json.RawMessage{assistant, json.RawMessage(`{"id":"follow-up","role":"user","parts":[{"type":"text","text":"继续"}]}`)})
+	if len(history) != 2 || history[0].Parts[0].Text != wantAnswer {
+		t.Fatalf("model history = %+v, want assistant text %q", history, wantAnswer)
+	}
+}
+
 func TestRequestRejectionsAndLegacySettings(t *testing.T) {
 	config := fixtureConfig(t)
 	service := fixtureServer(t, config)

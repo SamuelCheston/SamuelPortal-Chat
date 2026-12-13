@@ -45,7 +45,10 @@ func (s *server) translateReferences(chunks []reference) []reference {
 		if chunk.Language == "zh" || chunk.Status == "needs-translation" || chunk.Content == "" {
 			continue
 		}
-		hash := contentHash(chunk.Content)
+		hash := chunk.originalHash
+		if hash == "" {
+			hash = contentHash(chunk.Content)
+		}
 		text := s.readTranslation(hash)
 		s.mu.Lock()
 		if text != "" {
@@ -55,32 +58,9 @@ func (s *server) translateReferences(chunks []reference) []reference {
 			continue
 		}
 		s.translations.Misses++
-		run := s.config.Research.configured() && !s.translationPending[hash] && len(s.translationPending) < 24
-		if run {
-			s.translationPending[hash] = true
-		}
 		s.mu.Unlock()
-		if run {
-			go s.backgroundTranslation(hash, chunk.Content)
-		}
 	}
 	return chunks
-}
-
-func (s *server) backgroundTranslation(hash, content string) {
-	s.translationSlots <- struct{}{}
-	defer func() { <-s.translationSlots }()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	err := s.translateAndStore(ctx, hash, content)
-	s.mu.Lock()
-	delete(s.translationPending, hash)
-	if err != nil {
-		s.translations.Failures++
-	} else {
-		s.translations.Writes++
-	}
-	s.mu.Unlock()
 }
 
 func (s *server) translateAndStore(ctx context.Context, hash, content string) error {

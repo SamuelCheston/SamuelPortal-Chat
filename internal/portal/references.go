@@ -16,17 +16,19 @@ import (
 )
 
 type reference struct {
-	ID         string   `json:"id"`
-	DocumentID string   `json:"documentId"`
-	Title      string   `json:"title"`
-	Locator    string   `json:"locator"`
-	Content    string   `json:"content"`
-	URL        string   `json:"url,omitempty"`
-	Published  string   `json:"publishedAt,omitempty"`
-	Keywords   string   `json:"keywords,omitempty"`
-	Language   string   `json:"lang,omitempty"`
-	Status     string   `json:"status,omitempty"`
-	Tokens     []string `json:"-"`
+	ID           string   `json:"id"`
+	DocumentID   string   `json:"documentId"`
+	Title        string   `json:"title"`
+	Locator      string   `json:"locator"`
+	Content      string   `json:"content"`
+	URL          string   `json:"url,omitempty"`
+	Published    string   `json:"publishedAt,omitempty"`
+	Keywords     string   `json:"keywords,omitempty"`
+	Language     string   `json:"lang,omitempty"`
+	Status       string   `json:"status,omitempty"`
+	Tokens       []string `json:"-"`
+	passage      []string
+	originalHash string
 }
 
 type languageStatus struct {
@@ -101,6 +103,15 @@ func canonicalFiles(files []string) []string {
 	return slices.DeleteFunc(files, func(name string) bool {
 		return !strings.HasSuffix(name, ".en.md") && english[strings.TrimSuffix(name, ".md")]
 	})
+}
+
+// A verified release pack is immutable. Loose development directories retain
+// the existing on-demand loading behavior.
+func (s *server) references() (corpus, error) {
+	if s.releaseCorpus != nil {
+		return *s.releaseCorpus, nil
+	}
+	return loadCorpus(s.config.DataRoot)
 }
 
 func loadCorpus(root string) (corpus, error) {
@@ -180,10 +191,22 @@ func createReferences(id, markdown string, metadata map[string]string) []referen
 			Content: content, URL: source, Published: metadata["publishedAt"],
 			Keywords: keywords, Language: metadata["lang"], Status: metadata["status"],
 		}
-		chunk.Tokens = tokenize(strings.Join([]string{title, title, locator, keywords, content}, " "))
+		chunk.index()
 		out = append(out, chunk)
 	}
 	return out
+}
+
+func (chunk *reference) index() {
+	chunk.passage = tokenize(chunk.Locator + " " + chunk.Content)
+	chunk.Tokens = append(tokenize(chunk.Title+" "+chunk.Title+" "+chunk.Keywords), chunk.passage...)
+}
+
+func passageTokens(chunk reference) []string {
+	if chunk.passage == nil {
+		return tokenize(chunk.Locator + " " + chunk.Content)
+	}
+	return chunk.passage
 }
 
 func splitMarkdown(markdown string) []string {
@@ -245,7 +268,7 @@ func tokenize(text string) []string {
 			word.Reset()
 		}
 	}
-	for _, char := range strings.ToLower(text) {
+	for _, char := range strings.ToLower(normalizeSearchText(text)) {
 		switch {
 		case unicode.In(char, unicode.Han, unicode.Hiragana, unicode.Katakana):
 			flush()

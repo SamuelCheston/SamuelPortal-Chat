@@ -40,7 +40,7 @@ func (s *server) recordRouting(routing queryRouting, question string) {
 }
 
 func (s *server) health(w http.ResponseWriter, _ *http.Request) {
-	corpus, err := loadCorpus(s.config.DataRoot)
+	corpus, err := s.references()
 	status := http.StatusOK
 	if err != nil {
 		status = http.StatusInternalServerError
@@ -50,11 +50,10 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	remote, research, budget, routing, translation := s.remote, s.research, s.budget, s.routing, s.translations
 	research.BySource = maps.Clone(research.BySource)
+	research.ModelEnabled = s.config.ResearchAgent && !s.config.Mock && s.config.Research.configured()
 	answerRouting := s.answerRouting
 	answerRouting.ByTier = maps.Clone(answerRouting.ByTier)
-	translation.InFlight = len(s.translationPending)
 	s.mu.Unlock()
-	routing.ModelTranslationEnabled = s.config.QueryTranslation
 	translation.Enabled = s.config.ChunkTranslation && !s.config.Mock
 	_ = readJSONFile(filepath.Join(translationDirectory(s.config.CacheRoot), ".prewarm.json"), 128_000, &translation.Prewarm)
 	writeJSON(w, status, map[string]any{
@@ -63,6 +62,9 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 		"referenceSync": syncHealth(s.config.DataRoot, s.config.GitHubToken != ""), "referenceAgent": research,
 		"answerRouting": map[string]any{
 			"mode": s.config.AnswerRouting.Mode, "byTier": answerRouting.ByTier, "fallbacks": answerRouting.Fallbacks,
+			"shadowRehearsalVersion": s.config.AnswerRouting.ShadowVersion,
+			"pyBotEnabled":           !s.config.Mock && s.config.AnswerRouting.PyBot.BaseURL != "",
+			"pyBotRequests":          answerRouting.PyBotRequests, "pyBotFallbacks": answerRouting.PyBotFallbacks,
 		},
 		"contextBudget": budget, "referenceLanguage": corpus.language, "queryRouting": routing, "translationCache": translation,
 	})

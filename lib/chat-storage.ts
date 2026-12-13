@@ -65,7 +65,17 @@ function parseMessage(value: unknown): ChatUIMessage | null {
   const parts: ChatUIMessage["parts"] = [];
   for (const part of candidate.parts) {
     if (part.type === "text" && typeof part.text === "string") {
-      parts.push({ type: "text", text: cleanText(part.text.slice(0, 50_000)) });
+      const text = part.text.slice(0, 50_000);
+      const prefix = part.providerMetadata?.portal?.routeDebugPrefix;
+      if (candidate.role === "assistant" && typeof prefix === "string" && prefix && text.startsWith(prefix)) {
+        parts.push({
+          type: "text",
+          text: prefix + cleanText(text.slice(prefix.length)),
+          providerMetadata: { portal: { routeDebugPrefix: prefix } },
+        });
+      } else {
+        parts.push({ type: "text", text: cleanText(text) });
+      }
     }
   }
   if (parts.length === 0) return null;

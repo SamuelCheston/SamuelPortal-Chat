@@ -23,20 +23,27 @@ type target struct {
 }
 
 type Config struct {
-	Root             string
-	DataRoot         string
-	ReferenceVersion string
-	CacheRoot        string
-	Web              string
-	BuildID          string
-	SiteURL          string
-	Mock             bool
-	Chat             target
-	Research         target
-	AnswerRouting    answerRoutingConfig
-	GitHubToken      string
-	QueryTranslation bool
-	ChunkTranslation bool
+	ImprovementRevocationsRoot string
+	ImprovementReviewEnabled   bool
+	ImprovementModelLab        string
+	ImprovementWorker          string
+	ImprovementModels          string
+	Root                       string
+	DataRoot                   string
+	ReferenceVersion           string
+	CacheRoot                  string
+	Web                        string
+	BuildID                    string
+	SiteURL                    string
+	Mock                       bool
+	Chat                       target
+	Research                   target
+	ResearchAgent              bool
+	AnswerRouting              answerRoutingConfig
+	RouteAuditPairingCode      string
+	SummaryToken               string
+	GitHubToken                string
+	ChunkTranslation           bool
 }
 
 func ConfigFromEnvironment(root, web, buildID string) Config {
@@ -56,18 +63,33 @@ func ConfigFromEnvironment(root, web, buildID string) Config {
 		research.APIKey = chat.APIKey
 	}
 	return Config{
-		Root: root, DataRoot: env("PORTAL_DATA_ROOT", root), CacheRoot: env("PORTAL_CACHE_ROOT", filepath.Join(root, ".cache")), Web: web, BuildID: buildID,
-		SiteURL:  env("PORTAL_SITE_URL", env("NEXT_PUBLIC_SITE_URL", "http://localhost:3000")),
-		Mock:     os.Getenv("MOCK_MODEL") == "true",
-		Chat:     chat,
-		Research: research,
+		ImprovementRevocationsRoot: strings.TrimSpace(os.Getenv("PORTAL_IMPROVEMENT_REVOCATIONS_ROOT")),
+		ImprovementReviewEnabled:   os.Getenv("PORTAL_IMPROVEMENT_REVIEW") == "true",
+		ImprovementModelLab:        strings.TrimSpace(os.Getenv("PORTAL_IMPROVEMENT_MODELLAB")),
+		ImprovementWorker:          strings.TrimSpace(os.Getenv("PORTAL_IMPROVEMENT_WORKER")),
+		ImprovementModels:          strings.TrimSpace(os.Getenv("PORTAL_IMPROVEMENT_MODELS")),
+		Root:                       root, DataRoot: env("PORTAL_DATA_ROOT", root), CacheRoot: env("PORTAL_CACHE_ROOT", filepath.Join(root, ".cache")), Web: web, BuildID: buildID,
+		SiteURL:       env("PORTAL_SITE_URL", env("NEXT_PUBLIC_SITE_URL", "http://127.0.0.1:2800")),
+		Mock:          os.Getenv("MOCK_MODEL") == "true",
+		Chat:          chat,
+		Research:      research,
+		ResearchAgent: os.Getenv("PORTAL_RESEARCH_AGENT") == "true",
 		AnswerRouting: answerRoutingConfig{
 			Mode: env("ROUTER_MODE", "off"), Low: answerTargetFromEnvironment("ROUTER_T0", chat),
 			High: answerTargetFromEnvironment("ROUTER_T2", chat), SigningKey: os.Getenv("ROUTER_SIGNING_KEY"),
+			ShadowURL:     strings.TrimSpace(os.Getenv("ROUTER_SHADOW_URL")),
+			ShadowVersion: strings.TrimSpace(os.Getenv("ROUTER_SHADOW_MODEL_VERSION")),
+			Debug:         os.Getenv("ROUTER_DEBUG") == "true",
+			PyBotFAQ:      os.Getenv("ROUTER_PYBOT_FAQ") == "true",
+			PyBot: target{
+				BaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("ROUTER_PYBOT_BASE_URL")), "/"),
+				Model:   "pybot",
+			},
 		},
-		GitHubToken:      strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
-		QueryTranslation: os.Getenv("QUERY_MODEL_TRANSLATION") == "true",
-		ChunkTranslation: os.Getenv("CHUNK_TRANSLATION") != "false",
+		RouteAuditPairingCode: os.Getenv("ROUTER_AUDIT_PAIRING_CODE"),
+		SummaryToken:          strings.TrimSpace(os.Getenv("PORTAL_SUMMARY_TOKEN")),
+		GitHubToken:           strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
+		ChunkTranslation:      os.Getenv("CHUNK_TRANSLATION") != "false",
 	}
 }
 

@@ -19,6 +19,7 @@ type project struct {
 	Repository string
 	Aliases    []string
 	pattern    *regexp.Regexp
+	aliases    []*regexp.Regexp
 }
 
 type ecosystem struct {
@@ -49,7 +50,10 @@ func loadProjects(root string) (projectsConfig, error) {
 	}
 	for i := range config.Projects {
 		project := &config.Projects[i]
-		project.pattern = namePattern(append([]string{project.Name}, project.Aliases...), "a-z0-9")
+		project.pattern = namePattern(append([]string{project.Name}, project.Aliases...), "a-z0-9_-")
+		for _, alias := range project.Aliases {
+			project.aliases = append(project.aliases, namePattern([]string{alias}, "a-z0-9_-"))
+		}
 	}
 	for i := range config.Ecosystems {
 		item := &config.Ecosystems[i]
@@ -65,26 +69,62 @@ func loadProjects(root string) (projectsConfig, error) {
 }
 
 func namePattern(names []string, boundary string) *regexp.Regexp {
+	names = slices.Clone(names)
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	quoted := make([]string, len(names))
 	for index, name := range names {
 		quoted[index] = regexp.QuoteMeta(name)
 	}
-	return regexp.MustCompile("(?i)(^|[^" + boundary + "])(?:" + strings.Join(quoted, "|") + ")([^" + boundary + "]|$)")
+	return regexp.MustCompile("(?i)(^|[^" + boundary + "])(" + strings.Join(quoted, "|") + ")([^" + boundary + "]|$)")
 }
 
 func (c projectsConfig) named(query string) []project {
+	type mention struct{ start, end, project int }
+	var spans []mention
+	for i, item := range c.Projects {
+		for _, match := range item.pattern.FindAllStringSubmatchIndex(query, -1) {
+			spans = append(spans, mention{match[4], match[5], i})
+		}
+	}
+	if len(spans) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(spans, func(a, b mention) int {
+		return cmp.Compare(b.end-b.start, a.end-a.start)
+	})
+	occupied := make([]bool, len(query))
+	matched := make([]bool, len(c.Projects))
+	for _, span := range spans {
+		bytes := occupied[span.start:span.end]
+		if !slices.Contains(bytes, true) {
+			matched[span.project] = true
+			for i := range bytes {
+				bytes[i] = true
+			}
+		}
+	}
 	var matches []project
-	for _, item := range c.Projects {
-		if item.pattern.MatchString(query) {
-			matches = append(matches, item)
+	for i, hit := range matched {
+		if hit {
+			matches = append(matches, c.Projects[i])
 		}
 	}
 	return matches
 }
 
 var healthQuery = regexp.MustCompile(`(?i)(?:^|[^\w/])(?:app/api/health/route\.ts|/api/health)(?:$|[^\w/-])`)
+var portalNameQuery = regexp.MustCompile(`(?i)\bsamuelportal\b`)
+var healthEndpointQuery = regexp.MustCompile(`(?i)\bhealth\s+(?:endpoint|api)\b|健康(?:接口|端点)`)
 var followUpQuery = regexp.MustCompile(`(?i)^(它|它们|这个|那个|其|这时候|那时候|什么时候|何时|呢\b|when\b|what about|tell me more)`)
 var siteInfoQuery = regexp.MustCompile(`(?i)隐私|对话(历史|记录|数据)|聊天(历史|记录)|历史(保存|存储|记录)|保存在哪|存在哪|清空对话|导出对话|api ?密钥|密钥.{0,6}(保存|存储)|浏览器(历史|存储|本地)|privacy|conversation (?:history|data)|browser (?:history|storage)|api key`)
+
+func portalSiteInfo(query string, named []project) bool {
+	if len(named) == 0 || len(named) == 1 && named[0].Name == "SamuelPortal-Chat" {
+		return siteInfoQuery.MatchString(query)
+	}
+	return false
+}
+
 var timelineQuery = regexp.MustCompile(`(?i)改名|更名|何时|什么时候|历史|rename|rebrand|when`)
 var armorialHistory = regexp.MustCompile(`(?i)hrpauth|armorial`)
 var projectHistory = regexp.MustCompile(`(?i)ha-contract|ha-services|hrpauth-spigot|rw-hps|samuelportal`)
@@ -99,6 +139,65 @@ var stackFact = regexp.MustCompile(`(?im)^\s*-\s*(?:Runtime|Language|Frameworks|
 var slugSeparator = regexp.MustCompile(`[^a-z0-9]+`)
 var latinTerm = regexp.MustCompile(`[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*`)
 var componentMappings = []string{"frontend", "backend", "desktop", "client", "webui", "cli"}
+
+// Common Traditional Chinese characters in the project's search vocabulary.
+// Both query and passage tokens use this form; display text keeps its script.
+var searchCharacters = map[rune]rune{
+	'體': '体', '臺': '台', '網': '网', '頁': '页', '門': '门', '戶': '户', '號': '号', '帳': '帐',
+	'權': '权', '證': '证', '認': '认', '驗': '验', '碼': '码', '錄': '录', '備': '备', '綁': '绑',
+	'釋': '释', '術': '术', '語': '语', '詞': '词', '檢': '检', '資': '资', '庫': '库', '檔': '档',
+	'閱': '阅', '參': '参', '數': '数', '據': '据', '區': '区', '節': '节', '點': '点', '線': '线',
+	'關': '关', '與': '与', '過': '过', '轉': '转', '發': '发', '佈': '布', '運': '运', '維': '维',
+	'務': '务', '應': '应', '錯': '错', '誤': '误', '態': '态', '時': '时', '間': '间', '結': '结',
+	'層': '层', '復': '复', '複': '复', '緩': '缓', '儲': '储', '傳': '传', '輸': '输', '導': '导',
+	'匯': '汇', '換': '换', '遷': '迁', '稱': '称', '舊': '旧', '歷': '历', '開': '开', '閉': '闭',
+	'統': '统', '標': '标', '籤': '签', '簽': '签', '鑰': '钥', '憑': '凭', '啟': '启',
+	'連': '连', '優': '优', '級': '级', '機': '机', '監': '监', '視': '视', '聽': '听',
+	'遊': '游', '戲': '戏', '鐵': '铁', '鏽': '锈', '戰': '战', '爭': '争', '隊': '队', '賽': '赛',
+	'評': '评', '獲': '获', '進': '进', '離': '离', '載': '载', '顯': '显', '圖': '图', '紋': '纹',
+	'個': '个', '設': '设', '雲': '云', '計': '计', '測': '测', '試': '试', '階': '阶', '廢': '废',
+	'報': '报', '誌': '志', '詳': '详', '對': '对', '話': '话', '構': '构', '舉': '举', '雙': '双',
+	'這': '这', '該': '该', '義': '义', '併': '并', '並': '并', '錢': '钱', '鏈': '链', '輔': '辅',
+	'鑑': '鉴', '邊': '边', '額': '额', '濾': '滤', '篩': '筛', '銷': '销',
+	'續': '续', '輪': '轮', '會': '会', '長': '长', '廳': '厅', '腳': '脚', '場': '场', '預': '预',
+	'麼': '么', '選': '选', '擇': '择', '種': '种', '別': '别', '險': '险', '夠': '够', '樣': '样',
+	'綴': '缀', '順': '顺', '穩': '稳', '僅': '仅', '總': '总', '規': '规', '則': '则',
+}
+
+func normalizeSearchText(query string) string {
+	return strings.Map(func(char rune) rune {
+		switch {
+		case char <= unicode.MaxASCII:
+			return char
+		case char >= '！' && char <= '～':
+			return char - '！' + '!'
+		case char == '‐' || char == '‑' || char == '−':
+			return '-'
+		case char == '　':
+			return ' '
+		default:
+			if normalized, ok := searchCharacters[char]; ok {
+				return normalized
+			}
+			return char
+		}
+	}, query)
+}
+
+func withoutProjectNames(query string, projects []project) string {
+	if len(projects) == 0 {
+		return query
+	}
+	topic := []byte(query)
+	for _, item := range projects {
+		for _, match := range item.pattern.FindAllStringSubmatchIndex(query, -1) {
+			for i := match[4]; i < match[5]; i++ {
+				topic[i] = ' '
+			}
+		}
+	}
+	return strings.TrimSpace(string(topic))
+}
 
 var sections = map[string][][2]string{
 	"welcome": {{"Privacy and conversation history", "隐私与对话历史"}},
@@ -138,46 +237,135 @@ func findSection(chunks []reference, document, locator string) reference {
 	return reference{}
 }
 
-func focusedReference(query string, chunks []reference) reference {
+func focusedReferences(query string, chunks []reference) []reference {
 	switch {
-	case healthQuery.MatchString(query):
-		return findSection(chunks, "portal", "Health endpoint response")
+	case healthQuery.MatchString(query) || portalNameQuery.MatchString(query) && healthEndpointQuery.MatchString(query):
+		first := findSection(chunks, "portal", "Health endpoint response")
+		if first.ID == "" {
+			return nil
+		}
+		var section []reference
+		for _, item := range chunks {
+			if item.DocumentID == first.DocumentID && item.Locator == first.Locator && item.Language == first.Language {
+				section = append(section, item)
+			}
+		}
+		return section
 	case spoilerFree(query):
-		return findSection(chunks, "project-further", "Ending count and acceptance coverage")
+		if count := findSection(chunks, "project-further", "Ending count and acceptance coverage"); count.ID != "" {
+			return []reference{count}
+		}
 	}
-	return reference{}
+	return nil
 }
 
 func mapQuery(query string, config projectsConfig) (string, []string) {
+	query = normalizeSearchText(query)
 	var terms, matched []string
-	for _, item := range config.Projects {
-		for _, alias := range item.Aliases {
-			if namePattern([]string{alias}, "a-z0-9_-").MatchString(query) {
+	named := config.named(query)
+	topicText := withoutProjectNames(query, named)
+	for _, item := range named {
+		for index, pattern := range item.aliases {
+			if pattern.MatchString(query) {
 				terms = append(terms, item.Name)
-				matched = append(matched, "project-alias:"+alias)
+				matched = append(matched, "project-alias:"+item.Aliases[index])
 			}
 		}
 	}
 	component := false
 	for _, rule := range queryMappings {
-		component = component || slices.Contains(componentMappings, rule.id) && rule.pattern.MatchString(query)
+		component = component || slices.Contains(componentMappings, rule.id) && rule.pattern.MatchString(topicText)
 	}
+	const maxTopics = 3
+	topics := 0
+	claimed := make([]bool, len(topicText))
 	for _, rule := range queryMappings {
-		if (!component || rule.id != "technology-stack") && rule.pattern.MatchString(query) {
-			terms = append(terms, strings.Fields(rule.terms)...)
-			matched = append(matched, rule.id)
+		if component && rule.id == "technology-stack" {
+			continue
+		}
+		freshMatch := false
+		for _, span := range rule.pattern.FindAllStringIndex(topicText, -1) {
+			occupied := claimed[span[0]:span[1]]
+			if !slices.Contains(occupied, true) {
+				freshMatch = true
+				for i := range occupied {
+					occupied[i] = true
+				}
+			}
+		}
+		if !freshMatch {
+			continue
+		}
+		terms = append(terms, strings.Fields(rule.terms)...)
+		matched = append(matched, rule.id)
+		topics++
+		if topics == maxTopics {
+			break
 		}
 	}
 	if len(matched) == 0 {
 		return query, nil
 	}
 	stop := strings.Fields("a an and are as at be by can do does for from how in is it me of on or please tell that the this to what when where which who why with you your")
-	for _, token := range latinTerm.FindAllString(query, -1) {
+	var originalTerms []string
+	for _, token := range latinTerm.FindAllString(topicText, -1) {
 		if len(token) > 1 && !slices.Contains(stop, strings.ToLower(token)) {
-			terms = append(terms, token)
+			originalTerms = append(originalTerms, token)
 		}
 	}
+	originalTerms = uniqueStrings(originalTerms, strings.ToLower)
+	terms = append(terms, originalTerms[:min(len(originalTerms), 8)]...)
 	return strings.Join(uniqueStrings(terms, strings.ToLower), " "), matched
+}
+
+// Score the passage itself so document-wide tags and summaries cannot turn
+// every paragraph from the same document into a match.
+func rankEvidence(query string, chunks []reference) []reference {
+	index := make([]reference, 0, len(chunks))
+	byID := make(map[string]reference, len(chunks))
+	for _, chunk := range chunks {
+		if _, seen := byID[chunk.ID]; seen || !substantive(chunk) {
+			continue
+		}
+		byID[chunk.ID] = chunk
+		chunk.Tokens = passageTokens(chunk)
+		index = append(index, chunk)
+	}
+	ranked := rankReferences(query, index)
+	for i, item := range ranked {
+		ranked[i] = byID[item.ID]
+	}
+	return ranked
+}
+
+func scopeProjectEvidence(chunks []reference, named []project) []reference {
+	if len(named) == 0 {
+		return chunks
+	}
+	owners := make(map[string]bool, len(named))
+	for _, item := range named {
+		owners[strings.ToLower(item.Name)] = true
+	}
+	var scoped []reference
+	for _, chunk := range chunks {
+		if owners[referenceOwner(chunk)] {
+			scoped = append(scoped, chunk)
+		}
+	}
+	return scoped
+}
+
+func supplementReferences(query, expanded string, local, corpus []reference, named []project) []reference {
+	if len(local) > 0 && (portalSiteInfo(query, named) || navigationQuery.MatchString(query) && len(named) == 0) {
+		return local
+	}
+	candidates := scopeProjectEvidence(corpus, named)
+	topics := withoutProjectNames(expanded, named)
+	if topics == "" && len(local) == 0 {
+		topics = expanded
+	}
+	combined := mergeReferences(local, rankEvidence(topics, candidates))
+	return combined[:min(len(combined), len(local)+2)]
 }
 
 func uniqueStrings(values []string, normalize func(string) string) []string {
@@ -217,14 +405,31 @@ func rankReferences(query string, chunks []reference) []reference {
 		return nil
 	}
 	total := 0
-	frequencies := make(map[string]int)
-	for _, chunk := range chunks {
+	termIndex := make(map[string]int, len(terms))
+	for index, term := range terms {
+		termIndex[term] = index
+	}
+	counts := make([]map[int]int, len(chunks))
+	frequencies := make([]int, len(terms))
+	for index, chunk := range chunks {
 		total += len(chunk.Tokens)
-		for _, term := range terms {
-			if slices.Contains(chunk.Tokens, term) {
-				frequencies[term]++
+		var row map[int]int
+		for _, token := range chunk.Tokens {
+			if term, ok := termIndex[token]; ok {
+				if row == nil {
+					row = make(map[int]int)
+				}
+				if row[term] == 0 {
+					frequencies[term]++
+				}
+				row[term]++
 			}
 		}
+		counts[index] = row
+	}
+	idf := make([]float64, len(terms))
+	for index, count := range frequencies {
+		idf[index] = math.Log(1 + (float64(len(chunks)-count)+0.5)/(float64(count)+0.5))
 	}
 	average := float64(max(total, len(chunks))) / float64(len(chunks))
 	type match struct {
@@ -233,19 +438,17 @@ func rankReferences(query string, chunks []reference) []reference {
 	}
 	scores := make([]match, 0, len(chunks))
 	best := 0.0
-	for _, chunk := range chunks {
+	for index, chunk := range chunks {
+		if counts[index] == nil {
+			continue
+		}
 		score := 0.0
-		for _, term := range terms {
-			frequency := 0.0
-			for _, token := range chunk.Tokens {
-				if token == term {
-					frequency++
-				}
+		lengthFactor := 1.5 * (.25 + .75*float64(len(chunk.Tokens))/average)
+		for term, weight := range idf {
+			if count := counts[index][term]; count > 0 {
+				frequency := float64(count)
+				score += weight * frequency * 2.5 / (frequency + lengthFactor)
 			}
-			count := frequencies[term]
-			idf := math.Log(1 + (float64(len(chunks)-count)+0.5)/(float64(count)+0.5))
-			length := frequency + 1.5*(.25+.75*float64(len(chunk.Tokens))/average)
-			score += idf * frequency * 2.5 / length
 		}
 		best = max(best, score)
 		scores = append(scores, match{chunk, score})
@@ -285,7 +488,7 @@ func projectDetails(query string, chunks []reference) []reference {
 		if match := formerName.FindStringSubmatch(chunk.Locator); match != nil {
 			names = append(names, strings.TrimSpace(match[1]))
 		}
-		if namePattern(names, "a-z0-9").MatchString(query) {
+		if namePattern(names, "a-z0-9_-").MatchString(query) {
 			details = append(details, chunk)
 		}
 	}
@@ -394,8 +597,8 @@ func hasCJK(text string) bool {
 }
 
 func retrieve(query string, chunks []reference, config projectsConfig) []reference {
-	if focus := focusedReference(query, chunks); focus.ID != "" {
-		return []reference{focus}
+	if focus := focusedReferences(query, chunks); len(focus) > 0 {
+		return focus
 	}
 	var route *ecosystem
 	for i := range config.Ecosystems {
@@ -406,6 +609,18 @@ func retrieve(query string, chunks []reference, config projectsConfig) []referen
 	}
 	projects := config.named(query)
 	details := projectDetails(query, chunks)
+	if len(projects) > 0 {
+		details = slices.DeleteFunc(details, func(item reference) bool {
+			name := entryName(item.Locator)
+			registered := slices.ContainsFunc(config.Projects, func(p project) bool { return strings.EqualFold(p.Name, name) })
+			return registered && !slices.ContainsFunc(projects, func(p project) bool { return strings.EqualFold(p.Name, name) })
+		})
+	}
+	for _, item := range projects {
+		if entry := findProject(chunks, "project-further", item.Name); entry.ID != "" {
+			details = mergeReferences(details, []reference{entry})
+		}
+	}
 	var timeline string
 	if timelineQuery.MatchString(query) {
 		switch {
@@ -445,7 +660,7 @@ func retrieve(query string, chunks []reference, config projectsConfig) []referen
 	expanded := query
 	limit := 4
 	switch {
-	case siteInfoQuery.MatchString(query):
+	case portalSiteInfo(query, projects):
 		section("welcome", "Privacy and conversation history")
 		if len(selected) == 0 {
 			for _, chunk := range chunks {
@@ -474,15 +689,22 @@ func retrieve(query string, chunks []reference, config projectsConfig) []referen
 		if !genericStack {
 			limit = 6
 			for _, project := range projects {
-				for _, chunk := range projectStack(chunks, stackID(project.Name)) {
+				stack := projectStack(chunks, stackID(project.Name))
+				for _, chunk := range stack {
 					add(chunk)
+				}
+				if len(stack) == 0 {
+					entry := findProject(chunks, "projects", project.Name)
+					if catalogStack.MatchString(entry.Content) {
+						add(entry)
+					}
 				}
 			}
 		}
 	case len(details) == 1 && !conceptQuery.MatchString(query):
 		add(details[0])
 		limit = 3
-	case route != nil:
+	case route != nil && (len(projects) == 0 || ecosystemRelationQuery.MatchString(query)):
 		section("ecosystems", route.Section)
 		for _, project := range route.Required {
 			projectDoc(project)
@@ -551,7 +773,17 @@ func retrieve(query string, chunks []reference, config projectsConfig) []referen
 		}
 		candidates = append(candidates, item)
 	}
-	ranked := rankReferences(expanded, candidates)
+	var ranked []reference
+	if len(projects) > 0 && timeline == "" && !ecosystemRelationQuery.MatchString(query) {
+		scoped := scopeProjectEvidence(candidates, projects)
+		topic := withoutProjectNames(expanded, projects)
+		ranked = rankEvidence(topic, scoped)
+		if len(ranked) == 0 && len(selected) == 0 && (topic == "" || definitionQuery.MatchString(query)) {
+			ranked = rankEvidence(expanded, scoped)
+		}
+	} else {
+		ranked = rankReferences(expanded, candidates)
+	}
 	if genericStack {
 		documents := make(map[string]bool)
 		for _, item := range ranked {

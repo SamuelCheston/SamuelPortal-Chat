@@ -32,65 +32,55 @@ func contextualize(messages []message, question string) string {
 	return question
 }
 
-func (s *server) resolveQuery(ctx context.Context, question string) queryRouting {
+func (s *server) resolveQuery(question string) queryRouting {
 	mapped, matches := mapQuery(question, s.projects)
 	if len(matches) > 0 {
 		return queryRouting{mapped, "mapped", matches}
-	}
-	if hasCJK(question) && !s.config.Mock && s.config.QueryTranslation && s.config.Research.configured() {
-		timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		result, err := s.complete(timeout, s.config.Research, modelRequest{
-			Messages: []modelMessage{
-				{Role: "system", Content: "Translate the user's question into a short English search query. Keep project names, repository names, product names and version numbers unchanged. Output only the English query, no explanation."},
-				{Role: "user", Content: question},
-			},
-			MaxTokens: 120,
-		})
-		text := strings.Join(strings.Fields(result.Content), " ")
-		if err == nil && text != "" && !hasCJK(text) {
-			return queryRouting{text, "model", []string{}}
-		}
 	}
 	return queryRouting{question, "fallback", []string{}}
 }
 
 type preparationOptions struct {
-	evidence     *[]reference
-	candidates   *[]reference
-	offline      bool
-	conversation answerConversation
+	evidence        *[]reference
+	candidates      *[]reference
+	offline         bool
+	conversation    answerConversation
+	shadowRehearsal bool
 }
 
 func (s *server) prepare(ctx context.Context, corpus corpus, messages []message, question, locale, skill string, options preparationOptions) preparedRequest {
-	query := contextualize(messages, question)
-	focused := focusedReference(question, corpus.chunks)
-	decision := s.decideAnswer(corpus, messages, question, query, focused.ID != "", options.conversation)
+	query := normalizeSearchText(contextualize(messages, question))
+	focused := focusedReferences(question, corpus.chunks)
+	decision := s.decideAnswer(corpus, messages, question, query, len(focused) > 0, options.conversation)
+	rehearse := options.shadowRehearsal && decision != nil && s.config.AnswerRouting.Mode == "shadow" && !s.config.Mock
+	if rehearse && decision.PreReason == "default" {
+		decision.Shadow = s.shadowAnswer(ctx, question, decision.PreTier)
+	}
 	routing := queryRouting{query, "focused", []string{}}
 	chunks := []reference{}
 	var research *researchUsage
 	if options.evidence != nil {
 		routing.Source = "provided"
-		chunks = s.budgetReferences(*options.evidence)
-	} else if focused.ID != "" {
-		chunks = append(chunks, focused)
+		chunks = s.budgetReferences(*options.evidence, false)
+	} else if len(focused) > 0 {
+		chunks = s.budgetReferences(focused, false)
 	} else {
-		routing = s.resolveQuery(ctx, query)
-		s.recordRouting(routing, query)
 		chunks = retrieve(query, corpus.chunks, s.projects)
-		if routing.Query != query && (routing.Source == "mapped" || len(chunks) == 0) {
-			chunks = mergeReferences(chunks, retrieve(routing.Query, corpus.chunks, s.projects))
+		routing = s.resolveQuery(query)
+		s.recordRouting(routing, query)
+		if routing.Source == "mapped" && routing.Query != query {
+			chunks = supplementReferences(query, routing.Query, chunks, corpus.chunks, s.projects.named(query))
 		}
 		var usage researchUsage
 		chunks, usage = s.researchReferences(ctx, query, routing, chunks, corpus.chunks, options.candidates, options.offline)
 		research = &usage
 		chunks = sectionComplete(chunks, corpus.chunks)
-		if locale == "zh-CN" && s.config.ChunkTranslation && !s.config.Mock {
-			chunks = s.translateReferences(chunks)
-		}
-		chunks = s.budgetReferences(chunks)
+		translate := locale == "zh-CN" && s.config.ChunkTranslation && !s.config.Mock && !options.offline
+		chunks = s.budgetReferences(chunks, translate)
 	}
-	decision.applyEvidence(chunks)
+	if rehearse {
+		decision.ActiveRehearsal = decision.rehearseActive(chunks)
+	}
 	history := []modelMessage{{Role: "system", Content: buildSystemPrompt(skill, question)}}
 	if !spoilerFree(question) && len(messages) > 1 {
 		history = append(history, trimHistory(messages[:len(messages)-1])...)
@@ -132,41 +122,65 @@ type budgetHealth struct {
 	MaxDroppedChars   int          `json:"maxDroppedChars"`
 }
 
-func (s *server) budgetReferences(chunks []reference) []reference {
-	byDocument := make(map[string][]reference)
-	order := []string{}
+const (
+	maxReferenceContextChars  = 6000
+	maxReferenceContextTokens = 2400
+	maxReferenceChunkTokens   = 1200
+	maxReferenceChunks        = 12
+)
+
+func fitReferences(chunks []reference) ([]reference, budgetStats) {
 	stats := budgetStats{OriginalCount: len(chunks)}
+	kept := make([]reference, 0, min(len(chunks), 8))
+	seen := make(map[string]bool)
+	chars, tokens := maxReferenceContextChars, maxReferenceContextTokens
 	for _, chunk := range chunks {
-		if _, ok := byDocument[chunk.DocumentID]; !ok {
-			order = append(order, chunk.DocumentID)
+		content := strings.TrimSpace(chunk.Content)
+		size := utf16Length(content)
+		stats.DroppedChars += size
+		key := strings.Join(strings.Fields(content), " ")
+		if size == 0 || seen[key] || len(kept) == maxReferenceChunks || chars <= 0 || tokens <= 0 {
+			continue
 		}
-		byDocument[chunk.DocumentID] = append(byDocument[chunk.DocumentID], chunk)
-		stats.DroppedChars += utf16Length(strings.TrimSpace(chunk.Content))
+		chunk.Content = ""
+		overhead := formatReference(chunk, len(kept)+1) + "\n\n"
+		bodyChars := chars - utf16Length(overhead)
+		bodyTokens := min(tokens-estimateTokens(overhead), maxReferenceChunkTokens)
+		if bodyChars < min(size, 100) || bodyTokens < min(estimateTokens(content), 40) {
+			continue
+		}
+		chunk.Content = fitReferenceText(content, bodyChars, bodyTokens)
+		if chunk.Content == "" {
+			continue
+		}
+		cut := utf16Length(chunk.Content)
+		if cut < size && chunk.originalHash == "" {
+			chunk.originalHash = contentHash(content)
+		}
+		seen[key] = true
+		kept = append(kept, chunk)
+		block := formatReference(chunk, len(kept)) + "\n\n"
+		chars -= utf16Length(block)
+		tokens -= estimateTokens(block)
+		stats.DroppedChars -= cut
+		if cut < size {
+			stats.TruncatedChunks++
+		}
 	}
-	kept := []reference{}
-	remaining := 6000
-	for _, document := range order {
-		documentChars := 0
-		for _, chunk := range byDocument[document] {
-			content := strings.TrimSpace(chunk.Content)
-			size := utf16Length(content)
-			if size == 0 || remaining == 0 || documentChars+size > 6000 {
-				continue
-			}
-			documentChars += size
-			chunk.Content = truncateTokens(content, min(1500, remaining))
-			if cut := utf16Length(chunk.Content); cut > 0 {
-				kept = append(kept, chunk)
-				remaining -= estimateTokens(chunk.Content)
-				stats.DroppedChars -= cut
-				if cut < size {
-					stats.TruncatedChunks++
-				}
-			}
-		}
+	stats.KeptCount = len(kept)
+	return kept, stats
+}
+
+func (s *server) budgetReferences(chunks []reference, translate bool) []reference {
+	kept, stats := fitReferences(chunks)
+	if translate {
+		var translated budgetStats
+		kept, translated = fitReferences(s.translateReferences(kept))
+		stats.KeptCount = len(kept)
+		stats.DroppedChars += translated.DroppedChars
+		stats.TruncatedChunks += translated.TruncatedChunks
 	}
 	if stats.DroppedChars > 0 {
-		stats.KeptCount = len(kept)
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		s.mu.Lock()
 		s.budget.Events++

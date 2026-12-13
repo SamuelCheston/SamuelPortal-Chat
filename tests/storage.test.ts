@@ -52,6 +52,24 @@ describe("browser chat history", () => {
     });
   });
 
+  it.each([
+    ["a single model", "当前消息已分流到 pybot。\n\n"],
+    ["a model escalation", "当前消息已分流到 pybot。\n\nescalate_model called\n\n当前消息已分流到 standard。\n\n"],
+  ])("preserves the debug prefix and metadata for %s when restoring a reply", (_route, prefix) => {
+    const storage = new MemoryStorage();
+    const debugReply: ChatUIMessage = {
+      ...messages[1],
+      parts: [{
+        type: "text",
+        text: `${prefix}你好！`,
+        providerMetadata: { portal: { routeDebugPrefix: prefix } },
+      }],
+    };
+    const thread = conversation("c1", [messages[0], debugReply], 10);
+    expect(saveChatHistory(storage, { activeId: "c1", conversations: [thread] })).toBe(true);
+    expect(loadChatHistory(storage).conversations[0].messages[1]).toEqual(debugReply);
+  });
+
   it("retains the highest signed route when an older tab saves the same conversation", () => {
     const storage = new MemoryStorage();
     const first = {

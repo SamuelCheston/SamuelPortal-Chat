@@ -27,6 +27,7 @@ var definitionQuery = regexp.MustCompile(`(?i)什么是|是什么|介绍|项目�
 var markdownLink = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^\s)]+)(?:\s+["'][^"']*["'])?\)`)
 var linkedReadme = regexp.MustCompile(`(?i)\]\((?:\./)?(README[.-][A-Za-z0-9_-]+\.md)\)`)
 var githubPart = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+var githubCommit = regexp.MustCompile(`^[a-f0-9]{40}$`)
 var htmlTags = regexp.MustCompile(`(?s)<[^>]+>`)
 var htmlInactive = regexp.MustCompile(`(?is)<(?:script|style|nav|footer|header)\b[^>]*>.*?</(?:script|style|nav|footer|header)\s*>`)
 var markdownDecorations = regexp.MustCompile(`(?i)!?\[[^\]]*\]\([^)]*\)|https?://[^\s)]+|<[^>]+>|[\x60*_>#|\[\]()-]`)
@@ -42,6 +43,7 @@ type remoteSource struct {
 	URL     string
 	Title   string
 	Context string
+	Focus   []string
 }
 
 type remoteStatus struct {
@@ -129,7 +131,7 @@ func (s *server) curatedSources() []remoteSource {
 		endpoint.Fragment = ""
 		raw = endpoint.String()
 		if !seen[raw] {
-			sources = append(sources, remoteSource{raw, title, context})
+			sources = append(sources, remoteSource{URL: raw, Title: title, Context: context})
 			seen[raw] = true
 		}
 	}
@@ -251,7 +253,7 @@ func (s *server) githubDocument(ctx context.Context, source remoteSource, repo [
 		}
 		if err := s.githubJSON(ctx, path, &linked); err == nil {
 			if content, err := linked.content(); err == nil && linked.HTMLURL != "" {
-				chunks = append(chunks, remoteReferences(remoteSource{linked.HTMLURL, source.Title + "/" + name, source.Context}, content)...)
+				chunks = append(chunks, remoteReferences(remoteSource{URL: linked.HTMLURL, Title: source.Title + "/" + name, Context: source.Context}, content)...)
 			}
 		}
 	}
@@ -275,11 +277,15 @@ func (file githubFile) content() (string, error) {
 }
 
 func (s *server) publicDocument(ctx context.Context, source remoteSource) ([]reference, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source.URL, nil)
+	return fetchRemoteDocument(ctx, s.publicClient, source.URL, source)
+}
+
+func fetchRemoteDocument(ctx context.Context, client *http.Client, address string, source remoteSource) ([]reference, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil || !validSourceURL(request.URL) {
 		return nil, errors.New("invalid reference URL")
 	}
-	response, err := s.publicClient.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, errors.New("public reference request failed")
 	}
@@ -303,9 +309,22 @@ func (s *server) publicDocument(ctx context.Context, source remoteSource) ([]ref
 }
 
 func remoteReferences(source remoteSource, body string) []reference {
-	body = truncateChars(body, 6000)
 	id := "web-" + contentHash(source.URL)[:16]
-	chunks := createReferences(id, body, map[string]string{"title": source.Title, "url": source.URL, "summary": source.Context})
+	metadata := map[string]string{"title": source.Title, "url": source.URL, "summary": source.Context}
+	if len(source.Focus) > 0 {
+		var selected []reference
+		chunks := createReferences(id, truncateChars(body, maxReferenceBytes), metadata)
+		for _, phrase := range source.Focus {
+			for _, chunk := range chunks {
+				if strings.Contains(strings.ToLower(chunk.Content), phrase) && substantive(chunk) {
+					selected = mergeReferences(selected, []reference{chunk})
+					break
+				}
+			}
+		}
+		return selected
+	}
+	chunks := createReferences(id, truncateChars(body, 6000), metadata)
 	return slices.DeleteFunc(chunks, func(chunk reference) bool { return !substantive(chunk) })
 }
 
@@ -347,7 +366,7 @@ func (s *server) discoverSources(ctx context.Context, query string, owners map[s
 		for _, item := range response.Items {
 			if repo := repoParts(item.URL); !item.Private && len(repo) == 2 && (owners[strings.ToLower(repo[0])] ||
 				external != "" && (compactName(repo[1]) == compactName(external) || compactName(repo[0]) == compactName(external))) {
-				sources = append(sources, remoteSource{item.URL, item.Name, item.Description})
+				sources = append(sources, remoteSource{URL: item.URL, Title: item.Name, Context: item.Description})
 				break
 			}
 		}
@@ -407,7 +426,7 @@ func (s *server) acquireRemote(ctx context.Context, query string, named []projec
 		if pieces := repoParts(project.Repository); len(pieces) >= 2 {
 			repositories[strings.ToLower(strings.Join(pieces[:2], "/"))] = true
 		}
-		add(remoteSource{project.Repository, project.Name, strings.Join(project.Aliases, " ")})
+		add(remoteSource{URL: project.Repository, Title: project.Name, Context: strings.Join(project.Aliases, " ")})
 	}
 	if githubDetailQuery.MatchString(query) {
 		for _, source := range selected {
@@ -466,14 +485,18 @@ func (s *server) acquireRemote(ctx context.Context, query string, named []projec
 }
 
 func (s *server) acquireSource(ctx context.Context, source remoteSource, fresh bool) ([]reference, error) {
-	path := filepath.Join(s.config.CacheRoot, "go-remote-references", contentHash(source.URL)+".json")
+	key := source.URL
+	if len(source.Focus) > 0 {
+		key += "\n" + strings.Join(source.Focus, "\n")
+	}
+	path := filepath.Join(s.config.CacheRoot, "go-remote-references", contentHash(key)+".json")
 	var maxAge time.Duration
 	if fresh {
 		maxAge = 20 * time.Minute
 	}
 	if chunks, ok := cached[[]reference](path, maxAge); ok {
 		for i := range chunks {
-			chunks[i].Tokens = tokenize(chunks[i].Title + " " + chunks[i].Locator + " " + chunks[i].Keywords + " " + chunks[i].Content)
+			chunks[i].index()
 		}
 		return chunks, nil
 	}
@@ -483,6 +506,12 @@ func (s *server) acquireSource(ctx context.Context, source remoteSource, fresh b
 	var err error
 	if repo := repoParts(source.URL); len(repo) > 0 {
 		chunks, err = s.githubDocument(ctx, source, repo)
+		if err != nil && len(source.Focus) > 0 && len(repo) >= 5 && repo[2] == "blob" && githubCommit.MatchString(repo[3]) {
+			// Focused sources are pinned by the portal. Retry on GitHub's
+			// fixed raw host without sending the API token or visitor input.
+			raw := "https://raw.githubusercontent.com/" + githubPath(strings.Join(repo[:2], "/")+"/"+strings.Join(repo[3:], "/"))
+			chunks, err = fetchRemoteDocument(ctx, s.client, raw, source)
+		}
 	} else {
 		chunks, err = s.publicDocument(ctx, source)
 	}
@@ -593,7 +622,7 @@ func (s *server) githubDirectSources(ctx context.Context, query string, reposito
 			if title == "" {
 				title = item.Name
 			}
-			out = append(out, remoteSource{item.HTMLURL, title, strings.Join(terms, " ")})
+			out = append(out, remoteSource{URL: item.HTMLURL, Title: title, Context: strings.Join(terms, " ")})
 			if len(out) >= 3 {
 				return out, searches, resultErr
 			}

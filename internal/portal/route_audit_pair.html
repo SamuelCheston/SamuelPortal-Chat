@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>配对浏览器 · 对话路由审计</title>
+<style>
+:root { color-scheme: light; font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; color: #222c25; background: #f3f2eb; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: clamp(16px, 5vw, 48px); }
+main { max-width: 460px; margin: 8vh auto 0; padding: clamp(20px, 5vw, 38px); background: #fffefa; border: 1px solid #c9cfc2; border-radius: 12px; }
+h1 { margin: 0 0 12px; font-size: clamp(24px, 5vw, 32px); }
+p { line-height: 1.6; margin: 8px 0; }
+form { display: grid; gap: 10px; margin-top: 22px; }
+label, button { font-weight: 650; }
+input, button { font: inherit; min-height: 44px; border: 1px solid #778578; border-radius: 7px; padding: 8px 12px; }
+button { color: white; background: #235740; border-color: #235740; cursor: pointer; }
+small { color: #515c53; }
+.error { margin-top: 16px; padding: 10px 12px; background: #fae9ca; border-radius: 7px; }
+:focus-visible { outline: 3px solid #166354; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>配对浏览器</h1>
+  {{if .Challenge}}<p>输入一次性配对码，访问对话路由审计。</p>{{end}}
+  {{if .Message}}<p class="error" role="alert">{{.Message}}</p>{{end}}
+  {{if .Challenge}}
+  <form method="post" action="/admin/routing">
+    <input type="hidden" name="challenge" value="{{.Challenge}}">
+    <label for="code">配对码</label>
+    <input id="code" name="code" type="password" autocomplete="one-time-code" spellcheck="false" required>
+    <button type="submit">配对</button>
+    <small>剩余 {{.Remaining}} 次尝试。成功后，此浏览器会保留登录。</small>
+  </form>
+  {{end}}
+</main>
+</body>
+</html>

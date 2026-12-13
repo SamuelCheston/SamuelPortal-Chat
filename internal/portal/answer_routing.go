@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -20,33 +19,47 @@ const (
 )
 
 type answerRoutingConfig struct {
-	Mode       string
-	Low        target
-	High       target
-	SigningKey string
+	Mode          string
+	Debug         bool
+	Low           target
+	High          target
+	PyBot         target
+	PyBotFAQ      bool
+	SigningKey    string
+	ShadowURL     string
+	ShadowVersion string
 }
 
-func (c answerRoutingConfig) enabled() bool { return c.Mode == "rules" }
+func (c answerRoutingConfig) enabled() bool { return c.Mode == "rules" || c.Mode == "shadow" }
 
 func (c answerRoutingConfig) validate(mock bool) error {
+	if c.PyBotFAQ && !mock && c.PyBot.BaseURL == "" {
+		return fmt.Errorf("ROUTER_PYBOT_FAQ requires ROUTER_PYBOT_BASE_URL")
+	}
+	if c.PyBot.BaseURL != "" && !validAnswerTarget(c.PyBot) {
+		return fmt.Errorf("invalid ROUTER_PYBOT_BASE_URL")
+	}
 	switch c.Mode {
 	case "", "off":
 		return nil
-	case "rules":
+	case "rules", "shadow":
 	default:
 		return fmt.Errorf("unsupported ROUTER_MODE %q", c.Mode)
+	}
+	if c.Mode == "shadow" && c.ShadowURL != "" && (!validShadowEndpoint(c.ShadowURL) || !shadowVersion.MatchString(c.ShadowVersion)) {
+		return fmt.Errorf("shadow mode requires a loopback ROUTER_SHADOW_URL and a pinned ROUTER_SHADOW_MODEL_VERSION")
 	}
 	if mock {
 		return nil
 	}
 	if c.High.Model == "" || !validAnswerTarget(c.High) {
-		return fmt.Errorf("rules mode requires a configured ROUTER_T2 answer target")
+		return fmt.Errorf("%s mode requires a configured ROUTER_T2 answer target", c.Mode)
 	}
 	if c.Low.Model != "" && !validAnswerTarget(c.Low) {
 		return fmt.Errorf("invalid ROUTER_T0 answer target")
 	}
 	if len(c.SigningKey) < 32 {
-		return fmt.Errorf("rules mode requires ROUTER_SIGNING_KEY with at least 32 bytes")
+		return fmt.Errorf("%s mode requires ROUTER_SIGNING_KEY with at least 32 bytes", c.Mode)
 	}
 	return nil
 }
@@ -58,11 +71,15 @@ func validAnswerTarget(t target) bool {
 }
 
 type answerDecision struct {
-	Tier          answerTier `json:"tier"`
-	Reason        string     `json:"reason"`
-	PreTier       answerTier `json:"preTier"`
-	PreReason     string     `json:"preReason"`
-	HistorySource string     `json:"historySource"`
+	Tier            answerTier       `json:"tier"`
+	Reason          string           `json:"reason"`
+	PreTier         answerTier       `json:"preTier"`
+	PreReason       string           `json:"preReason"`
+	HistorySource   string           `json:"historySource"`
+	Shadow          *shadowAnswer    `json:"shadow,omitempty"`
+	ActiveRehearsal *rehearsedAnswer `json:"activeRehearsal,omitempty"`
+	historyFloor    answerTier
+	changes         []routeAuditDecision
 }
 
 type answerConversation struct {
@@ -70,7 +87,13 @@ type answerConversation struct {
 	receipt string
 }
 
-var answerConversationID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var (
+	answerConversationID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	answerComparison     = regexp.MustCompile(`(?i)\b(?:vs|versus|compare|comparison|differences?)\b|区别|區別|对比|對比|相比|差异|差異|有.{0,3}不同|^比较|^比較|比较一下|比較一下`)
+	answerRecency        = regexp.MustCompile(`(?i)\b(?:latest|newest|recent)\b|最新|近期|最近`)
+	answerReleaseTopic   = regexp.MustCompile(`(?i)\b(?:releases?|versions?|updates?|changes?|changelog|news)\b|版本|更新|发布|發佈|發布|变更|變更|动态|動態`)
+	answerCurrentVersion = regexp.MustCompile(`(?i)\bcurrent\s+(?:stable\s+)?(?:release|version)\b|(?:当前|當前|目前|现在|現在)(?:的|稳定|穩定|的稳定|的穩定)?版本`)
+)
 
 func (c answerRoutingConfig) seal(conversationID string, tier answerTier) string {
 	if c.SigningKey == "" || !answerConversationID.MatchString(conversationID) {
@@ -98,16 +121,17 @@ func (c answerRoutingConfig) open(conversation answerConversation) (answerTier, 
 }
 
 func (s *server) answerRules(question, query string, corpus corpus, focused bool) (answerTier, string) {
-	named := specificProjects(query, s.projects.named(query))
+	named := s.projects.named(query)
 	switch {
 	case focused:
 		return answerLow, "focused"
 	case len(named) == 0 && (siteInfoQuery.MatchString(query) || navigationQuery.MatchString(query)) &&
 		len(retrieve(query, corpus.chunks, s.projects)) == 1:
 		return answerLow, "portal-navigation"
-	case comparisonQuery.MatchString(query) && len(named) >= 2:
+	case len(named) >= 2 && answerComparison.MatchString(question):
 		return answerHigh, "project-comparison"
-	case freshQuery.MatchString(question) && len(named) > 0:
+	case len(named) > 0 && (answerCurrentVersion.MatchString(question) ||
+		answerRecency.MatchString(question) && answerReleaseTopic.MatchString(question)):
 		return answerHigh, "project-freshness"
 	default:
 		return answerStandard, "default"
@@ -131,25 +155,20 @@ func (s *server) decideAnswer(corpus corpus, messages []message, question, query
 			source = "replayed"
 			question := strings.TrimSpace(item.Parts[0].Text)
 			historicalQuery := contextualize(messages[:i+1], question)
-			prior, _ := s.answerRules(question, historicalQuery, corpus, focusedReference(question, corpus.chunks).ID != "")
+			prior, _ := s.answerRules(question, historicalQuery, corpus, len(focusedReferences(question, corpus.chunks)) > 0)
 			floor = max(floor, prior)
 		}
 	}
-	decision := &answerDecision{Tier: tier, Reason: reason, PreTier: tier, PreReason: reason, HistorySource: source}
-	decision.raise(floor, "conversation-floor")
+	decision := &answerDecision{Tier: tier, Reason: reason, PreTier: tier, PreReason: reason, HistorySource: source, historyFloor: floor}
+	// A previous T2 can establish a standard floor. T2 needs a reason in this turn.
+	decision.raise(min(floor, answerStandard), "conversation-floor")
 	return decision
 }
 
 func (d *answerDecision) raise(tier answerTier, reason string) {
 	if d != nil && tier > d.Tier {
 		d.Tier, d.Reason = tier, reason
-	}
-}
-
-func (d *answerDecision) applyEvidence(chunks []reference) {
-	if d != nil && d.PreReason != "focused" &&
-		slices.ContainsFunc(chunks, func(chunk reference) bool { return strings.HasPrefix(chunk.DocumentID, "web-") }) {
-		d.raise(answerHigh, "remote-evidence")
+		d.changes = append(d.changes, routeAuditDecision{Tier: string(tier), Reason: reason})
 	}
 }
 
@@ -175,8 +194,10 @@ func (s *server) answerTarget(tier answerTier) target {
 }
 
 type answerRoutingHealth struct {
-	ByTier    map[answerTier]int
-	Fallbacks int
+	ByTier         map[answerTier]int
+	Fallbacks      int
+	PyBotRequests  int
+	PyBotFallbacks int
 }
 
 func (s *server) recordAnswerRoute(decision *answerDecision, fallback bool) {
@@ -185,5 +206,14 @@ func (s *server) recordAnswerRoute(decision *answerDecision, fallback bool) {
 	s.answerRouting.ByTier[decision.Tier]++
 	if fallback {
 		s.answerRouting.Fallbacks++
+	}
+}
+
+func (s *server) recordPyBotRoute(fallback bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.answerRouting.PyBotRequests++
+	if fallback {
+		s.answerRouting.PyBotFallbacks++
 	}
 }

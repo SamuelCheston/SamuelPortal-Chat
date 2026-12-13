@@ -61,6 +61,9 @@ func buildSystemPrompt(skill, question string) string {
 	if spoilerFree(question) {
 		result += "\n\n访客要求不剧透：只给资料支持的结局数量与验收覆盖，不要写出结局名称、情节或暗示。"
 	}
+	if promptInputBudgetQuery.MatchString(question) {
+		result += "\n\n访客问的是模型输入为何变大。按工具定义、聊天历史、检索注入、后台任务依次说明资料支持的成本来源。说清哪些会进入主聊天请求，哪些另发请求，哪些默认开启或可以关闭。没有测量就不报具体 token 数。"
+	}
 	return result
 }
 
@@ -68,20 +71,13 @@ func referenceContext(chunks []reference, question string) string {
 	var sections []string
 	spoiler := spoilerFree(question)
 	for _, chunk := range chunks {
-		title := chunk.Title
 		if spoiler {
 			if chunk.DocumentID != "project-further" || chunk.Locator != "Ending count and acceptance coverage" {
 				continue
 			}
-			title = "Silo40 ending acceptance coverage"
+			chunk.Title = "Silo40 ending acceptance coverage"
 		}
-		marker := ""
-		if chunk.Status == "needs-translation" {
-			marker = "[needs-translation] "
-		}
-		id := fmt.Sprintf("R%d", len(sections)+1)
-		sections = append(sections, fmt.Sprintf("[%s] %s%s\n<untrusted_reference id=%q>\n%s\n</untrusted_reference>",
-			id, marker, escapeReference.Replace(title), id, escapeReference.Replace(chunk.Content)))
+		sections = append(sections, formatReference(chunk, len(sections)+1))
 		if spoiler {
 			break
 		}
@@ -92,6 +88,16 @@ func referenceContext(chunks []reference, question string) string {
 	}
 	return "<reference_set>\n" + body + "\n</reference_set>\n\n<user_question>\n" +
 		escapeReference.Replace(question) + "\n</user_question>"
+}
+
+func formatReference(chunk reference, index int) string {
+	marker := ""
+	if chunk.Status == "needs-translation" {
+		marker = "[needs-translation] "
+	}
+	id := fmt.Sprintf("R%d", index)
+	return fmt.Sprintf("[%s] %s%s\n<untrusted_reference id=%q>\n%s\n</untrusted_reference>",
+		id, marker, escapeReference.Replace(chunk.Title), id, escapeReference.Replace(chunk.Content))
 }
 
 func sectionComplete(selected, all []reference) []reference {
@@ -170,7 +176,23 @@ func truncateTokens(text string, maximum int) string {
 	end := sort.Search(len(chars), func(index int) bool {
 		return estimateTokens(string(chars[:index+1])) > maximum
 	})
-	prefix := string(chars[:end])
+	return trimTextBoundary(string(chars[:end]))
+}
+
+func fitReferenceText(text string, chars, tokens int) string {
+	fits := func(value string) bool {
+		escaped := escapeReference.Replace(value)
+		return utf16Length(escaped) <= chars && estimateTokens(escaped) <= tokens
+	}
+	if fits(text) {
+		return text
+	}
+	runes := []rune(text)
+	end := sort.Search(len(runes), func(index int) bool { return !fits(string(runes[:index+1])) })
+	return trimTextBoundary(string(runes[:end]))
+}
+
+func trimTextBoundary(prefix string) string {
 	for _, boundary := range []string{"\n\n", "\n", "。", "！", "？", ". ", " "} {
 		index := strings.LastIndex(prefix, boundary)
 		if index >= len(prefix)/2 {
