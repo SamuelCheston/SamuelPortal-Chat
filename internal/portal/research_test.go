@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -112,14 +111,13 @@ func TestResearchSelectsComparisonSubjectsAndNumberedMilestonesInGo(t *testing.T
 			t.Fatalf("irrelevant passage selected: %s", item.ID)
 		}
 	}
-	cached := translationRecord{Version: 1, Hash: contentHash(candidates[0].Content), Translation: "已预热的译文。"}
-	if err := writeJSONFile(filepath.Join(translationDirectory(service.config.CacheRoot), cached.Hash+".json"), cached); err != nil {
-		t.Fatal(err)
+	kept := service.budgetReferences(candidates)
+	if len(kept) != len(candidates) || kept[0].Content != candidates[0].Content {
+		t.Fatalf("unexpected budgeting result: %v", kept)
 	}
-	translated := service.budgetReferences(candidates, true)
-	if translated[0].Content != cached.Translation || translated[1].Content != candidates[1].Content ||
-		service.translations.Hits != 1 || service.translations.Misses != len(candidates)-1 {
-		t.Fatalf("unexpected result or translation stats: %v, %+v", translated, service.translations)
+	chinese := []reference{{ID: "zh", DocumentID: "generated-scribe.roadmap", Content: "迁移路线图包含账号配置与兼容性里程碑。"}}
+	if restored := service.englishReferences(context.Background(), chinese); restored[0].Content != chinese[0].Content || restored[0].Translation != "" {
+		t.Fatalf("disabled engine changed the original: %+v", restored[0])
 	}
 }
 

@@ -58,8 +58,8 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 	answerRouting.ByTier = maps.Clone(answerRouting.ByTier)
 	answerRouting.PyBotOnlyByTier = maps.Clone(answerRouting.PyBotOnlyByTier)
 	s.mu.Unlock()
-	translation.Enabled = s.config.ChunkTranslation && !s.config.Mock
-	_ = readJSONFile(filepath.Join(translationDirectory(s.config.CacheRoot), ".prewarm.json"), 128_000, &translation.Prewarm)
+	translation.Enabled = s.config.SharedTranslation && s.config.ChunkTranslation && !s.config.Mock
+	_ = readJSONFile(filepath.Join(translationCacheDirectory(s.config.CacheRoot), ".prewarm.json"), 128_000, &translation.Prewarm)
 	writeJSON(w, status, map[string]any{
 		"ok": err == nil, "buildId": s.config.BuildID, "referenceVersion": s.config.ReferenceVersion, "referenceCount": corpus.count, "modelMode": model["mode"],
 		"modelTarget": model, "researchModelTarget": s.config.Research.health(s.config.Mock), "remoteReferences": remote,
@@ -75,7 +75,18 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 			"thinkingSwitchable": s.thinkingSwitchable(),
 		},
 		"contextBudget": budget, "referenceLanguage": corpus.language, "queryRouting": routing, "translationCache": translation,
+		"translationEngine": s.translationStatus(),
 	})
+}
+
+// translationStatus 报告两向可用性与当前引擎版本，不含任何会话文本。
+func (s *server) translationStatus() translationEngineStatus {
+	if s.translator == nil {
+		return translationEngineStatus{Directions: map[string]translationDirection{}}
+	}
+	status := s.translator.Status()
+	status.Enabled = true
+	return status
 }
 
 // thinkingSwitchable reports whether any answer target declares the thinking

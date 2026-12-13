@@ -16,19 +16,22 @@ import (
 )
 
 type reference struct {
-	ID           string   `json:"id"`
-	DocumentID   string   `json:"documentId"`
-	Title        string   `json:"title"`
-	Locator      string   `json:"locator"`
-	Content      string   `json:"content"`
-	URL          string   `json:"url,omitempty"`
-	Published    string   `json:"publishedAt,omitempty"`
-	Keywords     string   `json:"keywords,omitempty"`
-	Language     string   `json:"lang,omitempty"`
-	Status       string   `json:"status,omitempty"`
-	Tokens       []string `json:"-"`
-	passage      []string
-	originalHash string
+	ID               string   `json:"id"`
+	DocumentID       string   `json:"documentId"`
+	Title            string   `json:"title"`
+	Locator          string   `json:"locator"`
+	Content          string   `json:"content"`
+	URL              string   `json:"url,omitempty"`
+	Published        string   `json:"publishedAt,omitempty"`
+	Keywords         string   `json:"keywords,omitempty"`
+	Language         string   `json:"lang,omitempty"`
+	Status           string   `json:"status,omitempty"`
+	OriginalLanguage string   `json:"originalLanguage,omitempty"`
+	ContentLanguage  string   `json:"contentLanguage,omitempty"`
+	Translation      string   `json:"translation,omitempty"`
+	Tokens           []string `json:"-"`
+	passage          []string
+	originalHash     string
 }
 
 type languageStatus struct {

@@ -44,6 +44,8 @@ type Config struct {
 	SummaryToken               string
 	GitHubToken                string
 	ChunkTranslation           bool
+	SharedTranslation          bool
+	TranslationSocket          string
 }
 
 func ConfigFromEnvironment(root, web, buildID string) Config {
@@ -91,6 +93,8 @@ func ConfigFromEnvironment(root, web, buildID string) Config {
 		SummaryToken:          strings.TrimSpace(os.Getenv("PORTAL_SUMMARY_TOKEN")),
 		GitHubToken:           strings.TrimSpace(os.Getenv("GITHUB_TOKEN")),
 		ChunkTranslation:      os.Getenv("CHUNK_TRANSLATION") != "false",
+		SharedTranslation:     os.Getenv("SHARED_TRANSLATION") == "true",
+		TranslationSocket:     env("SHARED_TRANSLATION_SOCKET", filepath.Join(env("PORTAL_CACHE_ROOT", filepath.Join(root, ".cache")), "translator.sock")),
 	}
 }
 

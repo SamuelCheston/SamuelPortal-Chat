@@ -61,9 +61,9 @@ func (s *server) prepare(ctx context.Context, corpus corpus, messages []message,
 	var research *researchUsage
 	if options.evidence != nil {
 		routing.Source = "provided"
-		chunks = s.budgetReferences(*options.evidence, false)
+		chunks = slices.Clone(*options.evidence)
 	} else if len(focused) > 0 {
-		chunks = s.budgetReferences(focused, false)
+		chunks = focused
 	} else {
 		chunks = retrieve(query, corpus.chunks, s.projects)
 		routing = s.resolveQuery(query)
@@ -75,9 +75,11 @@ func (s *server) prepare(ctx context.Context, corpus corpus, messages []message,
 		chunks, usage = s.researchReferences(ctx, query, routing, chunks, corpus.chunks, options.candidates, options.offline)
 		research = &usage
 		chunks = sectionComplete(chunks, corpus.chunks)
-		translate := locale == "zh-CN" && s.config.ChunkTranslation && !s.config.Mock && !options.offline
-		chunks = s.budgetReferences(chunks, translate)
 	}
+	// 先按原 ID 与原定位完成范围过滤和章节补全，再统一补译缺失的英文副本，
+	// 最后按实际送入的文本去重、计量和裁剪。
+	chunks = s.englishReferences(ctx, chunks)
+	chunks = s.budgetReferences(chunks)
 	if rehearse {
 		decision.ActiveRehearsal = decision.rehearseActive(chunks)
 	}
@@ -171,15 +173,8 @@ func fitReferences(chunks []reference) ([]reference, budgetStats) {
 	return kept, stats
 }
 
-func (s *server) budgetReferences(chunks []reference, translate bool) []reference {
+func (s *server) budgetReferences(chunks []reference) []reference {
 	kept, stats := fitReferences(chunks)
-	if translate {
-		var translated budgetStats
-		kept, translated = fitReferences(s.translateReferences(kept))
-		stats.KeptCount = len(kept)
-		stats.DroppedChars += translated.DroppedChars
-		stats.TruncatedChunks += translated.TruncatedChunks
-	}
 	if stats.DroppedChars > 0 {
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		s.mu.Lock()

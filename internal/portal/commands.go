@@ -43,6 +43,7 @@ func Snapshots(ctx context.Context, config Config, input io.Reader, output io.Wr
 	if local {
 		config.Mock = false
 		config.ChunkTranslation = false
+		config.SharedTranslation = false
 	}
 	s, err := newServer(config)
 	if err != nil {
@@ -106,26 +107,28 @@ func Snapshots(ctx context.Context, config Config, input io.Reader, output io.Wr
 	return entries.Err()
 }
 
+// Prewarm 用共享翻译引擎把中文片段译成英文并写入版本化缓存。预热不再依赖
+// Research 模型；失败项如实报告并允许下次重试。
 func Prewarm(ctx context.Context, config Config, limit int, output io.Writer) error {
-	if config.Mock || !config.ChunkTranslation {
+	if config.Mock || !config.SharedTranslation || !config.ChunkTranslation {
 		return nil
-	}
-	if !config.Research.configured() {
-		return errors.New("research model is not configured")
 	}
 	s, err := newServer(config)
 	if err != nil {
 		return err
+	}
+	if s.translator == nil {
+		return errors.New("shared translation engine is not enabled")
 	}
 	corpus, err := s.references()
 	if err != nil {
 		return err
 	}
 	stats := map[string]any{"at": time.Now().UTC().Format(time.RFC3339Nano)}
-	discovered, attempted, written, failures, cached := 0, 0, 0, 0, 0
+	discovered, ready, cached, attempted, failed, pending := 0, 0, 0, 0, 0, 0
 	seen := make(map[string]bool)
 	for _, chunk := range corpus.chunks {
-		if chunk.Language == "zh" || chunk.Status == "needs-translation" {
+		if !hasCJK(chunk.Content) {
 			continue
 		}
 		hash := contentHash(chunk.Content)
@@ -134,11 +137,13 @@ func Prewarm(ctx context.Context, config Config, limit int, output io.Writer) er
 		}
 		seen[hash] = true
 		discovered++
-		if s.readTranslation(hash) != "" {
+		if s.cachedTranslation("en", chunk.Content) != "" {
 			cached++
+			ready++
 			continue
 		}
 		if attempted >= min(max(limit, 1), 500) {
+			pending++
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -146,23 +151,24 @@ func Prewarm(ctx context.Context, config Config, limit int, output io.Writer) er
 		}
 		attempted++
 		deadline, cancel := context.WithTimeout(ctx, 45*time.Second)
-		err := s.translateAndStore(deadline, hash, chunk.Content)
+		results := s.translateTexts(deadline, translationPurposePrewarm, "en", []string{chunk.Content}, 45*time.Second)
 		cancel()
-		if err != nil || s.readTranslation(hash) == "" {
-			failures++
+		if len(results) == 0 || results[0].Status != translationStatusOK {
+			failed++
 			continue
 		}
-		written++
+		ready++
 	}
-	stats["discovered"], stats["attempted"], stats["written"], stats["failed"], stats["cached"] = discovered, attempted, written, failures, cached
-	if err := writeJSONFile(filepath.Join(translationDirectory(s.config.CacheRoot), ".prewarm.json"), stats); err != nil {
+	stats["discovered"], stats["ready"], stats["cached"] = discovered, ready, cached
+	stats["attempted"], stats["failed"], stats["pending"] = attempted, failed, pending
+	if err := writeJSONFile(filepath.Join(translationCacheDirectory(s.config.CacheRoot), ".prewarm.json"), stats); err != nil {
 		return err
 	}
 	if err := json.NewEncoder(output).Encode(stats); err != nil {
 		return err
 	}
-	if failures > 0 {
-		return fmt.Errorf("%d translations failed", failures)
+	if failed > 0 {
+		return fmt.Errorf("%d translations failed", failed)
 	}
 	return nil
 }

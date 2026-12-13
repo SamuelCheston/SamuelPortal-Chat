@@ -30,6 +30,8 @@ type server struct {
 	improvementRate       improvementRateLimit
 	improvementDeleteRate improvementRateLimit
 	translations          translationHealth
+	translator            translationEngine
+	translationGlossary   string
 	research              researchHealth
 	remote                remoteStatus
 	publicClient          *http.Client
@@ -160,6 +162,11 @@ func newServer(config Config) (*server, error) {
 			},
 		},
 		mux: http.NewServeMux(), active: make(chan struct{}, 5), limits: make(map[string]rateWindow),
+	}
+	terms := translationTerms(projects)
+	s.translationGlossary = contentHash(strings.Join(terms, "\x00"))[:12]
+	if config.SharedTranslation && !config.Mock {
+		s.translator = newSocketTranslationEngine(config.TranslationSocket, terms)
 	}
 	s.improvement = newImprovementStore(config.CacheRoot)
 	if config.ImprovementRevocationsRoot != "" {
