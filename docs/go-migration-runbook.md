@@ -98,6 +98,8 @@ FAQ 上游明确标记截断或过滤时，门户丢弃该次文本，转入普�
 
 分流调试默认关闭。在服务的环境配置文件中设置 `ROUTER_DEBUG=true` 并重启后，模型和交接信息随 SSE 的 `text-start.providerMetadata.portal.routeDebug` 返回，答案正文仅包含回复内容。PyBot 闲聊按确定性规则裁决，旧选项 `ROUTER_DEBUG_NOISE` 已退役。详见 [PyBot 前置分流规范](adr/pybot-front-routing-spec.md)。
 
+开发实例可设置 `ROUTER_PYBOT_ONLY=true`，让三档都指向同一个 PyBot 服务。规则模式沿用 `ROUTER_SIGNING_KEY`。该模式暂停跨模型交接和摘要生成，并在网页及 Vicar 分开呈现 FAQ、逐轮结果和 PyBot 正文。`/api/health` 的 `answerRouting.pyBotOnly` 和 `pyBotOnlyByTier` 可核对开关和三档累计次数。恢复原路由时关闭开关并重启。见 [ADR 0002](adr/0002-pybot-only-development.md) 和[开发模式规格](adr/pybot-thinking-spec.md)。
+
 为 `ROUTER_SIGNING_KEY` 生成至少 32 字节的随机密钥，各实例使用同一份值并在重启和发版时保留。会话档位凭据随浏览器历史保存。缺少有效凭据时，服务从当前请求携带的最近消息重放确定性规则。历史档位最多把本轮抬到 T1。T2 用于本轮明确要求比较多个项目、查询项目最新版本或动态，或 T0/T1 上游在输出文本前发生可重试故障。采用远程资料的普通问答仍可由 T1 处理。
 
 在候选实例验证 `GET /api/health` 的 `answerRouting`、低档空流升档、首个文本片段后的错误和取消。切回 `off` 可恢复默认回答目标。ModelLab 的前置分流 spec 定义后续训练和影子验收。

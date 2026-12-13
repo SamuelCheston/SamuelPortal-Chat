@@ -146,7 +146,7 @@ func newServer(config Config) (*server, error) {
 		projects:      projects,
 		releaseCorpus: indexed,
 		routing:       routingHealth{LastMatched: []string{}},
-		answerRouting: answerRoutingHealth{ByTier: make(map[answerTier]int)},
+		answerRouting: answerRoutingHealth{ByTier: make(map[answerTier]int), PyBotOnlyByTier: make(map[answerTier]int)},
 		research:      researchHealth{BySource: map[string]int{"model": 0, "rules": 0, "cache": 0, "shared": 0}},
 		publicClient:  publicReferenceClient(),
 		remote:        remoteStatus{Outcome: "never", GitHubTokenConfigured: config.GitHubToken != ""},
@@ -233,6 +233,10 @@ func chatError(w http.ResponseWriter, status int, translation string) {
 }
 
 func sanitizeMessages(input []json.RawMessage) []message {
+	return sanitizeChatMessages(input, false)
+}
+
+func sanitizeChatMessages(input []json.RawMessage, experiment bool) []message {
 	if len(input) == 0 || len(input) > 40 {
 		return nil
 	}
@@ -264,7 +268,11 @@ func sanitizeMessages(input []json.RawMessage) []message {
 				text = append(text, bit.Text)
 			}
 		}
-		if combined := truncateChars(strings.Join(text, "\n"), 8000); combined != "" {
+		combined := strings.Join(text, "\n")
+		if !experiment {
+			combined = truncateChars(combined, 8000)
+		}
+		if combined != "" {
 			messages = append(messages, message{
 				ID: truncateChars(value.ID, 128), Role: value.Role, Parts: []part{{Type: "text", Text: combined}},
 			})
@@ -342,7 +350,8 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	messages := sanitizeMessages(request.Messages)
+	experiment := s.config.AnswerRouting.PyBotOnly && !s.config.Mock
+	messages := sanitizeChatMessages(request.Messages, experiment)
 	if len(messages) == 0 {
 		fail(http.StatusBadRequest, "invalidMessages")
 		return
@@ -360,8 +369,12 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "invalidQuestion")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
-	defer cancel()
+	ctx := r.Context()
+	if !experiment {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 120*time.Second)
+		defer cancel()
+	}
 	if allowsImprovement(request.ImprovementStatistics) {
 		observation := &improvementObservation{start: time.Now(), retrievalBucket: "not-run"}
 		ctx = context.WithValue(ctx, improvementContextKey{}, observation)
@@ -380,6 +393,13 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	conversation := answerConversation{id: request.ConversationID, receipt: request.AnswerRouteReceipt}
 	explicitPyBot := pyBotRouteRequest.MatchString(question)
+	if experiment {
+		w.Header().Set("X-Portal-PyBot-Only", "true")
+		if stream, ok := s.startImprovementUIStream(w, "", automaticQuestionID); ok {
+			s.streamPyBotExperiment(ctx, stream, messages, question, locale, request.ReasoningEffort, conversation, explicitPyBot)
+		}
+		return
+	}
 	if !s.config.Mock && explicitPyBot && routing.PyBot.BaseURL == "" {
 		fail(http.StatusServiceUnavailable, "generationFailed")
 		return

@@ -25,6 +25,7 @@ type answerRoutingConfig struct {
 	High          target
 	PyBot         target
 	PyBotFAQ      bool
+	PyBotOnly     bool
 	SigningKey    string
 	ShadowURL     string
 	ShadowVersion string
@@ -33,6 +34,9 @@ type answerRoutingConfig struct {
 func (c answerRoutingConfig) enabled() bool { return c.Mode == "rules" || c.Mode == "shadow" }
 
 func (c answerRoutingConfig) validate(mock bool) error {
+	if c.PyBotOnly && !mock && !validAnswerTarget(c.PyBot) {
+		return fmt.Errorf("ROUTER_PYBOT_ONLY requires a valid ROUTER_PYBOT_BASE_URL")
+	}
 	if c.PyBotFAQ && !mock && c.PyBot.BaseURL == "" {
 		return fmt.Errorf("ROUTER_PYBOT_FAQ requires ROUTER_PYBOT_BASE_URL")
 	}
@@ -52,10 +56,10 @@ func (c answerRoutingConfig) validate(mock bool) error {
 	if mock {
 		return nil
 	}
-	if c.High.Model == "" || !validAnswerTarget(c.High) {
+	if !c.PyBotOnly && (c.High.Model == "" || !validAnswerTarget(c.High)) {
 		return fmt.Errorf("%s mode requires a configured ROUTER_T2 answer target", c.Mode)
 	}
-	if c.Low.Model != "" && !validAnswerTarget(c.Low) {
+	if !c.PyBotOnly && c.Low.Model != "" && !validAnswerTarget(c.Low) {
 		return fmt.Errorf("invalid ROUTER_T0 answer target")
 	}
 	if len(c.SigningKey) < 32 {
@@ -194,10 +198,11 @@ func (s *server) answerTarget(tier answerTier) target {
 }
 
 type answerRoutingHealth struct {
-	ByTier         map[answerTier]int
-	Fallbacks      int
-	PyBotRequests  int
-	PyBotFallbacks int
+	ByTier          map[answerTier]int
+	Fallbacks       int
+	PyBotRequests   int
+	PyBotOnlyByTier map[answerTier]int
+	PyBotFallbacks  int
 }
 
 func (s *server) recordAnswerRoute(decision *answerDecision, fallback bool) {
@@ -207,6 +212,14 @@ func (s *server) recordAnswerRoute(decision *answerDecision, fallback bool) {
 	if fallback {
 		s.answerRouting.Fallbacks++
 	}
+}
+
+func (s *server) recordPyBotExperiment(tier answerTier) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.answerRouting.ByTier[tier]++
+	s.answerRouting.PyBotRequests++
+	s.answerRouting.PyBotOnlyByTier[tier]++
 }
 
 func (s *server) recordPyBotRoute(fallback bool) {

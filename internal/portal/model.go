@@ -32,14 +32,15 @@ type toolFunction struct {
 }
 
 type modelRequest struct {
-	Model          string         `json:"model"`
-	Messages       []modelMessage `json:"messages"`
-	Temperature    float64        `json:"temperature"`
-	MaxTokens      int            `json:"max_tokens"`
-	Stream         bool           `json:"stream,omitempty"`
-	Tools          []any          `json:"tools,omitempty"`
-	ToolChoice     any            `json:"tool_choice,omitempty"`
-	EnableThinking *bool          `json:"enable_thinking,omitempty"`
+	Model           string                  `json:"model"`
+	Messages        []modelMessage          `json:"messages"`
+	Temperature     float64                 `json:"temperature"`
+	MaxTokens       int                     `json:"max_tokens,omitempty"`
+	PyBotExperiment *pyBotExperimentOptions `json:"pybot_experiment,omitempty"`
+	Stream          bool                    `json:"stream,omitempty"`
+	Tools           []any                   `json:"tools,omitempty"`
+	ToolChoice      any                     `json:"tool_choice,omitempty"`
+	EnableThinking  *bool                   `json:"enable_thinking,omitempty"`
 }
 
 type completionChoice struct {

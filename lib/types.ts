@@ -1,3 +1,8 @@
 import type { UIMessage } from "ai";
 
-export type ChatUIMessage = UIMessage<{ interrupted?: boolean; retryOf?: string }>;
+import type { PyBotEvents } from "@/lib/pybot-experiment";
+
+export type ChatUIMessage = UIMessage<{ interrupted?: boolean; retryOf?: string }, PyBotEvents & {
+  "improvement-answer": unknown;
+  "answer-route": unknown;
+}>;

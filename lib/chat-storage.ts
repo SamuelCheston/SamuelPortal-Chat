@@ -1,5 +1,7 @@
 import type { ChatUIMessage } from "@/lib/types";
 
+import { isPyBotExperiment } from "@/lib/pybot-experiment";
+
 export const CHAT_STORAGE_KEY = "samuel-portal-chat-v1";
 const MAX_CONVERSATIONS = 30;
 const MAX_MESSAGES = 80;
@@ -62,9 +64,14 @@ function parseMessage(value: unknown): ChatUIMessage | null {
     return null;
   }
 
+  const experimental = candidate.role === "assistant" && isPyBotExperiment(candidate as ChatUIMessage);
   const parts: ChatUIMessage["parts"] = [];
   for (const part of candidate.parts) {
-    if (part.type === "text" && typeof part.text === "string") {
+    if (!part || typeof part !== "object" || typeof part.type !== "string") continue;
+    if (experimental && (part.type === "text" && typeof part.text === "string" ||
+        part.type.startsWith("data-pybot-") && "data" in part && part.data && typeof part.data === "object")) {
+      parts.push(part);
+    } else if (part.type === "text" && typeof part.text === "string") {
       const text = part.text.slice(0, 50_000);
       const prefix = part.providerMetadata?.portal?.routeDebugPrefix;
       if (candidate.role === "assistant" && typeof prefix === "string" && prefix && text.startsWith(prefix)) {
@@ -150,7 +157,15 @@ export function loadChatHistory(storage: Storage): ChatHistory {
   const raw = storage.getItem(CHAT_STORAGE_KEY);
   if (!raw) return emptyChatHistory();
   try {
-    const parsed = JSON.parse(raw) as {
+    return parseChatHistory(JSON.parse(raw));
+  } catch {
+    return emptyChatHistory();
+  }
+}
+
+export function parseChatHistory(value: unknown): ChatHistory {
+  try {
+    const parsed = value as {
       version?: unknown;
       messages?: unknown;
       activeId?: unknown;

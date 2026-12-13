@@ -1,7 +1,7 @@
 import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import AddCommentRounded from "@mui/icons-material/AddCommentRounded";
 import ArrowDownwardRounded from "@mui/icons-material/ArrowDownwardRounded";
 import ArrowDropDownRounded from "@mui/icons-material/ArrowDropDownRounded";
@@ -63,7 +63,6 @@ import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import { findMessageMatches } from "@/lib/chat-search";
 import { createSendGate } from "@/lib/send-gate";
 import {
-  clearChatHistory,
   createConversation,
   createConversationId,
   emptyChatHistory,
@@ -71,11 +70,13 @@ import {
   loadChatHistory,
   messageText,
   parseAnswerRoute,
-  saveChatHistory,
   titleFromMessages,
   type ChatConversation,
   type ChatHistory,
 } from "@/lib/chat-storage";
+import { PyBotOutput } from "@/components/pybot-output";
+import { readBrowserChatHistory, removeBrowserChatHistory, writeBrowserChatHistory } from "@/lib/chat-history-database";
+import { chatRequestMessages, isPyBotExperiment } from "@/lib/pybot-experiment";
 import type { ChatUIMessage } from "@/lib/types";
 import {
   automaticQuestionAuthorized,
@@ -125,6 +126,7 @@ function AnswerPending({ messages }: { messages: ChatUIMessage[] }) {
 
 export function ChatPortal() {
   const t = useTranslations();
+  const locale = useLocale();
   const improvement = useImprovementSettings();
   const [improvementNotice, setImprovementNotice] = useState("");
   const automaticRequest = useRef<{ questionId: string; authorization: string; serverConfirmed: boolean } | null>(null);
@@ -160,6 +162,7 @@ export function ChatPortal() {
   const activeConversationIdRef = useRef("");
   const pendingHistoryOpenRef = useRef(false);
   const sendGateRef = useRef(createSendGate());
+  const pyBotDeliveryStart = useRef<number | undefined>(undefined);
   const refreshHealth = useCallback(() => {
     fetch("/api/health", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
@@ -168,7 +171,7 @@ export function ChatPortal() {
   }, []);
   const transport = useMemo(() => new DefaultChatTransport<ChatUIMessage>({
     prepareSendMessagesRequest: ({ id, messages, trigger, messageId, body }) => ({
-      body: { ...body, id, trigger, messageId, messages: messages.slice(-20) },
+      body: { ...body, id, trigger, messageId, messages: chatRequestMessages(messages) },
     }),
   }), []);
 
@@ -204,6 +207,7 @@ export function ChatPortal() {
     transport,
     throttle: 80,
     onData: (part) => {
+      if (part.type === "data-pybot-experiment") pyBotDeliveryStart.current = performance.now();
       if (part.type === "data-improvement-answer") {
         const pending = automaticRequest.current;
         if (pending && part.data === pending.questionId) pending.serverConfirmed = true;
@@ -223,10 +227,10 @@ export function ChatPortal() {
       );
       setConversations(conversationsRef.current);
       try {
-        if (!saveChatHistory(window.localStorage, {
+        void writeBrowserChatHistory(window.localStorage, {
           activeId: activeConversationIdRef.current,
           conversations: conversationsRef.current,
-        })) setStorageWarning(true);
+        }).then((saved) => { if (!saved) setStorageWarning(true); }).catch(() => setStorageWarning(true));
       } catch {
         setStorageWarning(true);
       }
@@ -257,8 +261,16 @@ export function ChatPortal() {
           }
         }
       }
+      const deliveryStart = pyBotDeliveryStart.current;
+      pyBotDeliveryStart.current = undefined;
+      if (deliveryStart !== undefined && message.parts.some((part) => part.type === "data-pybot-debug")) {
+        const elapsedMs = Math.round(performance.now() - deliveryStart);
+        setMessages((current) => current.map((item) => item.id === message.id
+          ? { ...item, parts: [...item.parts, { type: "data-pybot-debug", data: { kind: "timing", stage: "browser-delivery", elapsedMs } }] }
+          : item));
+      }
       if (isAbort || isDisconnect || isError) interruptedRef.current = true;
-      const emptyAnswer = !isAbort && !isDisconnect && !isError && !messageText(message).trim();
+      const emptyAnswer = !isAbort && !isDisconnect && !isError && !isPyBotExperiment(message) && !messageText(message).trim();
       const announcementKey = getFinishAnnouncementKey({ isEmpty: emptyAnswer, isAbort, isDisconnect, isError });
       if (announcementKey) setAnnouncement(t(announcementKey));
       if (pendingHistoryOpenRef.current) {
@@ -299,15 +311,15 @@ export function ChatPortal() {
 
   useEffect(() => {
     let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
+    const restore = async () => {
       let loaded: ChatHistory;
       try {
-        loaded = loadChatHistory(window.localStorage);
+        loaded = await readBrowserChatHistory(window.localStorage);
       } catch {
         loaded = emptyChatHistory();
         setStorageWarning(true);
       }
+      if (cancelled) return;
       conversationsRef.current = loaded.conversations;
       activeConversationIdRef.current = loaded.activeId;
       setConversations(loaded.conversations);
@@ -315,7 +327,8 @@ export function ChatPortal() {
       const active = loaded.conversations.find((conversation) => conversation.id === loaded.activeId);
       setMessages(active?.messages ?? []);
       setHydrated(true);
-    });
+    };
+    void restore();
     return () => {
       cancelled = true;
     };
@@ -355,9 +368,9 @@ export function ChatPortal() {
     const activeId = activeConversationIdRef.current;
     if (!activeId) return;
     try {
-      if (!saveChatHistory(window.localStorage, { activeId, conversations: conversationsRef.current })) {
-        setStorageWarning(true);
-      }
+      void writeBrowserChatHistory(window.localStorage, { activeId, conversations: conversationsRef.current })
+        .then((saved) => { if (!saved) setStorageWarning(true); })
+        .catch(() => setStorageWarning(true));
     } catch {
       setStorageWarning(true);
     }
@@ -730,7 +743,7 @@ export function ChatPortal() {
     if (busy) return;
     resetSearch();
     try {
-      clearChatHistory(window.localStorage);
+      void removeBrowserChatHistory(window.localStorage).catch(() => setStorageWarning(true));
       clearLocalImprovementNotes();
     } catch {
       setStorageWarning(true);
@@ -1094,6 +1107,7 @@ export function ChatPortal() {
                 const text = messageText(message);
                 const isRetry = Boolean(message.metadata?.retryOf);
                 const isStreamingMessage = busy && message === visibleMessages.at(-1);
+                const experimental = isPyBotExperiment(message);
                 const displayState = getAssistantDisplayState({ text, isStreaming: isStreamingMessage });
                 if (isRetry) {
                   return (
@@ -1129,7 +1143,9 @@ export function ChatPortal() {
 
                     {message.role === "assistant" ? (
                       <Box sx={{ pl: { xs: 0, sm: 5 } }}>
-                        {displayState === "content" ? (
+                        {experimental ? (
+                          <PyBotOutput message={message} text={text} chinese={locale.startsWith("zh")} />
+                        ) : displayState === "content" ? (
                           <MarkdownMessage text={text} />
                         ) : displayState === "streaming" ? (
                           <AnswerPending messages={visibleMessages} />
@@ -1141,7 +1157,7 @@ export function ChatPortal() {
                         {message.metadata?.interrupted && (
                           <Chip size="small" color="warning" variant="outlined" label={t("Messages.incomplete")} sx={{ mt: 1.5 }} />
                         )}
-                        {displayState !== "streaming" && (
+                        {(experimental || displayState !== "streaming") && (
                           <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5, "& .MuiButton-root": { minHeight: { xs: 40, sm: 36 } } }} aria-label={t("Messages.actions")}>
                             {text && (
                               <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>

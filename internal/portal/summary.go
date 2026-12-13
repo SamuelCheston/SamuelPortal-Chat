@@ -50,7 +50,7 @@ func (s *server) dispatchSummary(w http.ResponseWriter, r *http.Request, raw []b
 		chatError(w, http.StatusBadRequest, "Invalid chat purpose.")
 		return true
 	}
-	if s.config.SummaryToken == "" {
+	if s.config.SummaryToken == "" || s.config.AnswerRouting.PyBotOnly && !s.config.Mock {
 		w.Header().Set("X-Portal-Summary-State", "disabled")
 		chatError(w, http.StatusServiceUnavailable, "Summary generation is disabled.")
 		return true

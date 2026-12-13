@@ -1,5 +1,7 @@
 # Portal Chat 的 PyBot 交接规范
 
+> 开发模式另见 [ADR 0002](0002-pybot-only-development.md)。启用该模式后保留分流判定，按三档选择 PyBot，暂停本文的跨模型交接与回退。
+
 已在 Go 门户工作树实现，本地已用 Go 门户和锁定版本的 Python PyBot 验证 HTTP 分流与审计。适用于网页、Vicar QQ 和其他调用普通 `POST /api/chat` 的入口。规则在 Portal Chat 服务端共享。
 
 本文记录初次接入的行为。闲聊裁决和调试输出以[现行前置分流规范](pybot-front-routing-spec.md)为准。

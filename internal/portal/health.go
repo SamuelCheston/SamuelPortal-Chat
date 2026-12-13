@@ -47,12 +47,16 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 		corpus.language.ChineseFallbacks = []string{}
 	}
 	model := s.config.Chat.health(s.config.Mock)
+	if s.config.AnswerRouting.PyBotOnly && !s.config.Mock {
+		model = s.config.AnswerRouting.PyBot.health(false)
+	}
 	s.mu.Lock()
 	remote, research, budget, routing, translation := s.remote, s.research, s.budget, s.routing, s.translations
 	research.BySource = maps.Clone(research.BySource)
 	research.ModelEnabled = s.config.ResearchAgent && !s.config.Mock && s.config.Research.configured()
 	answerRouting := s.answerRouting
 	answerRouting.ByTier = maps.Clone(answerRouting.ByTier)
+	answerRouting.PyBotOnlyByTier = maps.Clone(answerRouting.PyBotOnlyByTier)
 	s.mu.Unlock()
 	translation.Enabled = s.config.ChunkTranslation && !s.config.Mock
 	_ = readJSONFile(filepath.Join(translationDirectory(s.config.CacheRoot), ".prewarm.json"), 128_000, &translation.Prewarm)
@@ -64,6 +68,9 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 			"mode": s.config.AnswerRouting.Mode, "byTier": answerRouting.ByTier, "fallbacks": answerRouting.Fallbacks,
 			"shadowRehearsalVersion": s.config.AnswerRouting.ShadowVersion,
 			"pyBotEnabled":           !s.config.Mock && s.config.AnswerRouting.PyBot.BaseURL != "",
+			"pyBotOnly":              s.config.AnswerRouting.PyBotOnly && !s.config.Mock,
+			"pyBotOnlyByTier":        answerRouting.PyBotOnlyByTier,
+			"pyBotModels":            pyBotExperimentModels,
 			"pyBotRequests":          answerRouting.PyBotRequests, "pyBotFallbacks": answerRouting.PyBotFallbacks,
 		},
 		"contextBudget": budget, "referenceLanguage": corpus.language, "queryRouting": routing, "translationCache": translation,

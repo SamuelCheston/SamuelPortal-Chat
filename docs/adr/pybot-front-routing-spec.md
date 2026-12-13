@@ -1,5 +1,7 @@
 # PyBot 前置分流规范
 
+> 开发模式另见 [ADR 0002](0002-pybot-only-development.md)。启用该模式后保留分流判定，按三档选择 PyBot，暂停本文的跨模型交接与回退。
+
 适用于 Portal Chat 网页与通过 `POST /api/chat` 接入的 Vicar。本文定义 PyBot 闲聊的前置裁决、向问答链路交接的边界和调试输出契约。FAQ 匹配、目录接口与数据扩充由独立规范维护。
 
 ## 现状与复现

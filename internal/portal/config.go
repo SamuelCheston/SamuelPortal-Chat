@@ -80,6 +80,7 @@ func ConfigFromEnvironment(root, web, buildID string) Config {
 			ShadowURL:     strings.TrimSpace(os.Getenv("ROUTER_SHADOW_URL")),
 			ShadowVersion: strings.TrimSpace(os.Getenv("ROUTER_SHADOW_MODEL_VERSION")),
 			Debug:         os.Getenv("ROUTER_DEBUG") == "true",
+			PyBotOnly:     os.Getenv("ROUTER_PYBOT_ONLY") == "true",
 			PyBotFAQ:      os.Getenv("ROUTER_PYBOT_FAQ") == "true",
 			PyBot: target{
 				BaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("ROUTER_PYBOT_BASE_URL")), "/"),
