@@ -73,6 +73,7 @@ small { display: block; margin-top: 4px; }
       <ol>{{range .Attempts}}
         <li><strong>{{.Tier}} · {{.Model}}</strong>
           <small>{{clock .At}} · {{label .Outcome}}{{if .HTTPStatus}}（HTTP {{.HTTPStatus}}）{{end}}</small>
+          {{if .Thinking}}<small>{{label .Thinking}}</small>{{end}}
           {{if or .Host (eq .Reason "upstream-fallback") (eq .Reason "pybot-fallback")}}
           <small>{{if eq .Reason "upstream-fallback"}}{{label .Reason}} · {{end}}{{if eq .Reason "pybot-fallback"}}{{label .Reason}} · {{end}}{{.Host}}</small>
           {{end}}

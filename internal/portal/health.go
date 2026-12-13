@@ -72,9 +72,21 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 			"pyBotOnlyByTier":        answerRouting.PyBotOnlyByTier,
 			"pyBotModels":            pyBotExperimentModels,
 			"pyBotRequests":          answerRouting.PyBotRequests, "pyBotFallbacks": answerRouting.PyBotFallbacks,
+			"thinkingSwitchable": s.thinkingSwitchable(),
 		},
 		"contextBudget": budget, "referenceLanguage": corpus.language, "queryRouting": routing, "translationCache": translation,
 	})
+}
+
+// thinkingSwitchable reports whether any answer target declares the thinking
+// capability. The switch stays available when PyBot is down.
+func (s *server) thinkingSwitchable() bool {
+	for _, tier := range []target{s.config.Chat, s.config.AnswerRouting.Low, s.config.AnswerRouting.High} {
+		if tier.EnableThinking != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func syncHealth(root string, token bool) map[string]any {

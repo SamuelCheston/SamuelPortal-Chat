@@ -26,13 +26,13 @@ func TestPyBotFAQRoutedHTTP(t *testing.T) {
 	}{
 		{"hit", faqHit, "answered", "stop", "FAQ answer", "", false, 0, false, ""},
 		{"miss", faqMiss, "faq-miss", "tool_calls", "standard answer", "", false, 0, false, ""},
-		{"invalid call", invalidCall, "error", "tool_calls", "standard answer", "", false, 1, false, ""},
+		{"invalid call", invalidCall, "invalid-tool", "tool_calls", "standard answer", "", false, 1, false, ""},
 		{"truncated hit", faqHit, "truncated", "length", "standard answer", standardPrefix, false, 1, false, ""},
 		{"filtered hit", faqHit, "filtered", "content_filter", "standard answer", standardPrefix, false, 1, false, ""},
-		{"unfinished escalation", faqMiss, "error", "stop", "standard answer", standardPrefix, false, 1, true, ""},
+		{"unfinished escalation", faqMiss, "invalid-tool", "stop", "standard answer", standardPrefix, false, 1, true, ""},
 		{"debug hit", faqHit, "answered", "", "FAQ answer", pyBotPrefix, false, 0, false, ""},
 		{"debug miss", faqMiss, "faq-miss", "", "standard answer", escalationPrefix + standardPrefix, false, 0, false, ""},
-		{"debug invalid call", invalidCall, "error", "", "standard answer", standardPrefix, false, 1, false, ""},
+		{"debug invalid call", invalidCall, "invalid-tool", "", "standard answer", standardPrefix, false, 1, false, ""},
 		{"debug LLM fallback", faqMiss, "faq-miss", "tool_calls", "high answer", escalationPrefix + "当前消息已分流到 high。\n\n", true, 0, false, ""},
 		{"Vicar without reasoning", faqMiss, "faq-miss", "tool_calls", "standard answer", "", false, 0, true, ""},
 		{"Vicar with reasoning", strings.Replace(faqMiss, `"content":null`, `"content":null,"reasoning_content":"FAQ 查无结果"`, 1), "faq-miss", "tool_calls", "high answer", "", true, 0, true, "FAQ 查无结果"},
@@ -47,7 +47,7 @@ func TestPyBotFAQRoutedHTTP(t *testing.T) {
 				}
 				switch input.Model {
 				case "pybot":
-					if input.Stream || len(input.Tools) != 1 || input.ToolChoice != "auto" || len(input.Messages) != 1 || input.Messages[0].Content != "Where is the site?" {
+					if input.Stream || input.PyBotMode != pyBotModeFAQ || len(input.Tools) != 1 || input.ToolChoice != "auto" || len(input.Messages) != 1 || input.Messages[0].Content != "Where is the site?" {
 						t.Errorf("unexpected FAQ request: %+v", input)
 					}
 					fmt.Fprintf(w, `{"choices":[{"message":%s,"finish_reason":%q}]}`, tc.reply, tc.finish)

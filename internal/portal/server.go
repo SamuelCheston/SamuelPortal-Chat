@@ -406,51 +406,51 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusServiceUnavailable, "generationFailed")
 		return
 	}
-	if !s.config.Mock && routing.PyBot.BaseURL != "" {
-		if explicitPyBot || isSmallTalk(question, request.ReasoningEffort) {
-			if stream, ok := s.startImprovementUIStream(w, debugModel, automaticQuestionID); ok {
-				pyBotMessages := smallTalkMessages(messages)
-				if explicitPyBot {
-					greeting := "Hello"
-					if locale == "zh-CN" {
-						greeting = "你好"
-					}
-					pyBotMessages[len(pyBotMessages)-1].Content = greeting
-				}
-				s.streamPyBotChat(ctx, stream, pyBotMessages, conversation.id, catalog.Server["generationFailed"], explicitPyBot)
-			}
-			return
-		}
-		if addressed := strings.TrimSpace(pyBotAddress.ReplaceAllString(question, "")); addressed != "" {
-			question = addressed
-		}
-	}
+
+	// The portal decides the whole message before calling any upstream.
+	thinking := request.ReasoningEffort == "high"
+	front := s.decideFrontRoute(messages, question, request.ReasoningEffort, explicitPyBot)
 	var faqAttempt *routeAuditAttempt
 	var stream uiStream
-	if !s.config.Mock && s.config.AnswerRouting.PyBotFAQ {
-		answer, reasoning, attempt := s.askPyBotFAQ(ctx, question)
-		faqAttempt = attempt
-		if ctx.Err() != nil {
-			improvementFrom(ctx).note(ctx, "PyBot", answerAttempt{})
-			return
-		}
-		if answer != "" {
+	if !s.config.Mock && routing.PyBot.BaseURL != "" {
+		switch front.Route {
+		case frontChat:
 			if stream, ok := s.startImprovementUIStream(w, debugModel, automaticQuestionID); ok {
-				s.streamPyBotFAQ(ctx, stream, answer, conversation.id, faqAttempt)
+				stream.showRoundsInGroup = &routing.Debug
+				s.streamPyBotChat(ctx, stream, messages, front, conversation, locale, catalog.Server["generationFailed"], explicitPyBot)
 			}
 			return
-		}
-		if request.StreamPyBotEscalation && attempt.Outcome == pyBotFAQMiss {
-			var ok bool
-			stream, ok = s.startImprovementUIStream(w, "", automaticQuestionID)
-			if !ok || !stream.event(event{"type": "data-pybot-escalation", "data": reasoning, "transient": true}) {
-				return
+		case frontFAQ:
+			if routing.PyBotFAQ {
+				answer, rounds, reasoning, attempt := s.askPyBotFAQ(ctx, front.Question, front.Model)
+				faqAttempt = attempt
+				if ctx.Err() != nil {
+					improvementFrom(ctx).note(ctx, "PyBot", answerAttempt{})
+					return
+				}
+				if attempt.Outcome == "answered" {
+					if stream, ok := s.startImprovementUIStream(w, debugModel, automaticQuestionID); ok {
+						stream.showRoundsInGroup = &routing.Debug
+						s.streamPyBotFAQ(ctx, stream, answer, rounds, conversation.id, faqAttempt, thinking)
+					}
+					return
+				}
+				if request.StreamPyBotEscalation && attempt.Outcome == pyBotFAQMiss {
+					var ok bool
+					stream, ok = s.startImprovementUIStream(w, "", automaticQuestionID)
+					if !ok || !stream.event(event{"type": "data-pybot-escalation", "data": reasoning, "transient": true}) {
+						return
+					}
+					fail = func(_ int, key string) {
+						stream.event(event{"type": "error", "errorText": catalog.Server[key]})
+						stream.send("[DONE]")
+					}
+				}
 			}
-			fail = func(_ int, key string) {
-				stream.event(event{"type": "error", "errorText": catalog.Server[key]})
-				stream.send("[DONE]")
-			}
 		}
+	}
+	if stripped := frontText(question); stripped != "" {
+		question = stripped
 	}
 	if !s.config.Mock && !s.config.Chat.configured() {
 		fail(http.StatusServiceUnavailable, "modelUnconfigured")
@@ -494,7 +494,12 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		improvementFrom(ctx).note(ctx, "mock", result)
 		return
 	}
-	s.streamAnswer(ctx, stream, prepared, conversation, faqAttempt, catalog.Server["generationFailed"])
+	if routing.Debug && faqAttempt != nil && !stream.event(event{"type": "data-pybot-debug", "data": event{
+		"kind": "handoff", "from": faqAttempt.Model, "reason": faqAttempt.Outcome,
+	}}) {
+		return
+	}
+	s.streamAnswer(ctx, stream, prepared, conversation, faqAttempt, catalog.Server["generationFailed"], thinking)
 }
 
 type event map[string]any
@@ -505,6 +510,7 @@ type uiStream struct {
 	debugModel            string
 	debugEscalatedFrom    string
 	improvementQuestionID string
+	showRoundsInGroup     *bool
 }
 
 func startUIStream(w http.ResponseWriter, debugModel string) (uiStream, bool) {
@@ -535,8 +541,15 @@ func (s uiStream) event(value event) bool {
 
 func (s uiStream) startText(id, debug string) bool {
 	start := event{"type": "text-start", "id": id}
+	portal := map[string]any{}
 	if debug != "" {
-		start["providerMetadata"] = map[string]map[string]string{"portal": {"routeDebug": debug}}
+		portal["routeDebug"] = debug
+	}
+	if s.showRoundsInGroup != nil {
+		portal["showPyBotRoundsInGroup"] = *s.showRoundsInGroup
+	}
+	if len(portal) > 0 {
+		start["providerMetadata"] = map[string]map[string]any{"portal": portal}
 	}
 	return s.event(start)
 }

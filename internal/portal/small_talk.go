@@ -1,8 +1,6 @@
 package portal
 
 import (
-	"context"
-	"errors"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -84,28 +82,4 @@ func smallTalkMessages(messages []message) []modelMessage {
 		result = append(result, modelMessage{Role: item.Role, Content: text})
 	}
 	return result
-}
-
-func (s *server) streamPyBotChat(ctx context.Context, stream uiStream, messages []modelMessage, conversationID, errorText string, explicitlyRequested bool) {
-	selected := routeAuditDecision{Tier: "PyBot", Reason: "small-talk"}
-	if explicitlyRequested {
-		selected.Reason = "pybot-requested"
-	}
-	audit := s.startImprovementAudit(ctx, conversationID, selected, nil)
-	defer s.routeAudit.record(audit)
-	result := s.streamAuditedAnswer(ctx, &stream, s.config.AnswerRouting.PyBot, messages, true, audit, selected)
-	fallback := !explicitlyRequested && ctx.Err() == nil && !errors.Is(result.err, errClientClosed) && result.retryable() && s.config.Chat.configured()
-	s.recordPyBotRoute(fallback)
-	if observation := improvementFrom(ctx); observation != nil {
-		observation.fallback = fallback
-	}
-	if fallback {
-		selected = routeAuditDecision{Tier: "default", Reason: "pybot-fallback"}
-		result = s.streamAuditedAnswer(ctx, &stream, s.config.Chat, messages, true, audit, selected)
-	}
-	if explicitlyRequested && result.retryable() {
-		result.terminated = false
-		result.finish = ""
-	}
-	stream.finishAnswer(ctx, result, errorText)
 }

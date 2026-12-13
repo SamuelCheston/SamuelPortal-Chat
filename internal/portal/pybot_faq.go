@@ -12,29 +12,45 @@ import (
 const (
 	pyBotEscalationTool = "escalate_model"
 	pyBotFAQMiss        = "faq-miss"
+	pyBotModeChat       = "chat"
+	pyBotModeFAQ        = "faq"
+	pyBotFAQBudget      = 5 * time.Second
 )
 
-func (s *server) askPyBotFAQ(ctx context.Context, question string) (string, string, *routeAuditAttempt) {
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	target := s.config.AnswerRouting.PyBot
-	attempt := &routeAuditAttempt{At: time.Now().UTC(), Model: target.Model, Outcome: "error",
+func (s *server) pyBotTarget(model string) target {
+	selected := s.config.AnswerRouting.PyBot
+	selected.Model = model
+	return selected
+}
+
+func pyBotEscalationToolDefinition() []any {
+	return []any{map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name": pyBotEscalationTool, "parameters": map[string]any{
+				"type": "object", "properties": map[string]any{}, "additionalProperties": false,
+			},
+		},
+	}}
+}
+
+// askPyBotFAQ asks PyBot for one complete FAQ answer. Every outcome other than
+// an adopted answer hands the request to the regular answer path.
+func (s *server) askPyBotFAQ(ctx context.Context, question, model string) (string, []json.RawMessage, string, *routeAuditAttempt) {
+	attempt := &routeAuditAttempt{At: time.Now().UTC(), Model: model, Outcome: "error",
 		routeAuditDecision: routeAuditDecision{Tier: "PyBot", Reason: "pybot-faq"}}
+	target := s.pyBotTarget(model)
 	if endpoint, err := url.Parse(target.BaseURL); err == nil {
 		attempt.Host = endpoint.Host
 	}
-	choice, err := s.completeChoice(ctx, target, modelRequest{
+	budget, cancel := context.WithTimeout(ctx, pyBotFAQBudget)
+	defer cancel()
+	choice, err := s.completeChoice(budget, target, modelRequest{
 		Messages:   []modelMessage{{Role: "user", Content: question}},
 		MaxTokens:  1200,
 		ToolChoice: "auto",
-		Tools: []any{map[string]any{
-			"type": "function",
-			"function": map[string]any{
-				"name": pyBotEscalationTool, "parameters": map[string]any{
-					"type": "object", "properties": map[string]any{}, "additionalProperties": false,
-				},
-			},
-		}},
+		Tools:      pyBotEscalationToolDefinition(),
+		PyBotMode:  pyBotModeFAQ,
 	})
 	var status modelHTTPError
 	if errors.As(err, &status) {
@@ -45,7 +61,16 @@ func (s *server) askPyBotFAQ(ctx context.Context, question string) (string, stri
 	finish := choice.FinishReason
 	switch {
 	case err != nil:
-		attempt.Outcome = auditOutcome(ctx, answerAttempt{err: err})
+		switch {
+		case ctx.Err() != nil:
+			attempt.Outcome = "canceled"
+		case errors.Is(budget.Err(), context.DeadlineExceeded):
+			attempt.Outcome = "timeout"
+		default:
+			attempt.Outcome = "error"
+		}
+	case len(result.PyBotStatus) > 0 && string(result.PyBotStatus) != "null":
+		attempt.Outcome = "error"
 	case finish == "length":
 		attempt.Outcome = "truncated"
 	case finish == "content_filter":
@@ -54,15 +79,17 @@ func (s *server) askPyBotFAQ(ctx context.Context, question string) (string, stri
 		attempt.Outcome = "answered"
 	case result.Role == "assistant" && validPyBotEscalation(result.ToolCalls) && answer == "" && (finish == "" || finish == "tool_calls"):
 		attempt.Outcome = pyBotFAQMiss
+	case len(result.ToolCalls) > 0:
+		attempt.Outcome = "invalid-tool"
+	default:
+		attempt.Outcome = "empty"
 	}
 	s.recordPyBotRoute(attempt.Outcome != "answered" && attempt.Outcome != pyBotFAQMiss)
-	if attempt.Outcome == pyBotFAQMiss {
-		return "", truncateChars(strings.TrimSpace(result.ReasoningContent), 500), attempt
-	}
+	reasoning := truncateChars(strings.TrimSpace(result.ReasoningContent), 500)
 	if attempt.Outcome != "answered" {
-		return "", "", attempt
+		return "", nil, reasoning, attempt
 	}
-	return answer, "", attempt
+	return answer, result.PyBotRounds, "", attempt
 }
 
 func validPyBotEscalation(calls []toolCall) bool {
@@ -73,18 +100,37 @@ func validPyBotEscalation(calls []toolCall) bool {
 	return json.Unmarshal([]byte(calls[0].Function.Arguments), &arguments) == nil && arguments != nil && len(arguments) == 0
 }
 
-func (s *server) streamPyBotFAQ(ctx context.Context, stream uiStream, answer, conversationID string, attempt *routeAuditAttempt) {
+func (s *server) streamPyBotFAQ(ctx context.Context, stream uiStream, answer string, rounds []json.RawMessage, conversationID string, attempt *routeAuditAttempt, thinking bool) {
 	audit := s.startImprovementAudit(ctx, conversationID, attempt.routeAuditDecision, nil)
 	if audit != nil {
 		audit.At = attempt.At
 		audit.Attempts = []routeAuditAttempt{*attempt}
 		defer s.routeAudit.record(audit)
 	}
-	if ctx.Err() != nil || !stream.event(event{"type": "start-step"}) || !stream.startText("txt-0", stream.routeDebug(attempt.Model)) ||
-		!stream.event(event{"type": "text-delta", "id": "txt-0", "delta": answer}) {
+	if ctx.Err() != nil || !stream.event(event{"type": "start-step"}) || !stream.startText("txt-0", stream.routeDebug(attempt.Model)) {
+		return
+	}
+	if thinking {
+		emitPyBotRounds(stream, rounds)
+	}
+	if !stream.event(event{"type": "text-delta", "id": "txt-0", "delta": answer}) {
 		return
 	}
 	result := answerAttempt{started: true, terminated: true, finish: "stop", firstText: time.Now()}
 	improvementFrom(ctx).note(ctx, "PyBot", result)
 	stream.finishAnswer(ctx, result, "")
+}
+
+// emitPyBotRounds publishes the rounds PyBot actually ran. Callers buffer them
+// until the answer is known to stand.
+func emitPyBotRounds(stream uiStream, rounds []json.RawMessage) {
+	for _, round := range rounds {
+		var value any
+		if json.Unmarshal(round, &value) != nil {
+			continue
+		}
+		if !stream.event(event{"type": "data-pybot-round", "data": value}) {
+			return
+		}
+	}
 }

@@ -33,6 +33,7 @@ type routeAuditAttempt struct {
 	Host       string
 	Outcome    string
 	HTTPStatus int
+	Thinking   string `json:",omitempty"`
 }
 
 type routeAuditTurn struct {
@@ -124,13 +125,14 @@ func (audit *routeAuditLog) expire(now time.Time) error {
 	return writeJSONFile(audit.path, audit.turns)
 }
 
-func (s *server) streamAuditedAnswer(ctx context.Context, stream *uiStream, target target, messages []modelMessage, detectBlank bool, turn *routeAuditTurn, selected routeAuditDecision) answerAttempt {
+func (s *server) streamAuditedAnswer(ctx context.Context, stream *uiStream, target target, messages []modelMessage, detectBlank bool, turn *routeAuditTurn, selected routeAuditDecision, thinking bool) answerAttempt {
+	request, plan := target.forRequest(thinking)
 	at := time.Now().UTC()
-	result := s.streamAnswerAttempt(ctx, stream, target, messages, detectBlank)
+	result := s.streamAnswerAttempt(ctx, stream, request, messages, detectBlank)
 	improvementFrom(ctx).note(ctx, selected.Tier, result)
 	if turn != nil {
-		attempt := routeAuditAttempt{At: at, routeAuditDecision: selected, Model: target.Model, Outcome: auditOutcome(ctx, result)}
-		if endpoint, err := url.Parse(target.BaseURL); err == nil {
+		attempt := routeAuditAttempt{At: at, routeAuditDecision: selected, Model: request.Model, Outcome: auditOutcome(ctx, result), Thinking: plan.note()}
+		if endpoint, err := url.Parse(request.BaseURL); err == nil {
 			attempt.Host = endpoint.Host
 		}
 		var status modelHTTPError
@@ -165,12 +167,22 @@ var routeAuditLabels = map[string]string{
 	"default": "默认档位", "conversation-floor": "沿用会话最低档位",
 	"remote-evidence": "采用远程证据", "upstream-fallback": "上游无可用回答，升至 T2",
 	"routing-off": "问答分档关闭，使用默认模型", "small-talk": "匹配闲聊规则",
-	"pybot-requested": "用户请求分流到 PyBot",
-	"pybot-fallback":  "PyBot 无可用回答，改用默认模型", "mock-mode": "模拟回答",
+	"borderline-chat":     "边界短句，按关闭思考走 PyBot 闲聊",
+	"borderline-thinking": "边界短句，按开启思考交给问答",
+	"multi-question":      "多个实质问题，整句交给问答",
+	"needs-verification":  "需要核实的内容，直接交给问答",
+	"follow-up-context":   "承接上文事实任务，带上下文交给问答",
+	"follow-up-chat":      "承接闲聊或无可承接任务，走 PyBot 闲聊",
+	"follow-up-with-task": "追问并附带新任务，交给问答",
+	"faq-candidate":       "单一常见问题，交给 PyBot FAQ",
+	"pybot-requested":     "用户请求分流到 PyBot",
+	"pybot-fallback":      "PyBot 无可用回答，改用默认模型", "mock-mode": "模拟回答",
 	"pybot-faq": "PyBot 查询 FAQ", "faq-miss": "FAQ 无匹配，转交门户问答",
 	"new": "未使用历史档位", "receipt": "使用签名凭据", "replayed": "重算历史轮次",
-	"answered": "已回答", "empty": "空响应", "error": "上游错误",
+	"answered": "已回答", "empty": "空响应", "error": "上游错误", "invalid-tool": "交接工具格式异常",
 	"filtered": "内容过滤", "truncated": "回答被截断", "canceled": "请求取消", "timeout": "请求超时",
+	"thinking-on": "已请求开启思考", "thinking-off": "已请求关闭思考",
+	"thinking-unconfirmed": "目标未声明思考能力，沿用兼容配置",
 }
 
 //go:embed route_audit.html

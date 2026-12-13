@@ -37,6 +37,7 @@ type modelRequest struct {
 	Temperature     float64                 `json:"temperature"`
 	MaxTokens       int                     `json:"max_tokens,omitempty"`
 	PyBotExperiment *pyBotExperimentOptions `json:"pybot_experiment,omitempty"`
+	PyBotMode       string                  `json:"pybot_mode,omitempty"`
 	Stream          bool                    `json:"stream,omitempty"`
 	Tools           []any                   `json:"tools,omitempty"`
 	ToolChoice      any                     `json:"tool_choice,omitempty"`
@@ -46,11 +47,45 @@ type modelRequest struct {
 type completionChoice struct {
 	Message struct {
 		modelMessage
-		ReasoningContent string `json:"reasoning_content"`
-		Refusal          string `json:"refusal"`
+		ReasoningContent string            `json:"reasoning_content"`
+		Refusal          string            `json:"refusal"`
+		PyBotRounds      []json.RawMessage `json:"pybot_rounds"`
+		PyBotStatus      json.RawMessage   `json:"pybot_status"`
 	} `json:"message"`
 	Delta        modelMessage `json:"delta"`
 	FinishReason string       `json:"finish_reason"`
+}
+
+// thinkingPlan records what the request asked for and what the target can do.
+type thinkingPlan struct {
+	Requested bool
+	Declared  bool
+}
+
+// forRequest builds a per-request copy so concurrent turns never share a
+// thinking flag. A target that does not declare the capability keeps its
+// compatible configuration.
+func (t target) forRequest(requested bool) (target, thinkingPlan) {
+	plan := thinkingPlan{Requested: requested}
+	request := t
+	if t.EnableThinking == nil {
+		return request, plan
+	}
+	plan.Declared = true
+	value := requested
+	request.EnableThinking = &value
+	return request, plan
+}
+
+func (p thinkingPlan) note() string {
+	switch {
+	case !p.Declared:
+		return "thinking-unconfirmed"
+	case p.Requested:
+		return "thinking-on"
+	default:
+		return "thinking-off"
+	}
 }
 
 type completion struct {
@@ -131,7 +166,7 @@ func (result answerAttempt) retryable() bool {
 	return true
 }
 
-func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared preparedRequest, conversation answerConversation, faqAttempt *routeAuditAttempt, errorText string) {
+func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared preparedRequest, conversation answerConversation, faqAttempt *routeAuditAttempt, errorText string, thinking bool) {
 	decision := prepared.AnswerRouting
 	model := s.config.Chat
 	selected := routeAuditDecision{Tier: "default", Reason: "routing-off"}
@@ -150,7 +185,7 @@ func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared pre
 		audit.Attempts = append(audit.Attempts, *faqAttempt)
 	}
 	defer s.routeAudit.record(audit)
-	result := s.streamAuditedAnswer(ctx, &stream, model, prepared.Messages, decision != nil, audit, selected)
+	result := s.streamAuditedAnswer(ctx, &stream, model, prepared.Messages, decision != nil, audit, selected, thinking)
 	if errors.Is(result.err, errClientClosed) {
 		return
 	}
@@ -161,7 +196,8 @@ func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared pre
 			return
 		}
 		selected = routeAuditDecision{Tier: string(answerHigh), Reason: decision.Reason}
-		result = s.streamAuditedAnswer(ctx, &stream, s.answerTarget(answerHigh), prepared.Messages, true, audit, selected)
+		// The raised target declares its own thinking capability.
+		result = s.streamAuditedAnswer(ctx, &stream, s.answerTarget(answerHigh), prepared.Messages, true, audit, selected, thinking)
 	}
 	if observation := improvementFrom(ctx); observation != nil {
 		observation.fallback = escalated || (faqAttempt != nil && faqAttempt.Outcome != pyBotFAQMiss)
