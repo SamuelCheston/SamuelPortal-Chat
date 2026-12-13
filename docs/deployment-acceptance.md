@@ -1,5 +1,7 @@
 # 部署与验收
 
+本手册对应 `main` 的 Next.js 版。文中的线上实况是 2026-12-01 的快照。Go 版使用 [Go 迁移彩排与发布手册](https://github.com/SamuelCheston/SamuelPortal-Chat/blob/go-migration/docs/go-migration-runbook.md)。
+
 这份文档是给实际操作者用的：从空机器或空目录开始，按顺序做完就能在浏览器里访问，并在最后自检确认“不是假绿灯”。文中命令默认部署在 `/home/lnb/SamuelPortal-Chat-answer`（当前线上使用的干净检出）；换目录或端口时，按第 6 节“改目录、改端口、并行实例”的表逐项修改 unit，不止 `WorkingDirectory` / `ExecStart`。
 
 ## 0. 先确认需要什么

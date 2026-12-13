@@ -8,6 +8,8 @@ Samuel 的第一人称作品门户对话应用。访客可以直接提问，门�
 - 会话：多段对话只在访问者浏览器本地保存，可切换、删除或导出 Markdown / JSON
 - 语言：简体中文 / English
 
+本页适用于 `main` 的 Next.js 版。维护 Go 门户时请使用 [Go 迁移分支的 README](https://github.com/SamuelCheston/SamuelPortal-Chat/tree/go-migration#readme)。Go 版从独立的 [SamuelPortal-References](https://github.com/SamuelCheston/SamuelPortal-References) 读取资料包。
+
 ## 目录结构
 
 ```

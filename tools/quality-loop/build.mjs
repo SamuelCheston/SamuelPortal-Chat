@@ -132,7 +132,7 @@ export async function buildRound({ root, remoteMode = "on", outDir, log = consol
         url: chunk.url || "",
         chars: chunk.content.length,
         tokens: count(chunk.content),
-        source: localChunks.some((local) => local.id === chunk.id) ? "local" : "remote",
+        source: remoteIds.has(chunk.id) ? "remote" : "local",
       }));
 
       return {
