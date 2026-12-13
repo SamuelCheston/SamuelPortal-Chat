@@ -42,8 +42,12 @@ func (observation *improvementObservation) note(ctx context.Context, tier string
 	}
 	observation.tier = tier
 	observation.outcome = auditOutcome(ctx, result)
-	if observation.firstText.IsZero() && !result.firstText.IsZero() {
-		observation.firstText = result.firstText
+	visible := result.firstVisible
+	if visible.IsZero() {
+		visible = result.firstText
+	}
+	if observation.firstText.IsZero() && !visible.IsZero() {
+		observation.firstText = visible
 	}
 }
 

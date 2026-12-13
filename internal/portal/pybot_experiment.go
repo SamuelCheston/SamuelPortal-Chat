@@ -94,6 +94,9 @@ func (s *server) streamPyBotExperiment(ctx context.Context, stream uiStream, mes
 			}
 		}
 	}
+	// 语言判定取自原问；当前问句只准备一次英文内容，供本次上游请求的各轮使用。
+	answerLanguage := s.answerLanguage(messages[len(messages)-1].Parts[0].Text, locale)
+	upstream := s.englishMessages(ctx, history, pyBotInputBudget)
 	if !stream.event(event{"type": "data-pybot-experiment", "data": map[string]bool{"enabled": true}}) ||
 		!s.emitAnswerRoute(stream, conversation, decision) {
 		return
@@ -110,8 +113,8 @@ func (s *server) streamPyBotExperiment(ctx context.Context, stream uiStream, mes
 	defer s.routeAudit.record(audit)
 	start := time.Now()
 	s.recordPyBotExperiment(decision.Tier)
-	input := modelRequest{Messages: history, Stream: true, PyBotExperiment: &pyBotExperimentOptions{FAQ: config.PyBotFAQ, Debug: config.Debug}}
-	result := s.relayPyBotExperiment(ctx, stream, target, input, decision.Tier, start, emit)
+	input := modelRequest{Messages: upstream, Stream: true, PyBotExperiment: &pyBotExperimentOptions{FAQ: config.PyBotFAQ, Debug: config.Debug}}
+	result := s.relayPyBotExperiment(ctx, stream, target, input, decision.Tier, start, emit, answerLanguage)
 	improvementFrom(ctx).note(ctx, selected.Tier, result)
 	if audit != nil {
 		attempt := routeAuditAttempt{At: start.UTC(), routeAuditDecision: selected, Model: target.Model, Outcome: auditOutcome(ctx, result)}
@@ -126,7 +129,7 @@ func (s *server) streamPyBotExperiment(ctx context.Context, stream uiStream, mes
 	}
 }
 
-func (s *server) relayPyBotExperiment(ctx context.Context, stream uiStream, target target, input modelRequest, tier answerTier, start time.Time, emit func(string, any) bool) answerAttempt {
+func (s *server) relayPyBotExperiment(ctx context.Context, stream uiStream, target target, input modelRequest, tier answerTier, start time.Time, emit func(string, any) bool, answerLanguage string) answerAttempt {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type update struct {
@@ -162,6 +165,9 @@ func (s *server) relayPyBotExperiment(ctx context.Context, stream uiStream, targ
 	const textID = "pybot-text"
 	var outcome answerAttempt
 	var status bool
+	// 需要回译时完整正文先缓冲，逐轮内容仍按原有时机发送。
+	buffered := s.translator != nil && answerLanguage != ""
+	var body strings.Builder
 	debug := input.PyBotExperiment.Debug
 	stage, round := "connection", 0
 	type threshold struct {
@@ -275,12 +281,14 @@ loop:
 				if !outcome.started {
 					outcome.started = true
 					outcome.firstText = time.Now()
-					if !stream.startText(textID, "") {
+					if !buffered && !stream.startText(textID, "") {
 						outcome.err = errClientClosed
 						return outcome
 					}
 				}
-				if !stream.event(event{"type": "text-delta", "id": textID, "delta": delta.Content}) {
+				if buffered {
+					body.WriteString(delta.Content)
+				} else if !stream.event(event{"type": "text-delta", "id": textID, "delta": delta.Content}) {
 					outcome.err = errClientClosed
 					return outcome
 				}
@@ -291,6 +299,21 @@ loop:
 		}
 	}
 
+	if !buffered {
+		outcome.firstVisible = outcome.firstText
+	} else if outcome.started {
+		text := body.String()
+		if outcome.complete() {
+			stopHeartbeat := stream.keepAlive(pyBotHeartbeat)
+			text = s.translateBody(ctx, text, answerLanguage, pyBotOutputBudget)
+			stopHeartbeat()
+		}
+		if !stream.emitBodyText(textID, "", text) {
+			outcome.err = errClientClosed
+			return outcome
+		}
+		outcome.firstVisible = time.Now()
+	}
 	if debug {
 		noteTimeouts()
 		elapsed := time.Since(start).Milliseconds()
@@ -300,7 +323,8 @@ loop:
 					"elapsedMs": elapsed, "thresholdMs": limit.ms, "overrunMs": elapsed - limit.ms})
 			}
 		}
-		emit("debug", event{"kind": "timing", "stage": "portal-request", "elapsedMs": elapsed})
+		emit("debug", event{"kind": "timing", "stage": "portal-request", "elapsedMs": elapsed,
+			"upstreamFirstTextMs": elapsedMs(start, outcome.firstText), "firstVisibleMs": elapsedMs(start, outcome.firstVisible)})
 	}
 	code := ""
 	switch {

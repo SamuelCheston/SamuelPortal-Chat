@@ -32,16 +32,17 @@ type toolFunction struct {
 }
 
 type modelRequest struct {
-	Model           string                  `json:"model"`
-	Messages        []modelMessage          `json:"messages"`
-	Temperature     float64                 `json:"temperature"`
-	MaxTokens       int                     `json:"max_tokens,omitempty"`
-	PyBotExperiment *pyBotExperimentOptions `json:"pybot_experiment,omitempty"`
-	PyBotMode       string                  `json:"pybot_mode,omitempty"`
-	Stream          bool                    `json:"stream,omitempty"`
-	Tools           []any                   `json:"tools,omitempty"`
-	ToolChoice      any                     `json:"tool_choice,omitempty"`
-	EnableThinking  *bool                   `json:"enable_thinking,omitempty"`
+	Model            string                   `json:"model"`
+	Messages         []modelMessage           `json:"messages"`
+	Temperature      float64                  `json:"temperature"`
+	MaxTokens        int                      `json:"max_tokens,omitempty"`
+	PyBotExperiment  *pyBotExperimentOptions  `json:"pybot_experiment,omitempty"`
+	PyBotMode        string                   `json:"pybot_mode,omitempty"`
+	PyBotTranslation *pyBotTranslationOptions `json:"pybot_translation,omitempty"`
+	Stream           bool                     `json:"stream,omitempty"`
+	Tools            []any                    `json:"tools,omitempty"`
+	ToolChoice       any                      `json:"tool_choice,omitempty"`
+	EnableThinking   *bool                    `json:"enable_thinking,omitempty"`
 }
 
 type completionChoice struct {
@@ -148,11 +149,19 @@ type modelHTTPError int
 func (status modelHTTPError) Error() string { return fmt.Sprintf("model returned HTTP %d", status) }
 
 type answerAttempt struct {
-	firstText  time.Time
-	started    bool
-	finish     string
-	terminated bool
-	err        error
+	// firstText 是上游首次产生正文的时间，firstVisible 是用户首次看到正文的
+	// 时间。缓冲回译时两者不同，分别记录。
+	firstText    time.Time
+	firstVisible time.Time
+	started      bool
+	finish       string
+	terminated   bool
+	err          error
+}
+
+// complete 表示上游按协议交出了完整正文，可以进入回译。
+func (result answerAttempt) complete() bool {
+	return result.terminated && (result.err == nil || errors.Is(result.err, io.EOF))
 }
 
 func (result answerAttempt) retryable() bool {

@@ -429,7 +429,7 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 			return
 		case frontFAQ:
 			if routing.PyBotFAQ {
-				answer, rounds, reasoning, attempt := s.askPyBotFAQ(ctx, front.Question, front.Model)
+				answer, rounds, reasoning, attempt := s.askPyBotFAQ(ctx, front.Question, front.Model, s.answerLanguage(question, locale))
 				faqAttempt = attempt
 				if ctx.Err() != nil {
 					improvementFrom(ctx).note(ctx, "PyBot", answerAttempt{})
