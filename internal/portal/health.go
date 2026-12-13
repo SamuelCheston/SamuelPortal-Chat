@@ -60,6 +60,7 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Unlock()
 	translation.Enabled = s.config.SharedTranslation && s.config.ChunkTranslation && !s.config.Mock
 	_ = readJSONFile(filepath.Join(translationCacheDirectory(s.config.CacheRoot), ".prewarm.json"), 128_000, &translation.Prewarm)
+	_, coverage := s.englishCorpus(corpus)
 	writeJSON(w, status, map[string]any{
 		"ok": err == nil, "buildId": s.config.BuildID, "referenceVersion": s.config.ReferenceVersion, "referenceCount": corpus.count, "modelMode": model["mode"],
 		"modelTarget": model, "researchModelTarget": s.config.Research.health(s.config.Mock), "remoteReferences": remote,
@@ -75,7 +76,7 @@ func (s *server) health(w http.ResponseWriter, _ *http.Request) {
 			"thinkingSwitchable": s.thinkingSwitchable(),
 		},
 		"contextBudget": budget, "referenceLanguage": corpus.language, "queryRouting": routing, "translationCache": translation,
-		"translationEngine": s.translationStatus(),
+		"translationEngine": s.translationStatus(), "translationIndex": coverage,
 	})
 }
 

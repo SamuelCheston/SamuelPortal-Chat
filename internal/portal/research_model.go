@@ -119,7 +119,7 @@ func (s *server) runResearch(ctx context.Context, query string, local, candidate
 			if allowed[call.Function.Name] {
 				switch call.Function.Name {
 				case "searchReferences":
-					output = researchSearch(call.Function.Arguments, query, candidates, named, discovered)
+					output = s.researchSearch(ctx, call.Function.Arguments, query, candidates, named, discovered)
 				case "readReference":
 					output = researchRead(call.Function.Arguments, discovered, inspected)
 				case "selectReferences":
@@ -133,7 +133,7 @@ func (s *server) runResearch(ctx context.Context, query string, local, candidate
 	return nil, nil
 }
 
-func researchSearch(arguments, question string, candidates []reference, named []project, discovered map[string]reference) any {
+func (s *server) researchSearch(ctx context.Context, arguments, question string, candidates []reference, named []project, discovered map[string]reference) any {
 	var input struct {
 		Query string
 		Limit int
@@ -145,7 +145,8 @@ func researchSearch(arguments, question string, candidates []reference, named []
 	if limit == 0 {
 		limit = 8
 	}
-	ranked := rankReferences(input.Query, candidates)
+	// 中文查询复用相同的查询翻译规则。
+	ranked := rankReferences(s.englishQuery(ctx, input.Query), candidates)
 	if len(ranked) == 0 {
 		ranked = rankReferences(question, candidates)
 	}

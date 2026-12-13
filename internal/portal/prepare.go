@@ -50,7 +50,9 @@ type preparationOptions struct {
 
 func (s *server) prepare(ctx context.Context, corpus corpus, messages []message, question, locale, skill string, options preparationOptions) preparedRequest {
 	query := normalizeSearchText(contextualize(messages, question))
-	focused := focusedReferences(question, corpus.chunks)
+	// 单次请求固定一个英文索引版本；未覆盖的片段仍按原文召回。
+	indexed, _ := s.englishCorpus(corpus)
+	focused := focusedReferences(question, indexed.chunks)
 	decision := s.decideAnswer(corpus, messages, question, query, len(focused) > 0, options.conversation)
 	rehearse := options.shadowRehearsal && decision != nil && s.config.AnswerRouting.Mode == "shadow" && !s.config.Mock
 	if rehearse && decision.PreReason == "default" {
@@ -65,16 +67,21 @@ func (s *server) prepare(ctx context.Context, corpus corpus, messages []message,
 	} else if len(focused) > 0 {
 		chunks = focused
 	} else {
-		chunks = retrieve(query, corpus.chunks, s.projects)
+		chunks = retrieve(query, indexed.chunks, s.projects)
+		// 补全后的查询译英后再检索一次，原词、规则扩展和原文索引的召回按来源
+		// ID 去重后保留。
+		if english := s.englishQuery(ctx, query); english != query {
+			chunks = mergeReferences(chunks, retrieve(english, indexed.chunks, s.projects))
+		}
 		routing = s.resolveQuery(query)
 		s.recordRouting(routing, query)
 		if routing.Source == "mapped" && routing.Query != query {
-			chunks = supplementReferences(query, routing.Query, chunks, corpus.chunks, s.projects.named(query))
+			chunks = supplementReferences(query, routing.Query, chunks, indexed.chunks, s.projects.named(query))
 		}
 		var usage researchUsage
-		chunks, usage = s.researchReferences(ctx, query, routing, chunks, corpus.chunks, options.candidates, options.offline)
+		chunks, usage = s.researchReferences(ctx, query, routing, chunks, indexed.chunks, options.candidates, options.offline)
 		research = &usage
-		chunks = sectionComplete(chunks, corpus.chunks)
+		chunks = sectionComplete(chunks, indexed.chunks)
 	}
 	// 先按原 ID 与原定位完成范围过滤和章节补全，再统一补译缺失的英文副本，
 	// 最后按实际送入的文本去重、计量和裁剪。

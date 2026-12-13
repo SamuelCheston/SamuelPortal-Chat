@@ -18,6 +18,8 @@ const translationCacheVersion = 2
 
 const referenceTranslationBudget = 12 * time.Second
 
+const queryTranslationBudget = 6 * time.Second
+
 type translationCacheRecord struct {
 	Version       int    `json:"version"`
 	Key           string `json:"key"`
@@ -70,17 +72,6 @@ func (s *server) writeTranslation(key, engineVersion, glossary, source, target, 
 	}
 	pruneTranslations(directory)
 	return nil
-}
-
-func (s *server) cachedTranslation(target, text string) string {
-	if s.translator == nil {
-		return ""
-	}
-	version := s.translator.Status().Version
-	if version == "" {
-		return ""
-	}
-	return s.readTranslation(translationCacheKey(version, s.translationGlossary, "auto", target, text), version, s.translationGlossary, target)
 }
 
 // translateTexts 翻译一组文本。只有公共用途读写版本化缓存；用户输入、历史、查询
@@ -190,6 +181,18 @@ func (s *server) englishReferences(ctx context.Context, chunks []reference) []re
 		chunk.Content = result.Text
 	}
 	return chunks
+}
+
+// englishQuery 把补全后的查询译英。失败或无需翻译时沿用原词和规则扩展。
+func (s *server) englishQuery(ctx context.Context, query string) string {
+	if s.translator == nil || s.config.Mock || !s.config.ChunkTranslation || s.detectLanguage(query) != languageChinese {
+		return query
+	}
+	results := s.translateTexts(ctx, translationPurposeQuery, languageEnglish, []string{query}, queryTranslationBudget)
+	if results[0].Status != translationStatusOK || results[0].Text == "" {
+		return query
+	}
+	return results[0].Text
 }
 
 func pruneTranslations(directory string) {

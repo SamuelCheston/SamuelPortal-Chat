@@ -32,6 +32,7 @@ type server struct {
 	translations          translationHealth
 	translator            translationEngine
 	translationGlossary   string
+	translationIndex      *translationIndexState
 	research              researchHealth
 	remote                remoteStatus
 	publicClient          *http.Client
@@ -165,6 +166,7 @@ func newServer(config Config) (*server, error) {
 	}
 	terms := translationTerms(projects)
 	s.translationGlossary = contentHash(strings.Join(terms, "\x00"))[:12]
+	s.translationIndex = &translationIndexState{}
 	if config.SharedTranslation && !config.Mock {
 		s.translator = newSocketTranslationEngine(config.TranslationSocket, terms)
 	}

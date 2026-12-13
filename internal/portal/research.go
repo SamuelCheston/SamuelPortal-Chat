@@ -214,6 +214,9 @@ func (s *server) frontendToolkitEvidence(query string, candidates []reference) [
 func (s *server) modelResearch(ctx context.Context, query, level string, local, candidates []reference, named []project) ([]reference, string) {
 	deadline, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	// 研究模型看到的本地上下文、搜索预览和读取结果使用同一份英文副本。
+	local = s.englishReferences(deadline, slices.Clone(local))
+	candidates = s.englishReferences(deadline, slices.Clone(candidates))
 	ids, err := s.runResearch(deadline, query, local, candidates, named, level)
 	switch {
 	case errors.Is(deadline.Err(), context.DeadlineExceeded):
@@ -307,7 +310,7 @@ func snapshotCandidates(query string, corpus []reference, named []project) []ref
 	frequencies := make(map[string]int)
 	for _, chunk := range corpus {
 		owner := referenceOwner(chunk)
-		if owner == "" || chunk.Status == "needs-translation" {
+		if owner == "" {
 			continue
 		}
 		index = append(index, rankedItem{chunk: chunk, owner: owner})
