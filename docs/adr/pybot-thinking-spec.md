@@ -127,7 +127,7 @@ PyBot
 
 - **Portal**　现有 [SSE 转发](../../internal/portal/model.go) 会跳过没有 content 的块。先解析扩展字段，再处理正文和结束原因。FAQ 与候选不能塞进 `routeDebug`、正文前缀或交接事件。一个已完成的流只发一次 finish 和一次 `[DONE]`。非流式开发请求在 message 中返回等价的 `pybot_faq`、`pybot_rounds`、`content` 和可选诊断。
 - **网页**　[聊天组件](../../components/chat-portal.tsx) 在同一回复中并列渲染两个正文区，小屏可上下排列。思考过程随轮次追加，允许展开查看原文。已有 FAQ 或轮次结果时不再只显示等待动画或空答案。[本地历史](../../lib/chat-storage.ts) 保留展示数据，重新打开时可查阅。构造下一轮请求时只取 PyBot 正文，避免 FAQ、候选或诊断混入消息文本。
-- **Vicar**　[Armorial](../../../../HA/Vicar-Armorial/bot/portal.go) 识别同一组事件，以「FAQ」「PyBot · 思考过程」「PyBot · 正文」标识同一逻辑回复。超过单条平台长度时按顺序分段发完，不能走现有 250 字调试丢弃或 500 字回复截断路径。每段沿用同一回复关联并递增序号。群里直接可见。只用 PyBot 正文更新话题历史。
+- **Vicar**　[Armorial](../../../../HA/Vicar-Armorial/bot/portal.go) 识别同一组事件，以「FAQ」「PyBot · 思考过程」「PyBot · 正文」标识同一逻辑回复。超过单条平台长度时按顺序分段发完，不能走现有 250 字调试丢弃或 500 字回复截断路径。每段关联原问题或触发该页的点击事件，并递增序号。QQ 额度内直接发送，超出时把剩余原文保存在 Vicar，由原群成员点击「继续查看」逐页发送。按钮仅在所属群生效，每次点击不超过五条，其中非末页预留一条发送后续按钮。重复事件、已翻过的按钮和并发点击不会重复送出同一页。分页状态可跨重启恢复，全文送完即清除正文，未读完的记录沿用话题保留期。只用 PyBot 正文更新话题历史。
 - **中断与错误**　仅超出计时阈值时继续等待。发生实际断流、空流或进程故障时显示真实状态，保留已收到的 FAQ、每轮候选和部分正文。已有轮次、未收到最终正文时仍显示思考过程。只有 FAQ 时只展示该结果和故障状态。完全没有输出时显示明确错误。没有 PyBot 正文的轮次不生成虚构的 assistant 历史。任何路径都不调用外部回答模型。
 
 ## 验收
@@ -148,11 +148,11 @@ PyBot
 | 只有 FAQ、只有过程、空流、意外工具调用、正文后断流 | 不丢失已到达内容，显示实际状态，无主模型回退 |
 | 整轮耗时 18,400 ms，第 2 轮跨过 15 秒 | 两种 debug 设置均完整收到后续轮次和正文。仅开启时显示整轮超出 3,400 ms 及对应环节，无普通超时事件 |
 | 模拟时钟跨过 worker 和 Portal 原有硬超时 | 请求与进程继续运行，结果完整，诊断按各自阈值分别计算 |
-| 超过 1200 token、50,000 字符、1 MiB 的正文和单个长候选，含中文、换行及表情 | 壳输出、网页首次渲染与重新加载、Vicar 各段拼接后逐字一致，包含最后一个字符 |
+| 超过 1200 token、50,000 字符、1 MiB 的正文和单个长候选，含中文、换行及表情 | 壳输出、网页首次渲染与重新加载、Vicar 直接分段或点击翻完各页后逐字一致，包含最后一个字符 |
 | 关闭开发模式并重启 | 现行 FAQ 工具、交接提示与原有回退测试继续通过 |
 
 对照实验按语言和意图分别记录完整答对、部分答对、答非所问、重复、首个可见结果耗时、总耗时及实际轮数。FAQ 和 PyBot 分别评分。比较单轮、Go 单独拆句和两种 thinking 的收益，记录超时样例。前面的离线实验是实现前的对照。仓库测试覆盖规则分档、单次上游请求、真实 PyBot 三档、FAQ 并行输出、调试开关、超长流传输和断流保留。
 
-QQ 官方群聊接口对每条用户消息最多接受五条被动回复，并设有五分钟窗口。QQ 的原生流式接口仅对私聊开放。Vicar 的本地模拟传输已逐字验证超过 1 MiB 的正文与候选，生产 QQ 群的超长交付方式待确认。[QQ 官方群聊发送说明](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md#发送消息) · [QQ 官方 SDK 流式接口说明](https://github.com/tencent-connect/qqbot-nodejs/blob/main/USAGE.md#161-qq-平台硬性限制)
+QQ 官方群聊接口对每条用户消息最多接受五条被动回复，并设有五分钟窗口。QQ 的原生流式接口仅对私聊开放。Vicar 的模拟验收使用同样的五条回复额度，逐字核对超过 1 MiB 的正文和候选，并验证跨群拒绝、重复与并发点击、发送中断续读及服务重启恢复。QQ 按钮经 Markdown 消息和交互回调送达，原文使用独立的纯文本分段。[QQ 官方群聊发送说明](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md#发送消息) · [QQ 官方 SDK 流式接口说明](https://github.com/tencent-connect/qqbot-nodejs/blob/main/USAGE.md#161-qq-平台硬性限制)
 
 逐题评分、FAQ 对照和计时彩排见 [PyBot 三档 HTTP 彩排](https://github.com/SamuelCheston/pybot2openai/blob/main/experiments/thinking/http-rehearsal.md)。
