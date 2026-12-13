@@ -2,6 +2,10 @@
 
 2026-12-13 · [ADR 0002](0002-pybot-only-development.md) 的实现规范。开发模式已接入 Portal、PyBot 和 Vicar-Armorial。旧提案中的 FAQ 两阶段探测、自动交接、交接通知和候选摘录上限取消。
 
+> FAQ 输出协议已更新。新实现由 Python PyBot 的 FAQ 模块组织候选并参与选优，结果进入该轮和最终正文。下文独立 FAQ 区及 `pybot_faq` 描述记录的是旧协议。参见 [PyBot 文档](../../../pybot2openai/README.md#faq-与模型升级)。
+
+> 普通对话已按[混合分流规范](pybot-hybrid-routing-spec.md)实施。本文只适用于显式设置 `ROUTER_PYBOT_ONLY=true` 的隔离实验实例。
+
 ## 先看证据
 
 [复现方法和数据说明](../../../pybot2openai/experiments/thinking/README.md) · [逐轮对照报告](../../../pybot2openai/experiments/thinking/report.html) · [原始记录](../../../pybot2openai/experiments/thinking/trials.jsonl)

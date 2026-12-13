@@ -88,7 +88,7 @@ Q26 再次复跑时，Go 从 Open WebUI 官方文档的固定提交取得六段�
 
 Vicar-QQ 收齐 SSE 后一次发送整条 QQ 回复。Vicar-QQ 与门户共用主机和网络命名空间时，可将 Vicar 的 `portalChat.url` 配置为 `http://127.0.0.1:2800/api/chat`，省去公网代理往返。
 
-在 PyBot 服务环境里设置 `PYBOT_FAQ_FILE` 并重启，再在门户设置 `ROUTER_PYBOT_FAQ=true`，即可先查 FAQ 再进行普通问答。FAQ 命中直接发回条目原文。未命中时，PyBot 返回无参数的 `escalate_model` 工具调用，门户把原问题交给现有问答分流。FAQ 请求超过一秒或失败时也继续走现有问答。分流审计面板可看到 FAQ 查询结果。
+在 PyBot 服务环境里设置 `PYBOT_FAQ_FILE` 并重启，再在门户设置 `ROUTER_PYBOT_FAQ=true`。门户先判断整条消息：需要核实的内容、多个实质问题、承接上文事实的追问和闲聊都直接走各自的路径，不查 FAQ。只有能独立理解、对象清楚、意图单一的常见问题才向 PyBot 请求一次基于 FAQ 的回答。PyBot 采用 FAQ 答案并覆盖整个问题时，门户展示该回复。没有采用时，PyBot 返回无参数的 `escalate_model` 工具调用，门户把原问题交给现有问答分流。FAQ 请求超过五秒或失败时也继续走现有问答。分流审计面板可看到 FAQ 查询结果。
 
 FAQ 上游明确标记截断或过滤时，门户丢弃该次文本，转入普通问答。审计可区分截断、过滤、FAQ 未命中和闲聊空流。
 
@@ -98,7 +98,7 @@ FAQ 上游明确标记截断或过滤时，门户丢弃该次文本，转入普�
 
 分流调试默认关闭。在服务的环境配置文件中设置 `ROUTER_DEBUG=true` 并重启后，模型和交接信息随 SSE 的 `text-start.providerMetadata.portal.routeDebug` 返回，答案正文仅包含回复内容。PyBot 闲聊按确定性规则裁决，旧选项 `ROUTER_DEBUG_NOISE` 已退役。详见 [PyBot 前置分流规范](adr/pybot-front-routing-spec.md)。
 
-开发实例可设置 `ROUTER_PYBOT_ONLY=true`，让三档都指向同一个 PyBot 服务。规则模式沿用 `ROUTER_SIGNING_KEY`。该模式暂停跨模型交接和摘要生成，并在网页及 Vicar 分开呈现 FAQ、逐轮结果和 PyBot 正文。`/api/health` 的 `answerRouting.pyBotOnly` 和 `pyBotOnlyByTier` 可核对开关和三档累计次数。恢复原路由时关闭开关并重启。见 [ADR 0002](adr/0002-pybot-only-development.md) 和[开发模式规格](adr/pybot-thinking-spec.md)。
+开发实例可设置 `ROUTER_PYBOT_ONLY=true`，让三档都指向同一个 PyBot 服务。规则模式沿用 `ROUTER_SIGNING_KEY`。该模式暂停跨模型交接和摘要生成，并在网页及 Vicar 呈现逐轮结果和 PyBot 正文。基于 FAQ 的回答进入 PyBot 正文。`/api/health` 的 `answerRouting.pyBotOnly` 和 `pyBotOnlyByTier` 可核对开关和三档累计次数。恢复原路由时关闭开关并重启。见 [ADR 0002](adr/0002-pybot-only-development.md) 和[开发模式规格](adr/pybot-thinking-spec.md)。
 
 为 `ROUTER_SIGNING_KEY` 生成至少 32 字节的随机密钥，各实例使用同一份值并在重启和发版时保留。会话档位凭据随浏览器历史保存。缺少有效凭据时，服务从当前请求携带的最近消息重放确定性规则。历史档位最多把本轮抬到 T1。T2 用于本轮明确要求比较多个项目、查询项目最新版本或动态，或 T0/T1 上游在输出文本前发生可重试故障。采用远程资料的普通问答仍可由 T1 处理。
 

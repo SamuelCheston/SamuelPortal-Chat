@@ -5,6 +5,10 @@
 - 范围　Portal Chat 网页、Vicar 经 Portal 发起的聊天及 pybot2openai
 - 配套文档　[三档开发实验规范](pybot-thinking-spec.md)
 
+> FAQ 输出协议已更新。新实现由 Python PyBot 的 FAQ 模块组织候选并参与选优，结果进入该轮和最终正文。下文独立 FAQ 区及 `pybot_faq` 描述记录的是旧协议。参见 [PyBot 文档](../../../pybot2openai/README.md#faq-与模型升级)。
+
+> 普通对话已按[混合分流规范](pybot-hybrid-routing-spec.md)实施。本文只适用于显式设置 `ROUTER_PYBOT_ONLY=true` 的隔离实验实例，默认开发与生产实例不再走本文的全程 PyBot 路径。
+
 ## 背景
 
 当前 Portal 在 FAQ 未命中时接收 `escalate_model`，随后转去主模型。闲聊空流、上游错误和回答档位回退也可能改用其他模型。开发时需要直接看到 PyBot 在各种问题上的行为，包括答错、重复、兜底和只完成了一部分的情况。
