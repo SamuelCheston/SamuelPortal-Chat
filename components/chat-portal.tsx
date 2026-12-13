@@ -74,9 +74,9 @@ import {
   type ChatConversation,
   type ChatHistory,
 } from "@/lib/chat-storage";
-import { PyBotOutput } from "@/components/pybot-output";
+import { PyBotOutput, PyBotProcess } from "@/components/pybot-output";
 import { readBrowserChatHistory, removeBrowserChatHistory, writeBrowserChatHistory } from "@/lib/chat-history-database";
-import { chatRequestMessages, isPyBotExperiment } from "@/lib/pybot-experiment";
+import { chatRequestMessages, hasPyBotProcess, isPyBotExperiment } from "@/lib/pybot-experiment";
 import type { ChatUIMessage } from "@/lib/types";
 import {
   automaticQuestionAuthorized,
@@ -98,7 +98,7 @@ const PROMPT_ICONS = [LocalLibraryRounded, ExploreRounded, ForumRounded, HubRoun
 
 type Health = {
   modelMode: "mock" | "live" | "unconfigured";
-  answerRouting?: { pyBotEnabled?: boolean };
+  answerRouting?: { pyBotEnabled?: boolean; thinkingSwitchable?: boolean };
   remoteReferences?: { outcome: "never" | "ok" | "empty" | "degraded" | "failed" };
   referenceSync?: { status: "ran" | "not-run" | "interrupted"; runningSince?: string | null; warnings?: string[] };
 };
@@ -270,7 +270,7 @@ export function ChatPortal() {
           : item));
       }
       if (isAbort || isDisconnect || isError || finishReason === "error") interruptedRef.current = true;
-      const emptyAnswer = !isAbort && !isDisconnect && !isError && !isPyBotExperiment(message) && !messageText(message).trim();
+      const emptyAnswer = !isAbort && !isDisconnect && !isError && !isPyBotExperiment(message) && !hasPyBotProcess(message) && !messageText(message).trim();
       const announcementKey = getFinishAnnouncementKey({ isEmpty: emptyAnswer, isAbort, isDisconnect, isError });
       if (announcementKey) setAnnouncement(t(announcementKey));
       if (pendingHistoryOpenRef.current) {
@@ -1145,19 +1145,24 @@ export function ChatPortal() {
                       <Box sx={{ pl: { xs: 0, sm: 5 } }}>
                         {experimental ? (
                           <PyBotOutput message={message} text={text} chinese={locale.startsWith("zh")} />
-                        ) : displayState === "content" ? (
-                          <MarkdownMessage text={text} />
-                        ) : displayState === "streaming" ? (
-                          <AnswerPending messages={visibleMessages} />
                         ) : (
-                          <Typography color="text.secondary" sx={{ fontSize: 14, lineHeight: 1.7 }}>
-                            {t("Messages.emptyAnswer")}
-                          </Typography>
+                          <>
+                            {displayState === "content" ? (
+                              <MarkdownMessage text={text} />
+                            ) : displayState === "streaming" ? (
+                              <AnswerPending messages={visibleMessages} />
+                            ) : (
+                              <Typography color="text.secondary" sx={{ fontSize: 14, lineHeight: 1.7 }}>
+                                {t("Messages.emptyAnswer")}
+                              </Typography>
+                            )}
+                            <PyBotProcess message={message} chinese={locale.startsWith("zh")} />
+                          </>
                         )}
                         {message.metadata?.interrupted && (
                           <Chip size="small" color="warning" variant="outlined" label={t("Messages.incomplete")} sx={{ mt: 1.5 }} />
                         )}
-                        {(experimental || displayState !== "streaming") && (
+                        {(experimental || hasPyBotProcess(message) || displayState !== "streaming") && (
                           <Stack component="div" direction="row" sx={{ mt: 1.5, flexWrap: "wrap", gap: 0.5, "& .MuiButton-root": { minHeight: { xs: 40, sm: 36 } } }} aria-label={t("Messages.actions")}>
                             {text && (
                               <Button size="small" variant="text" startIcon={copiedMessageId === message.id ? <CheckRounded /> : <ContentCopyRounded />} onClick={() => void copyMessage(message)}>
@@ -1307,7 +1312,7 @@ export function ChatPortal() {
                   {t("Improvement.autoOn")}
                 </Button>
               )}
-              {health?.answerRouting?.pyBotEnabled && (
+              {(health?.answerRouting?.thinkingSwitchable || health?.answerRouting?.pyBotEnabled) && (
                 <Button
                   type="button"
                   size="small"

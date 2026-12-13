@@ -4,7 +4,7 @@ export type PyBotEvents = {
   "pybot-experiment": { enabled: boolean };
   "pybot-faq": { fragment: number; text: string } | { complete: true };
   "pybot-round":
-    | { round: number; area: "meta"; selected: number }
+    | { round: number; area: "meta"; selected: number; module?: string }
     | { round: number; area: "end" }
     | { round: number; area: "reply" | "candidate"; candidate: number; fragment: number; text: string };
   "pybot-debug": Record<string, unknown>;
@@ -13,6 +13,11 @@ export type PyBotEvents = {
 
 export function isPyBotExperiment(message: ChatUIMessage) {
   return message.parts.some((part) => part?.type === "data-pybot-experiment" && part.data?.enabled === true);
+}
+
+// Hybrid answers carry rounds without the experiment flag.
+export function hasPyBotProcess(message: ChatUIMessage) {
+  return message.parts.some((part) => part?.type === "data-pybot-round" || part?.type === "data-pybot-debug" || part?.type === "data-pybot-status");
 }
 
 export function pyBotOutput(message: ChatUIMessage) {
