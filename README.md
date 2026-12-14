@@ -14,6 +14,8 @@ PORTAL_DATA_ROOT=/tmp/portal-references MOCK_MODEL=true go run ./cmd/portal
 
 默认端口为 `127.0.0.1:2800`。运行真实模型时，将 `.env.example` 中的配置注入进程环境。Go 负责扩词、检索和默认选证，`OPENAI_*` 配置作答模型。`RESEARCH_OPENAI_*` 配置译文预热；另设 `PORTAL_RESEARCH_AGENT=true` 可启用模型选证。通过 `GET /api/health` 检查应用版本、资料版本和模型模式。
 
+访客可以在输入框手动选择作答模型。可选清单由 `OPENAI_MODELS` 白名单决定，留空时回退到聊天端点的 `/v1/models`，并通过 `GET /api/models` 公布；默认模型始终在清单内，清单不可用时隐藏选择器，行为与未启用该功能时一致。手动选择后直接用所选模型作答，跳过 `ROUTER_MODE` 分档与上游失败升档；清单外的模型名由服务端拒绝。
+
 ```sh
 npm run lint
 npm run typecheck

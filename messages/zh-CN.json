@@ -180,7 +180,10 @@
     "send": "发送问题",
     "keyboardHint": "Enter 发送 · Shift + Enter 换行 · / 聚焦输入框",
     "deepThinking": "深度思考",
-    "deepThinkingHint": "边界请求优先交给外部模型。"
+    "deepThinkingHint": "边界请求优先交给外部模型。",
+    "modelLabel": "作答模型",
+    "modelDefault": "站点默认",
+    "modelHint": "手动选择后按所选模型作答，跳过站点分档。"
   },
   "Announcement": {
     "retrieving": "正在查找相关内容并组织回答。",

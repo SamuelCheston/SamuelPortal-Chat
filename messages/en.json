@@ -180,7 +180,10 @@
     "send": "Send question",
     "keyboardHint": "Enter to send · Shift + Enter for a new line · / to focus",
     "deepThinking": "Deep thinking",
-    "deepThinkingHint": "Prefer the external model for borderline requests."
+    "deepThinkingHint": "Prefer the external model for borderline requests.",
+    "modelLabel": "Answer model",
+    "modelDefault": "Site default",
+    "modelHint": "Answers use the model you pick and skip the site's tiered routing."
   },
   "Announcement": {
     "retrieving": "Finding the relevant projects and shaping the answer.",

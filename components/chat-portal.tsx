@@ -45,6 +45,7 @@ import {
   Menu,
   MenuItem,
   Paper,
+  Select,
   Snackbar,
   Stack,
   TextField,
@@ -61,6 +62,7 @@ import { pendingCopy } from "@/lib/answer-pending";
 import { getAssistantDisplayState, getFinishAnnouncementKey, safeErrorMessage } from "@/lib/assistant-failure";
 import { downloadChatExport, type ChatExportFormat } from "@/lib/chat-export";
 import { findMessageMatches } from "@/lib/chat-search";
+import { loadAnswerModel, parseModelCatalog, resolveAnswerModel, saveAnswerModel, type ModelCatalog } from "@/lib/model-selection";
 import { createSendGate } from "@/lib/send-gate";
 import {
   createConversation,
@@ -132,6 +134,8 @@ export function ChatPortal() {
   const automaticRequest = useRef<{ questionId: string; authorization: string; serverConfirmed: boolean } | null>(null);
   const [input, setInput] = useState("");
   const [deepThinking, setDeepThinking] = useState(false);
+  const [modelCatalog, setModelCatalog] = useState<ModelCatalog | null>(null);
+  const [answerModel, setAnswerModel] = useState("");
   const [hydrated, setHydrated] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
   const [health, setHealth] = useState<Health | null>(null);
@@ -189,6 +193,7 @@ export function ChatPortal() {
       conversationId,
       answerRouteReceipt: answerRoute?.receipt,
       reasoningEffort: deepThinking ? "high" : "low",
+      ...(answerModel && { answerModel }),
       ...(statistics && { improvementStatistics: { version: IMPROVEMENT_VERSION, enabled: true } }),
       ...(automatic && { improvementAutomatic: true }),
     } };
@@ -398,6 +403,41 @@ export function ChatPortal() {
   useEffect(() => {
     refreshHealth();
   }, [refreshHealth]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/models", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: unknown) => {
+        if (cancelled) return;
+        const catalog = parseModelCatalog(data);
+        let stored = "";
+        try {
+          stored = loadAnswerModel(window.localStorage);
+        } catch {
+          stored = "";
+        }
+        setModelCatalog(catalog);
+        setAnswerModel(resolveAnswerModel(catalog, stored));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setModelCatalog(null);
+        setAnswerModel("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const selectAnswerModel = (model: string) => {
+    setAnswerModel(model);
+    try {
+      saveAnswerModel(window.localStorage, model);
+    } catch {
+      // 存储不可用时只在本次会话内生效。
+    }
+  };
 
   useEffect(() => {
     const updateOnline = () => setOnline(navigator.onLine);
@@ -1307,24 +1347,40 @@ export function ChatPortal() {
             />
 
             <Stack direction="row" sx={{ mt: 0.875, alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 1 }}>
-              {improvement.automatic && (
-                <Button type="button" size="small" onClick={openPrivacy} sx={{ mr: "auto" }}>
-                  {t("Improvement.autoOn")}
-                </Button>
-              )}
-              {(health?.answerRouting?.thinkingSwitchable || health?.answerRouting?.pyBotEnabled) && (
-                <Button
-                  type="button"
-                  size="small"
-                  variant={deepThinking ? "contained" : "outlined"}
-                  aria-pressed={deepThinking}
-                  title={t("Composer.deepThinkingHint")}
-                  onClick={() => setDeepThinking((current) => !current)}
-                  sx={{ mr: "auto" }}
-                >
-                  {t("Composer.deepThinking")}
-                </Button>
-              )}
+              <Stack direction="row" sx={{ mr: "auto", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+                {modelCatalog?.selectable && (
+                  <Select
+                    size="small"
+                    value={answerModel}
+                    onChange={(event) => selectAnswerModel(event.target.value)}
+                    aria-label={t("Composer.modelLabel")}
+                    title={t("Composer.modelHint")}
+                    sx={{ minWidth: { xs: 150, sm: 190 }, maxWidth: "100%", "& .MuiSelect-select": { py: 0.5, fontSize: 13 } }}
+                  >
+                    <MenuItem value="">{t("Composer.modelDefault")}</MenuItem>
+                    {modelCatalog.models.map((model) => (
+                      <MenuItem key={model} value={model}>{model}</MenuItem>
+                    ))}
+                  </Select>
+                )}
+                {improvement.automatic && (
+                  <Button type="button" size="small" onClick={openPrivacy}>
+                    {t("Improvement.autoOn")}
+                  </Button>
+                )}
+                {(health?.answerRouting?.thinkingSwitchable || health?.answerRouting?.pyBotEnabled) && (
+                  <Button
+                    type="button"
+                    size="small"
+                    variant={deepThinking ? "contained" : "outlined"}
+                    aria-pressed={deepThinking}
+                    title={t("Composer.deepThinkingHint")}
+                    onClick={() => setDeepThinking((current) => !current)}
+                  >
+                    {t("Composer.deepThinking")}
+                  </Button>
+                )}
+              </Stack>
               <Stack direction="row" sx={{ alignItems: "center", gap: 1.25 }}>
                 {input.length > 3_500 && <Typography color="error" sx={{ fontSize: 10 }}>{input.length}/4000</Typography>}
                 {busy ? (
