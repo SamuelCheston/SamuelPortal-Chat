@@ -199,6 +199,18 @@ export function ChatPortal() {
     } };
   };
 
+  // 计时只发生在流事件回调里，不在渲染期间读取时钟。
+  const markPyBotDelivery = useCallback(() => {
+    pyBotDeliveryStart.current = performance.now();
+  }, []);
+
+  const takePyBotDelivery = useCallback((message: ChatUIMessage) => {
+    const deliveryStart = pyBotDeliveryStart.current;
+    pyBotDeliveryStart.current = undefined;
+    if (deliveryStart === undefined || !message.parts.some((part) => part.type === "data-pybot-debug")) return undefined;
+    return Math.round(performance.now() - deliveryStart);
+  }, []);
+
   const {
     messages,
     setMessages,
@@ -212,7 +224,7 @@ export function ChatPortal() {
     transport,
     throttle: 80,
     onData: (part) => {
-      if (part.type === "data-pybot-experiment") pyBotDeliveryStart.current = performance.now();
+      if (part.type === "data-pybot-experiment") markPyBotDelivery();
       if (part.type === "data-improvement-answer") {
         const pending = automaticRequest.current;
         if (pending && part.data === pending.questionId) pending.serverConfirmed = true;
@@ -266,10 +278,8 @@ export function ChatPortal() {
           }
         }
       }
-      const deliveryStart = pyBotDeliveryStart.current;
-      pyBotDeliveryStart.current = undefined;
-      if (deliveryStart !== undefined && message.parts.some((part) => part.type === "data-pybot-debug")) {
-        const elapsedMs = Math.round(performance.now() - deliveryStart);
+      const elapsedMs = takePyBotDelivery(message);
+      if (elapsedMs !== undefined) {
         setMessages((current) => current.map((item) => item.id === message.id
           ? { ...item, parts: [...item.parts, { type: "data-pybot-debug", data: { kind: "timing", stage: "browser-delivery", elapsedMs } }] }
           : item));
