@@ -175,11 +175,16 @@ func (result answerAttempt) retryable() bool {
 	return true
 }
 
-func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared preparedRequest, conversation answerConversation, faqAttempt *routeAuditAttempt, errorText string, thinking bool) {
+func (s *server) streamAnswer(ctx context.Context, stream uiStream, prepared preparedRequest, conversation answerConversation, faqAttempt *routeAuditAttempt, errorText string, thinking bool, answerModel string) {
 	decision := prepared.AnswerRouting
 	model := s.config.Chat
 	selected := routeAuditDecision{Tier: "default", Reason: "routing-off"}
-	if decision != nil {
+	if answerModel != "" {
+		// 手动选择优先：直接用所选模型作答，不分档、不在上游失败时升档。
+		model.Model = answerModel
+		decision = nil
+		selected = routeAuditDecision{Tier: "manual", Reason: "visitor-model"}
+	} else if decision != nil {
 		model = s.answerTarget(decision.Tier)
 		selected = routeAuditDecision{Tier: string(decision.Tier), Reason: decision.Reason}
 	}

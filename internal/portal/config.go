@@ -37,6 +37,7 @@ type Config struct {
 	SiteURL                    string
 	Mock                       bool
 	Chat                       target
+	ChatModels                 []string
 	Research                   target
 	ResearchAgent              bool
 	AnswerRouting              answerRoutingConfig
@@ -74,6 +75,7 @@ func ConfigFromEnvironment(root, web, buildID string) Config {
 		SiteURL:       env("PORTAL_SITE_URL", env("NEXT_PUBLIC_SITE_URL", "http://127.0.0.1:2800")),
 		Mock:          os.Getenv("MOCK_MODEL") == "true",
 		Chat:          chat,
+		ChatModels:    modelNames(os.Getenv("OPENAI_MODELS")),
 		Research:      research,
 		ResearchAgent: os.Getenv("PORTAL_RESEARCH_AGENT") == "true",
 		AnswerRouting: answerRoutingConfig{

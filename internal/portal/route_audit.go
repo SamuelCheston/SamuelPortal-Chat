@@ -167,6 +167,7 @@ var routeAuditLabels = map[string]string{
 	"default": "默认档位", "conversation-floor": "沿用会话最低档位",
 	"remote-evidence": "采用远程证据", "upstream-fallback": "上游无可用回答，升至 T2",
 	"routing-off": "问答分档关闭，使用默认模型", "small-talk": "匹配闲聊规则",
+	"manual": "访客手动选择模型", "visitor-model": "手动选择作答模型，跳过分档",
 	"borderline-chat":     "边界短句，按关闭思考走 PyBot 闲聊",
 	"borderline-thinking": "边界短句，按开启思考交给问答",
 	"multi-question":      "多个实质问题，整句交给问答",
@@ -205,7 +206,7 @@ func (audit *routeAuditLog) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		Turns                   []routeAuditTurn
 		Window, Fallbacks       int
 		DiskErr                 bool
-	}{Day: day, Tier: tier, Conversation: conversation, Tiers: []string{"PyBot", "T0", "T1", "T2", "default", "mock"}}
+	}{Day: day, Tier: tier, Conversation: conversation, Tiers: []string{"PyBot", "T0", "T1", "T2", "default", "manual", "mock"}}
 
 	audit.mu.Lock()
 	turns, diskErr := slices.Clone(audit.turns), audit.diskErr

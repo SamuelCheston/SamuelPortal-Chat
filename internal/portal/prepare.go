@@ -46,6 +46,8 @@ type preparationOptions struct {
 	offline         bool
 	conversation    answerConversation
 	shadowRehearsal bool
+	// manualModel 表示访客手动选择了作答模型，跳过问答分档及其影子预演。
+	manualModel bool
 	// translatedQuestion 是本轮已为 PyBot 准备好的工作问句译文。
 	translatedQuestion pyBotQuestionTranslation
 }
@@ -56,7 +58,10 @@ func (s *server) prepare(ctx context.Context, corpus corpus, messages []message,
 	// 单次请求固定一个英文索引版本；未覆盖的片段仍按原文召回。
 	indexed, _ := s.englishCorpus(corpus)
 	focused := focusedReferences(question, indexed.chunks)
-	decision := s.decideAnswer(corpus, messages, question, query, len(focused) > 0, options.conversation)
+	var decision *answerDecision
+	if !options.manualModel {
+		decision = s.decideAnswer(corpus, messages, question, query, len(focused) > 0, options.conversation)
+	}
 	rehearse := options.shadowRehearsal && decision != nil && s.config.AnswerRouting.Mode == "shadow" && !s.config.Mock
 	if rehearse && decision.PreReason == "default" {
 		decision.Shadow = s.shadowAnswer(ctx, question, decision.PreTier)

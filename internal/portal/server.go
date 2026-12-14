@@ -41,6 +41,7 @@ type server struct {
 	releaseCorpus         *corpus
 	budget                budgetHealth
 	config                Config
+	models                *modelCatalog
 	catalogs              map[string]catalog
 	client                *http.Client
 	mux                   *http.ServeMux
@@ -75,6 +76,7 @@ type chatRequest struct {
 	ReasoningEffort       string            `json:"reasoningEffort"`
 	StreamPyBotEscalation bool              `json:"streamPyBotEscalation"`
 	ModelConfig           json.RawMessage   `json:"modelConfig"`
+	AnswerModel           string            `json:"answerModel"`
 }
 
 func New(config Config) (http.Handler, error) {
@@ -174,10 +176,15 @@ func newServer(config Config) (*server, error) {
 	if config.ImprovementRevocationsRoot != "" {
 		s.improvement.revocations = config.ImprovementRevocationsRoot
 	}
+	// 手动选择只在站点作答模型真正被使用时开放；mock 与 PyBot 独占模式下没有可切换的作答模型。
+	if !config.Mock && !config.AnswerRouting.PyBotOnly && config.Chat.configured() {
+		s.models = newModelCatalog(config.Chat, config.ChatModels)
+	}
 	s.mux.HandleFunc("POST /api/improvement", s.submitImprovement)
 	s.mux.HandleFunc("DELETE /api/improvement/{id}", s.deleteImprovement)
 	s.mux.HandleFunc("POST /api/chat", s.chat)
 	s.mux.HandleFunc("GET /api/health", s.health)
+	s.mux.HandleFunc("GET /api/models", s.answerModels)
 	if access := openRouteAuditAccess(config.CacheRoot, config.RouteAuditPairingCode); access != nil {
 		s.routeAudit = openRouteAudit(config.CacheRoot)
 		handler := access.protect(s.routeAudit.serveHTTP)
@@ -375,6 +382,11 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		chatError(w, http.StatusBadRequest, text)
 		return
 	}
+	answerModel := strings.TrimSpace(request.AnswerModel)
+	if answerModel != "" && (utf16Length(answerModel) > answerModelMaxLength || s.models == nil || !s.models.allows(r.Context(), answerModel)) {
+		fail(http.StatusBadRequest, "invalidModel")
+		return
+	}
 	question := strings.TrimSpace(messages[len(messages)-1].Parts[0].Text)
 	if question == "" || utf16Length(question) > 4000 {
 		fail(http.StatusBadRequest, "invalidQuestion")
@@ -477,7 +489,7 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusInternalServerError, "referencesUnavailable")
 		return
 	}
-	prepared := s.prepare(ctx, references, messages, question, locale, skill, preparationOptions{conversation: conversation, translatedQuestion: faqTranslation})
+	prepared := s.prepare(ctx, references, messages, question, locale, skill, preparationOptions{conversation: conversation, translatedQuestion: faqTranslation, manualModel: answerModel != ""})
 	if ctx.Err() != nil {
 		fail(http.StatusGatewayTimeout, "timeout")
 		return
@@ -510,7 +522,7 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 	}}) {
 		return
 	}
-	s.streamAnswer(ctx, stream, prepared, conversation, faqAttempt, catalog.Server["generationFailed"], thinking)
+	s.streamAnswer(ctx, stream, prepared, conversation, faqAttempt, catalog.Server["generationFailed"], thinking, answerModel)
 }
 
 type event map[string]any
