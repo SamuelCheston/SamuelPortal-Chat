@@ -108,9 +108,10 @@ func Snapshots(ctx context.Context, config Config, input io.Reader, output io.Wr
 }
 
 // Prewarm 用共享翻译引擎把中文片段译成英文，在缓存目录构建并原子发布英文索引。
-// 预热不再依赖 Research 模型；失败项如实报告并允许下次重试。
+// 预热不再依赖 Research 模型；失败项如实报告并允许下次重试。配置了 FAQ 数据时
+// 同时预热随请求下发的 FAQ 英文副本，它不受 CHUNK_TRANSLATION 控制。
 func Prewarm(ctx context.Context, config Config, limit int, output io.Writer) error {
-	if config.Mock || !config.SharedTranslation || !config.ChunkTranslation {
+	if config.Mock || !config.SharedTranslation {
 		return nil
 	}
 	s, err := newServer(config)
@@ -119,6 +120,14 @@ func Prewarm(ctx context.Context, config Config, limit int, output io.Writer) er
 	}
 	if s.translator == nil {
 		return errors.New("shared translation engine is not enabled")
+	}
+	if len(s.faqSource) > 0 {
+		if err := json.NewEncoder(output).Encode(map[string]any{"faq": s.prewarmFAQEnglish(ctx)}); err != nil {
+			return err
+		}
+	}
+	if !config.ChunkTranslation {
+		return nil
 	}
 	corpus, err := s.references()
 	if err != nil {

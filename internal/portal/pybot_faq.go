@@ -111,7 +111,7 @@ func (s *server) englishFAQQuestion(ctx context.Context, question, answerLanguag
 	if s.translator == nil || answerLanguage == "" {
 		return question, nil, pyBotQuestionTranslation{}
 	}
-	translation := &pyBotTranslationOptions{Target: answerLanguage}
+	translation := &pyBotTranslationOptions{Target: answerLanguage, FAQ: s.englishFAQCopy()}
 	if s.detectLanguage(question) != languageChinese {
 		return question, translation, pyBotQuestionTranslation{}
 	}

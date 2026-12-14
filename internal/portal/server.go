@@ -33,6 +33,8 @@ type server struct {
 	translator            translationEngine
 	translationGlossary   string
 	translationIndex      *translationIndexState
+	faqSource             []faqSourceEntry
+	faqEnglish            *faqEnglishState
 	research              researchHealth
 	remote                remoteStatus
 	publicClient          *http.Client
@@ -100,6 +102,7 @@ func NewWithContext(ctx context.Context, config Config) (http.Handler, error) {
 		log.Print("visitor improvement: unable to remove incomplete results")
 	}
 	service.startImprovementPrivateServices(ctx)
+	go service.prewarmFAQEnglish(ctx)
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
@@ -171,6 +174,14 @@ func newServer(config Config) (*server, error) {
 	s.translationIndex = &translationIndexState{}
 	if config.SharedTranslation && !config.Mock {
 		s.translator = newSocketTranslationEngine(config.TranslationSocket, terms)
+	}
+	if config.PyBotFAQFile != "" {
+		entries, err := loadFAQSource(config.PyBotFAQFile)
+		if err != nil {
+			return nil, err
+		}
+		s.faqSource = entries
+		s.faqEnglish = &faqEnglishState{}
 	}
 	s.improvement = newImprovementStore(config.CacheRoot)
 	if config.ImprovementRevocationsRoot != "" {

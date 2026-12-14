@@ -30,10 +30,12 @@ const (
 )
 
 // pyBotTranslationOptions 随启用 FAQ 的请求交给 pybot2openai。target 指定最终
-// 回答语言；source_question 只在工作问句经翻译时携带对应的未翻译任务。
+// 回答语言；source_question 只在工作问句经翻译时携带对应的未翻译任务；faq 是
+// Portal 预热的英文副本，只用于形成译问候选。
 type pyBotTranslationOptions struct {
-	Target         string `json:"target"`
-	SourceQuestion string `json:"source_question,omitempty"`
+	Target         string              `json:"target"`
+	SourceQuestion string              `json:"source_question,omitempty"`
+	FAQ            []pyBotFAQCopyEntry `json:"faq,omitempty"`
 }
 
 var (
