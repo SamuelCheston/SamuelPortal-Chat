@@ -126,6 +126,12 @@ function AnswerPending({ messages }: { messages: ChatUIMessage[] }) {
   );
 }
 
+const modelLabels: Record<string, string> = {
+  pybot: "Composer.modelPyBot",
+  "pybot-thinking": "Composer.modelPyBotThinking",
+  "pybot-deep-thinking": "Composer.modelPyBotDeepThinking",
+};
+
 export function ChatPortal() {
   const t = useTranslations();
   const locale = useLocale();
@@ -1369,7 +1375,7 @@ export function ChatPortal() {
                   >
                     <MenuItem value="">{t("Composer.modelDefault")}</MenuItem>
                     {modelCatalog.models.map((model) => (
-                      <MenuItem key={model} value={model}>{model}</MenuItem>
+                      <MenuItem key={model} value={model}>{modelLabels[model] ? t(modelLabels[model]) : model}</MenuItem>
                     ))}
                   </Select>
                 )}

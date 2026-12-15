@@ -183,6 +183,9 @@
     "deepThinkingHint": "Prefer the external model for borderline requests.",
     "modelLabel": "Answer model",
     "modelDefault": "Site default",
+    "modelPyBot": "PyBot quick",
+    "modelPyBotThinking": "PyBot thinking",
+    "modelPyBotDeepThinking": "PyBot deep thinking",
     "modelHint": "Answers use the model you pick and skip the site's tiered routing."
   },
   "Announcement": {

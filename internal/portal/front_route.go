@@ -205,6 +205,20 @@ func frontPreviousQuestion(messages []message) (string, bool) {
 	return text, text != ""
 }
 
+// visitorPyBotRounds 是访客在作答模型下拉里显式选择的 PyBot 档位及对应轮次预算。
+var visitorPyBotModels = []string{"pybot", "pybot-thinking", "pybot-deep-thinking"}
+var visitorPyBotRounds = map[string]int{"pybot": 1, "pybot-thinking": 3, "pybot-deep-thinking": 8}
+
+// forcedPyBotDecision 把显式选中的 PyBot 档位转成前置分流决策，跳过规则分类。
+func forcedPyBotDecision(question, effort, model string) (frontDecision, bool) {
+	rounds, ok := visitorPyBotRounds[model]
+	if !ok {
+		return frontDecision{}, false
+	}
+	text := frontText(question)
+	return frontDecision{Question: text, Thinking: effort == "high", Route: frontChat, Reason: "pybot-model-requested", Model: model, Rounds: rounds}, true
+}
+
 func (s *server) decideFrontRoute(messages []message, question, effort string, explicit bool) frontDecision {
 	thinking := effort == "high"
 	text := frontText(question)

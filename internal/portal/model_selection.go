@@ -29,6 +29,7 @@ type modelCatalog struct {
 	apiKey       string
 	defaultModel string
 	configured   []string
+	pyBot        []string
 
 	mu        sync.Mutex
 	upstream  []string
@@ -36,24 +37,34 @@ type modelCatalog struct {
 	failedAt  time.Time
 }
 
-func newModelCatalog(chat target, configured []string) *modelCatalog {
+func newModelCatalog(chat target, configured, pyBot []string) *modelCatalog {
 	return &modelCatalog{
 		client: &http.Client{Timeout: modelListTimeout}, baseURL: chat.BaseURL, apiKey: chat.APIKey,
-		defaultModel: chat.Model, configured: configured,
+		defaultModel: chat.Model, configured: configured, pyBot: pyBot,
 	}
+}
+
+// decorate 把可显式选择的 PyBot 档位追加到清单尾部，保持去重。
+func (c *modelCatalog) decorate(models []string) []string {
+	for _, id := range c.pyBot {
+		if !slices.Contains(models, id) {
+			models = append(models, id)
+		}
+	}
+	return models
 }
 
 // options 返回可选模型清单和手动选择是否可用。默认模型始终在清单内。
 func (c *modelCatalog) options(ctx context.Context) ([]string, bool) {
 	if len(c.configured) > 0 {
-		return withDefaultModel(c.configured, c.defaultModel), true
+		return c.decorate(withDefaultModel(c.configured, c.defaultModel)), true
 	}
 	c.mu.Lock()
 	now := time.Now()
 	if len(c.upstream) > 0 && now.Sub(c.fetchedAt) < modelListCacheTTL {
 		models := slices.Clone(c.upstream)
 		c.mu.Unlock()
-		return withDefaultModel(models, c.defaultModel), true
+		return c.decorate(withDefaultModel(models, c.defaultModel)), true
 	}
 	if !c.failedAt.IsZero() && now.Sub(c.failedAt) < modelListRetryDelay {
 		c.mu.Unlock()
@@ -69,7 +80,7 @@ func (c *modelCatalog) options(ctx context.Context) ([]string, bool) {
 		return nil, false
 	}
 	c.upstream, c.fetchedAt, c.failedAt = models, time.Now(), time.Time{}
-	return withDefaultModel(slices.Clone(models), c.defaultModel), true
+	return c.decorate(withDefaultModel(slices.Clone(models), c.defaultModel)), true
 }
 
 func (c *modelCatalog) allows(ctx context.Context, model string) bool {

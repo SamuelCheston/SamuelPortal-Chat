@@ -183,6 +183,9 @@
     "deepThinkingHint": "边界请求优先交给外部模型。",
     "modelLabel": "作答模型",
     "modelDefault": "站点默认",
+    "modelPyBot": "PyBot 直答",
+    "modelPyBotThinking": "PyBot 思考",
+    "modelPyBotDeepThinking": "PyBot 深度思考",
     "modelHint": "手动选择后按所选模型作答，跳过站点分档。"
   },
   "Announcement": {

@@ -188,8 +188,13 @@ func newServer(config Config) (*server, error) {
 		s.improvement.revocations = config.ImprovementRevocationsRoot
 	}
 	// 手动选择只在站点作答模型真正被使用时开放；mock 与 PyBot 独占模式下没有可切换的作答模型。
+	// PyBot 已接入时把三个档位一并公布，显式选中会强制走对应的 PyBot 路径。
 	if !config.Mock && !config.AnswerRouting.PyBotOnly && config.Chat.configured() {
-		s.models = newModelCatalog(config.Chat, config.ChatModels)
+		var pyBotModels []string
+		if config.AnswerRouting.PyBot.BaseURL != "" {
+			pyBotModels = visitorPyBotModels
+		}
+		s.models = newModelCatalog(config.Chat, config.ChatModels, pyBotModels)
 	}
 	s.mux.HandleFunc("POST /api/improvement", s.submitImprovement)
 	s.mux.HandleFunc("DELETE /api/improvement/{id}", s.deleteImprovement)
@@ -441,7 +446,12 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 
 	// The portal decides the whole message before calling any upstream.
 	thinking := request.ReasoningEffort == "high"
-	front := s.decideFrontRoute(messages, question, request.ReasoningEffort, explicitPyBot)
+	front, forcedPyBot := forcedPyBotDecision(question, request.ReasoningEffort, answerModel)
+	if forcedPyBot {
+		explicitPyBot = true
+	} else {
+		front = s.decideFrontRoute(messages, question, request.ReasoningEffort, explicitPyBot)
+	}
 	var faqAttempt *routeAuditAttempt
 	var faqTranslation pyBotQuestionTranslation
 	var stream uiStream

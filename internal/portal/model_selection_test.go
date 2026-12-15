@@ -29,7 +29,7 @@ func TestModelCatalogSources(t *testing.T) {
 			t.Error("whitelist must not query the upstream model list")
 		}))
 		defer upstream.Close()
-		catalog := newModelCatalog(target{BaseURL: upstream.URL, Model: "site"}, []string{"alpha", "beta", "alpha"})
+		catalog := newModelCatalog(target{BaseURL: upstream.URL, Model: "site"}, []string{"alpha", "beta", "alpha"}, nil)
 		models, selectable := catalog.options(t.Context())
 		if !selectable || !slices.Equal(models, []string{"site", "alpha", "beta"}) {
 			t.Fatalf("models = %v, selectable = %v", models, selectable)
@@ -46,7 +46,7 @@ func TestModelCatalogSources(t *testing.T) {
 			fmt.Fprint(w, `{"data":[{"id":"alpha"},{"id":"  "},{"id":"beta"}]}`)
 		}))
 		defer upstream.Close()
-		catalog := newModelCatalog(target{BaseURL: upstream.URL, Model: "site", APIKey: "secret"}, nil)
+		catalog := newModelCatalog(target{BaseURL: upstream.URL, Model: "site", APIKey: "secret"}, nil, nil)
 		for range 2 {
 			models, selectable := catalog.options(t.Context())
 			if !selectable || !slices.Equal(models, []string{"site", "alpha", "beta"}) {
@@ -66,7 +66,7 @@ func TestModelCatalogSources(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}))
 		defer upstream.Close()
-		catalog := newModelCatalog(target{BaseURL: upstream.URL, Model: "site"}, nil)
+		catalog := newModelCatalog(target{BaseURL: upstream.URL, Model: "site"}, nil, nil)
 		models, selectable := catalog.options(t.Context())
 		if selectable || len(models) != 0 || catalog.allows(t.Context(), "site") {
 			t.Fatalf("models = %v, selectable = %v", models, selectable)
@@ -218,5 +218,58 @@ func TestManualAnswerModelRejected(t *testing.T) {
 
 	if calls != 0 {
 		t.Fatalf("rejected requests reached the answer model %d times", calls)
+	}
+}
+
+func TestAnswerModelsPublishesVisitorPyBotTiers(t *testing.T) {
+	config := fixtureConfig(t)
+	config.Mock = false
+	config.Chat = target{BaseURL: "http://127.0.0.1:1", Model: "site"}
+	config.ChatModels = []string{"alpha"}
+	config.AnswerRouting.PyBot = target{BaseURL: "http://127.0.0.1:2", Model: "pybot"}
+	recorder := httptest.NewRecorder()
+	fixtureServer(t, config).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/models", nil))
+	var published struct {
+		Selectable bool     `json:"selectable"`
+		Models     []string `json:"models"`
+	}
+	if recorder.Code != http.StatusOK || json.Unmarshal(recorder.Body.Bytes(), &published) != nil {
+		t.Fatalf("response = %d %s", recorder.Code, recorder.Body.String())
+	}
+	if !published.Selectable || !slices.Equal(published.Models, []string{"site", "alpha", "pybot", "pybot-thinking", "pybot-deep-thinking"}) {
+		t.Fatalf("published = %+v", published)
+	}
+}
+
+func TestVisitorPyBotModelSelectionForcesPyBotRoute(t *testing.T) {
+	upstream := &hybridUpstream{faq: hybridFAQHit}
+	config := fixtureConfig(t)
+	config.Mock = false
+	config.Chat = target{BaseURL: upstream.serve(t).URL, Model: "site-chat"}
+	config.ChatModels = []string{"site-chat"}
+	config.AnswerRouting.PyBot = target{BaseURL: config.Chat.BaseURL, Model: "pybot"}
+	service := fixtureServer(t, config)
+	for _, tc := range []struct{ answerModel, want string }{
+		{"pybot", "pybot"}, {"pybot-thinking", "pybot-thinking"}, {"pybot-deep-thinking", "pybot-deep-thinking"},
+	} {
+		upstream.requests = nil
+		body, err := json.Marshal(map[string]any{
+			"id": "visitor-pybot", "parentMessageId": "root",
+			"messages":              []map[string]any{{"id": "user", "role": "user", "parts": []map[string]any{{"type": "text", "text": "法国首都是哪"}}}},
+			"reasoningEffort":       "high",
+			"answerModel":           tc.answerModel,
+			"streamPyBotEscalation": true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := post(t, service, body, "en")
+		if !strings.Contains(response.Body.String(), `"pybot reply"`) {
+			t.Fatalf("%s: response = %s", tc.answerModel, response.Body.String())
+		}
+		calls := upstream.calls()
+		if len(calls) != 1 || calls[0].Model != tc.want || calls[0].PyBotMode != pyBotModeChat {
+			t.Fatalf("%s: calls = %#v", tc.answerModel, calls)
+		}
 	}
 }
