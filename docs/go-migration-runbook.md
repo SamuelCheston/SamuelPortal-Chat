@@ -55,7 +55,7 @@ curl --fail http://127.0.0.1:2800/api/health
 
 Go 版完成质量、浏览器与回滚验收后再切同源流量。经过反向代理时，检查 SSE 是否逐段送达以及客户端取消能否传播到模型端。
 
-资料仓的定时同步会发布新的不可变资料包。可在 `desired.json` 把 `references` 指向 `~/portal-references/packs/latest` 对应的绝对路径，更新器在暂存时解析软链并固定具体版本。可启用 `samuel-portal-go-prewarm.timer` 预热中文译文缓存，聊天和预热共用缓存目录。聊天使用已有译文，缓存缺失时使用原始资料。预热同时在缓存目录原子发布 `chunk-translations-v2/index.json` 英文索引，索引绑定资料版本、引擎版本、术语表和每个原片段的内容指纹；运行中的 Portal 在请求之间切换到匹配的新索引，未覆盖的片段仍按原文召回，`/api/health` 的 `translationIndex` 报告覆盖率。开启 `SHARED_TRANSLATION` 后，PyBot 闲聊与 FAQ 的工作问句先译英、正文按提问语言回译，翻译失败时各环节保留原文。兼容端点需要显式控制推理时，可设置 `OPENAI_ENABLE_THINKING` 或 `RESEARCH_OPENAI_ENABLE_THINKING`。留空时使用端点默认设置。
+资料仓的定时同步会发布新的不可变资料包。可在 `desired.json` 把 `references` 指向 `~/portal-references/packs/latest` 对应的绝对路径，更新器在暂存时解析软链并固定具体版本。可启用 `samuel-portal-go-prewarm.timer` 预热中文译文缓存，聊天和预热共用缓存目录。聊天使用已有译文，缓存缺失时使用原始资料。预热同时在缓存目录原子发布 `chunk-translations-v2/index.json` 英文索引，索引绑定资料版本、引擎版本、术语表和每个原片段的内容指纹；运行中的 Portal 在请求之间切换到匹配的新索引，未覆盖的片段仍按原文召回，`/api/health` 的 `translationIndex` 报告覆盖率。开启 `SHARED_TRANSLATION` 后，PyBot 闲聊与 FAQ 的工作问句先译英、正文按提问语言回译，翻译失败时各环节保留原文。`TRANSLATION_TERMS` 逗号分隔，在项目名与别名之外追加翻译术语，支持 `原文=>目标表达` 映射指定译法（如 `门户主页=>Portal home page`），随每次翻译请求下发。兼容端点需要显式控制推理时，可设置 `OPENAI_ENABLE_THINKING` 或 `RESEARCH_OPENAI_ENABLE_THINKING`。留空时使用端点默认设置。
 
 ## 研究选证
 

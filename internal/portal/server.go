@@ -169,7 +169,7 @@ func newServer(config Config) (*server, error) {
 		},
 		mux: http.NewServeMux(), active: make(chan struct{}, 5), limits: make(map[string]rateWindow),
 	}
-	terms := translationTerms(projects)
+	terms := translationTerms(projects, config.TranslationTerms)
 	s.translationGlossary = contentHash(strings.Join(terms, "\x00"))[:12]
 	s.translationIndex = &translationIndexState{}
 	if config.SharedTranslation && !config.Mock {

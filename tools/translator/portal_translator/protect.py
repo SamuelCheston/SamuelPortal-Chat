@@ -102,7 +102,8 @@ _SAFE_BOUNDARY = re.compile(r"[ \t，、,；;：:]")
 _HARD_BOUNDARY = re.compile(r"[ \t]")
 
 
-def _apply(pieces: list[tuple[str, str]], pattern: re.Pattern[str], group: int | None) -> list[tuple[str, str]]:
+def _apply(pieces: list[tuple[str, str]], pattern: re.Pattern[str], group: int | None,
+           repl: str | None = None) -> list[tuple[str, str]]:
     result: list[tuple[str, str]] = []
     for kind, value in pieces:
         if kind != "t":
@@ -115,31 +116,39 @@ def _apply(pieces: list[tuple[str, str]], pattern: re.Pattern[str], group: int |
                 continue
             if start > position:
                 result.append(("t", value[position:start]))
-            result.append(("p", value[start:end]))
+            result.append(("p", repl if repl is not None else value[start:end]))
             position = end
         if position < len(value):
             result.append(("t", value[position:]))
     return result
 
 
-def _term_patterns(terms: Iterable[str]) -> list[re.Pattern[str]]:
-    cleaned = sorted({term.strip() for term in terms if term.strip()}, key=len, reverse=True)
-    patterns: list[re.Pattern[str]] = []
-    for term in cleaned:
-        if re.search(r"[A-Za-z0-9]$", term):
-            patterns.append(re.compile(r"(?<![\w-])" + re.escape(term) + r"(?![\w-])", re.IGNORECASE))
+def _term_patterns(terms: Iterable[str]) -> list[tuple[re.Pattern[str], str | None]]:
+    """术语支持 `原文` 与 `原文=>目标表达` 两种写法；后者命中后按目标表达回填。"""
+    parsed: list[tuple[str, str | None]] = []
+    for term in terms:
+        source, sep, target = str(term).partition("=>")
+        source = source.strip()
+        if not source:
+            continue
+        parsed.append((source, target.strip() if sep and target.strip() else None))
+    parsed.sort(key=lambda item: len(item[0]), reverse=True)
+    patterns: list[tuple[re.Pattern[str], str | None]] = []
+    for source, target in parsed:
+        if re.search(r"[A-Za-z0-9]$", source):
+            patterns.append((re.compile(r"(?<![\w-])" + re.escape(source) + r"(?![\w-])", re.IGNORECASE), target))
         else:
-            patterns.append(re.compile(re.escape(term), re.IGNORECASE))
+            patterns.append((re.compile(re.escape(source), re.IGNORECASE), target))
     return patterns
 
 
 def mask(text: str, terms: Sequence[str]) -> tuple[str, list[str], int]:
-    """返回哨兵化文本、保护项原文与哨兵起始编号。"""
+    """返回哨兵化文本、保护项回填文本与哨兵起始编号。"""
     pieces: list[tuple[str, str]] = [("t", text)]
     for pattern, group in RULES:
         pieces = _apply(pieces, pattern, group)
-    for pattern in _term_patterns(terms):
-        pieces = _apply(pieces, pattern, None)
+    for pattern, target in _term_patterns(terms):
+        pieces = _apply(pieces, pattern, None, target)
     items = [value for kind, value in pieces if kind == "p"]
     base = 1
     while any(re.search(rf"(?i)kx{base + index}x", text) for index in range(len(items))):

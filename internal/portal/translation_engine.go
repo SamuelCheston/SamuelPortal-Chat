@@ -273,12 +273,14 @@ func (e *socketTranslationEngine) exchange(ctx context.Context, payload any, res
 	}
 }
 
-// translationTerms 取项目名与别名作为保护项，随请求交给翻译进程。
-func translationTerms(projects projectsConfig) []string {
+// translationTerms 取项目名与别名作为保护项，另并入 TRANSLATION_TERMS 配置的
+// 补充术语，随请求交给翻译进程。
+func translationTerms(projects projectsConfig, extra []string) []string {
 	var terms []string
 	for _, project := range projects.Projects {
 		terms = append(terms, project.Name)
 		terms = append(terms, project.Aliases...)
 	}
+	terms = append(terms, extra...)
 	return uniqueStrings(terms, strings.ToLower)
 }

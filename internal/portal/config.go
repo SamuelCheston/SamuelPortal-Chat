@@ -47,6 +47,7 @@ type Config struct {
 	ChunkTranslation           bool
 	SharedTranslation          bool
 	TranslationSocket          string
+	TranslationTerms           []string
 	PyBotFAQFile               string
 }
 
@@ -98,6 +99,7 @@ func ConfigFromEnvironment(root, web, buildID string) Config {
 		ChunkTranslation:      os.Getenv("CHUNK_TRANSLATION") != "false",
 		SharedTranslation:     os.Getenv("SHARED_TRANSLATION") == "true",
 		TranslationSocket:     env("SHARED_TRANSLATION_SOCKET", filepath.Join(env("PORTAL_CACHE_ROOT", filepath.Join(root, ".cache")), "translator.sock")),
+		TranslationTerms:      modelNames(os.Getenv("TRANSLATION_TERMS")),
 		PyBotFAQFile:          strings.TrimSpace(os.Getenv("PYBOT_FAQ_FILE")),
 	}
 }

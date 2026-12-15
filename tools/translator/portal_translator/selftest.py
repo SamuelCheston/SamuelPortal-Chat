@@ -19,6 +19,14 @@ SAMPLES: tuple[dict, ...] = (
         "contains": ["Vicar"],
     },
     {
+        "name": "zh-en-glossary-mapping",
+        "target": "en",
+        "text": "门户主页（可直接提问）：https://samuelcheston.com",
+        "terms": ["门户主页=>Portal home page"],
+        "status": "ok",
+        "contains": ["home page", "https://samuelcheston.com"],
+    },
+    {
         "name": "zh-en-code-link-version",
         "target": "en",
         "text": "升级到 v2.1 之后，运行 `npm install`，详见 [文档](https://example.com/docs)。",
